@@ -394,3 +394,23 @@ cause of earlier session takeovers or long-term connection stability. MQTT
 remains unencrypted and broker ACLs remain disabled. All 39 Rust host tests and
 8 Python OTA tests passed; full Python discovery still fails on the pre-existing
 missing `scripts/hawkbit-local-backup.py`.
+
+## Experimental DevKitC D3 OTA test
+
+On 2026-11-18, after the operator confirmed the loads were physically isolated,
+the original controller was off and restarting the test DevKitC was safe, action
+`53` installed `devkitc-d3-gpio10-test-1`. The 1,339,888-byte image fits the
+1,966,080-byte OTA slot. The deployment command and an independent read-only
+hawkBit query both reported `finished`/`success` with the matching installed
+version.
+
+Read-only MQTT verification after restart reported availability `online`, the
+matching installed and running firmware version, Wi-Fi/MQTT connected, and zero
+disconnects or MQTT errors in the boot-scoped snapshot. Probe diagnostics showed
+one detected probe `ok` for eight cycles with zero failures; one valid probe
+reading was present. Control remained `off`/`idle` with no control probe
+selected, so the controller-level `sensor` field was `error`. No control command
+was sent. These brief observations show that this boot and OTA completed with
+the D3 probe connected; they do not establish electrical reliability or rule out
+flash-bus interference later. Keep loads isolated and retain USB recovery; if
+boot or OTA becomes unavailable, disconnect the probe before recovery.

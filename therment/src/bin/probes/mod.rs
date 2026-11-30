@@ -744,6 +744,73 @@ mod tests {
     }
 
     #[test]
+    fn replacement_probe_is_discovered_on_next_bus_search_without_reboot() {
+        let stable = Device::new(0x28, 1, 20.0);
+        let replaced = Device::new(0x28, 2, 22.0);
+        let replacement = Device::new(0x28, 3, 23.0);
+        let stable_rom = stable.rom();
+        let replaced_rom = replaced.rom();
+        let replacement_rom = replacement.rom();
+        let mut bus = FakeBus::new(vec![stable.clone(), replaced]);
+        let mut monitor = ProbeMonitor::new(None);
+        let mut totals = diagnostics::Diagnostics::default();
+
+        let mut cycle = SampleDiagnostics::default();
+        let first = super::sample(&mut bus, &mut cycle).unwrap();
+        assert_eq!(first.len(), 2);
+        assert!(first.iter().any(|probe| probe.rom == replaced_rom));
+        monitor.update(&first);
+        totals.update(&cycle, monitor.readings(), 1, 780);
+
+        // Replace one device between ordinary sample cycles. The bus object,
+        // monitor, and diagnostics remain alive as they do in the firmware.
+        bus.devices = vec![stable, replacement];
+        let mut cycle = SampleDiagnostics::default();
+        let second = super::sample(&mut bus, &mut cycle).unwrap();
+        assert_eq!(second.len(), 2);
+        assert!(second.iter().any(|probe| probe.rom == stable_rom));
+        assert!(second.iter().any(|probe| probe.rom == replacement_rom));
+        assert!(!second.iter().any(|probe| probe.rom == replaced_rom));
+        assert_eq!(bus.searches, 4);
+
+        monitor.update(&second);
+        totals.update(&cycle, monitor.readings(), 16, 780);
+        let replaced_reading = monitor
+            .readings()
+            .iter()
+            .find(|reading| reading.rom == replaced_rom)
+            .unwrap();
+        assert!(!replaced_reading.detected);
+        assert_eq!(replaced_reading.health, ProbeHealth::Stale);
+        let replacement_reading = monitor
+            .readings()
+            .iter()
+            .find(|reading| reading.rom == replacement_rom)
+            .unwrap();
+        assert!(replacement_reading.detected);
+        assert_eq!(replacement_reading.temperature, Some(23.0));
+
+        let replaced_diagnostics = totals
+            .probes
+            .iter()
+            .find(|probe| probe.rom == replaced_rom)
+            .unwrap();
+        assert_eq!(replaced_diagnostics.failures, 1);
+        assert_eq!(
+            replaced_diagnostics.current_error,
+            Some(ReadFailure::NotDetected)
+        );
+        let replacement_diagnostics = totals
+            .probes
+            .iter()
+            .find(|probe| probe.rom == replacement_rom)
+            .unwrap();
+        assert_eq!(replacement_diagnostics.successes, 1);
+        assert_eq!(replacement_diagnostics.failures, 0);
+        assert_eq!(totals.cycles, 2);
+    }
+
+    #[test]
     fn empty_unsupported_and_bad_rom_crc_are_not_probes() {
         let mut empty = FakeBus::new(Vec::new());
         assert!(sample(&mut empty).unwrap().is_empty());

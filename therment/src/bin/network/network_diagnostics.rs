@@ -58,6 +58,14 @@ struct LastMqttError {
     uptime_s: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LastMqttDisconnect {
+    connected_session: bool,
+    uptime_s: u64,
+    outbox_size_bytes: usize,
+    error_events_since_connect: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NetworkDiagnostics {
     reset_reason_code: u32,
@@ -65,9 +73,12 @@ pub struct NetworkDiagnostics {
     mqtt_connected: bool,
     mqtt_connects: u64,
     mqtt_disconnects: u64,
+    mqtt_disconnects_without_error: u64,
     mqtt_errors: u64,
+    mqtt_errors_since_connect: u64,
     last_wifi_disconnect: Option<WifiDisconnect>,
     last_mqtt_error: Option<LastMqttError>,
+    last_mqtt_disconnect: Option<LastMqttDisconnect>,
 }
 
 impl NetworkDiagnostics {
@@ -78,9 +89,12 @@ impl NetworkDiagnostics {
             mqtt_connected: false,
             mqtt_connects: 0,
             mqtt_disconnects: 0,
+            mqtt_disconnects_without_error: 0,
             mqtt_errors: 0,
+            mqtt_errors_since_connect: 0,
             last_wifi_disconnect: None,
             last_mqtt_error: None,
+            last_mqtt_disconnect: None,
         }
     }
 
@@ -96,15 +110,33 @@ impl NetworkDiagnostics {
     pub fn record_mqtt_connected(&mut self) {
         self.mqtt_connected = true;
         self.mqtt_connects = self.mqtt_connects.saturating_add(1);
+        self.mqtt_errors_since_connect = 0;
     }
 
-    pub fn record_mqtt_disconnected(&mut self) {
+    pub fn record_mqtt_disconnected(&mut self, uptime_s: u64, outbox_size_bytes: usize) -> u64 {
+        let connected_session = self.mqtt_connected;
+        let error_events_since_connect = self.mqtt_errors_since_connect;
         self.mqtt_connected = false;
         self.mqtt_disconnects = self.mqtt_disconnects.saturating_add(1);
+        if connected_session && error_events_since_connect == 0 {
+            self.mqtt_disconnects_without_error =
+                self.mqtt_disconnects_without_error.saturating_add(1);
+        }
+        self.last_mqtt_disconnect = Some(LastMqttDisconnect {
+            connected_session,
+            uptime_s,
+            outbox_size_bytes,
+            error_events_since_connect,
+        });
+        self.mqtt_errors_since_connect = 0;
+        error_events_since_connect
     }
 
     pub fn record_mqtt_error(&mut self, error: MqttError, uptime_s: u64) {
         self.mqtt_errors = self.mqtt_errors.saturating_add(1);
+        if self.mqtt_connected {
+            self.mqtt_errors_since_connect = self.mqtt_errors_since_connect.saturating_add(1);
+        }
         self.last_mqtt_error = Some(LastMqttError { error, uptime_s });
     }
 
@@ -135,9 +167,17 @@ impl NetworkDiagnostics {
                 "uptime_s": event.uptime_s,
             })
         });
+        let last_mqtt_disconnect = self.last_mqtt_disconnect.map(|event| {
+            json!({
+                "connected_session": event.connected_session,
+                "uptime_s": event.uptime_s,
+                "outbox_size_bytes": event.outbox_size_bytes,
+                "error_events_since_connect": event.error_events_since_connect,
+            })
+        });
 
         json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "firmware_version": firmware_version,
             "counter_scope": "boot",
             "uptime_s": uptime_s,
@@ -155,8 +195,10 @@ impl NetworkDiagnostics {
                 "connected": self.mqtt_connected,
                 "connects": self.mqtt_connects,
                 "disconnects": self.mqtt_disconnects,
+                "disconnects_without_error": self.mqtt_disconnects_without_error,
                 "errors": self.mqtt_errors,
                 "last_error": last_mqtt_error,
+                "last_disconnect": last_mqtt_disconnect,
             },
         })
     }
@@ -264,11 +306,11 @@ mod tests {
         let mut diagnostics = NetworkDiagnostics::new(9);
         diagnostics.record_wifi_disconnect(201, -71, 23);
         diagnostics.record_mqtt_connected();
-        diagnostics.record_mqtt_disconnected();
         diagnostics.record_mqtt_error(MqttError::from_raw(1, -1, -0x1234, 4, 104, 0), 28);
+        diagnostics.record_mqtt_disconnected(29, 640);
 
         let state = diagnostics.state("test-release", 30, false, Some(-52));
-        assert_eq!(state["schema_version"], 1);
+        assert_eq!(state["schema_version"], 2);
         assert_eq!(state["firmware_version"], "test-release");
         assert_eq!(state["counter_scope"], "boot");
         assert_eq!(
@@ -282,7 +324,15 @@ mod tests {
         assert_eq!(state["wifi"]["last_disconnect"]["rssi_dbm"], -71);
         assert_eq!(state["mqtt"]["connects"], 1);
         assert_eq!(state["mqtt"]["disconnects"], 1);
+        assert_eq!(state["mqtt"]["disconnects_without_error"], 0);
         assert_eq!(state["mqtt"]["errors"], 1);
+        assert_eq!(state["mqtt"]["last_disconnect"]["connected_session"], true);
+        assert_eq!(state["mqtt"]["last_disconnect"]["uptime_s"], 29);
+        assert_eq!(state["mqtt"]["last_disconnect"]["outbox_size_bytes"], 640);
+        assert_eq!(
+            state["mqtt"]["last_disconnect"]["error_events_since_connect"],
+            1
+        );
         assert_eq!(state["mqtt"]["last_error"]["type"], "tcp_transport");
         assert_eq!(state["mqtt"]["last_error"]["socket_errno"], 104);
         assert_eq!(state["mqtt"]["last_error"]["uptime_s"], 28);
@@ -294,25 +344,66 @@ mod tests {
     }
 
     #[test]
+    fn disconnect_without_an_error_records_outbox_and_survives_reconnect() {
+        let mut diagnostics = NetworkDiagnostics::new(1);
+        diagnostics.record_mqtt_connected();
+        assert_eq!(diagnostics.record_mqtt_disconnected(17, 128), 0);
+        diagnostics.record_mqtt_connected();
+        assert_eq!(diagnostics.record_mqtt_disconnected(31, 0), 0);
+
+        let state = diagnostics.state("release", 32, true, Some(-50));
+        assert_eq!(state["mqtt"]["connects"], 2);
+        assert_eq!(state["mqtt"]["disconnects"], 2);
+        assert_eq!(state["mqtt"]["disconnects_without_error"], 2);
+        assert_eq!(state["mqtt"]["last_disconnect"]["uptime_s"], 31);
+        assert_eq!(state["mqtt"]["last_disconnect"]["connected_session"], true);
+        assert_eq!(state["mqtt"]["last_disconnect"]["outbox_size_bytes"], 0);
+        assert_eq!(
+            state["mqtt"]["last_disconnect"]["error_events_since_connect"],
+            0
+        );
+    }
+
+    #[test]
+    fn failed_connection_attempt_is_not_counted_as_an_error_free_session_drop() {
+        let mut diagnostics = NetworkDiagnostics::new(1);
+        diagnostics.record_mqtt_error(MqttError::from_raw(1, 0x8008, 0, 0, 0, 0), 8);
+        diagnostics.record_mqtt_disconnected(9, 0);
+
+        let state = diagnostics.state("release", 10, true, Some(-50));
+        assert_eq!(state["mqtt"]["disconnects"], 1);
+        assert_eq!(state["mqtt"]["disconnects_without_error"], 0);
+        assert_eq!(state["mqtt"]["last_disconnect"]["connected_session"], false);
+        assert_eq!(
+            state["mqtt"]["last_disconnect"]["error_events_since_connect"],
+            0
+        );
+    }
+
+    #[test]
     fn counters_saturate_and_restart_with_a_new_boot_snapshot() {
         let mut diagnostics = NetworkDiagnostics::new(1);
         diagnostics.wifi_disconnects = u64::MAX;
         diagnostics.mqtt_connects = u64::MAX;
         diagnostics.mqtt_disconnects = u64::MAX;
+        diagnostics.mqtt_disconnects_without_error = u64::MAX;
         diagnostics.mqtt_errors = u64::MAX;
         diagnostics.record_wifi_disconnect(1, -80, 10);
         diagnostics.record_mqtt_connected();
-        diagnostics.record_mqtt_disconnected();
         diagnostics.record_mqtt_error(MqttError::from_raw(0, 0, 0, 0, 0, 0), 10);
+        diagnostics.record_mqtt_disconnected(10, 0);
         assert_eq!(diagnostics.wifi_disconnects, u64::MAX);
         assert_eq!(diagnostics.mqtt_connects, u64::MAX);
         assert_eq!(diagnostics.mqtt_disconnects, u64::MAX);
+        assert_eq!(diagnostics.mqtt_disconnects_without_error, u64::MAX);
         assert_eq!(diagnostics.mqtt_errors, u64::MAX);
 
         let after_restart = NetworkDiagnostics::new(3);
         let state = after_restart.state("release", 1, true, Some(-50));
         assert_eq!(state["counter_scope"], "boot");
+        assert_eq!(state["schema_version"], 2);
         assert_eq!(state["mqtt"]["connects"], 0);
+        assert_eq!(state["mqtt"]["disconnects_without_error"], 0);
         assert_eq!(state["wifi"]["disconnects"], 0);
         assert_eq!(state["wifi"]["rssi_dbm"], -50);
     }

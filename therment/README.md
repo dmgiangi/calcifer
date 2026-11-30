@@ -52,7 +52,14 @@ TLS, so credentials and messages are transmitted in cleartext. Wi-Fi, MQTT and
 OTA target credentials are embedded in OTA-enabled firmware; protect the
 firmware and generated build files as secrets.
 
-GPIO13 connects to the shared OneWire probe bus, GPIO17 to heating and GPIO5 to cooling.
+The current source is an operator-authorized **experimental DevKitC pinout**:
+GPIO10 (board label D3/SD3) connects to the shared OneWire probe bus, GPIO4 to
+heating and GPIO16 to cooling. GPIO10 is a flash signal on ESP32-WROOM-32D:
+this test can prevent startup, crash the application or make OTA unavailable.
+It is not a supported production pinout; isolate loads and retain USB recovery
+access, which may require disconnecting the probe. A successful build or OTA
+does not establish electrical reliability. Previously deployed firmware used
+GPIO13 for OneWire, GPIO17 for heating and GPIO5 for cooling.
 The firmware assumes active-low relays. Verify the physical output levels during
 reset and boot; software cannot control the boot-ROM phase.
 
@@ -125,6 +132,21 @@ recovery and the 750 ms conversion wait do not. Read sampling uses nominal
 This reduces software jitter but does not verify electrical signal quality.
 Use externally powered probes, a common ground and an external pull-up
 (typically 4.7 kΩ to 3.3 V). The ESP32 internal pull-up is not a substitute.
+
+## Network diagnostics
+
+The retained MQTT topic `therment/therment-01/network/diagnostics` reports
+boot-scoped Wi-Fi and MQTT counters; it is kept in RAM only, never written to
+NVS, and republished after reconnect without first erasing the retained
+snapshot. Schema version `2` adds `mqtt.disconnects_without_error` and
+`mqtt.last_disconnect`, which records uptime, outbox bytes and the number of
+MQTT error events observed since that connection was established, plus whether
+the dropped connection had first reached the connected state. An outbox size of
+zero means no queued MQTT bytes were present when the application processed the
+disconnect event. A connected-session drop with zero error events is not a
+root-cause diagnosis; the ESP-IDF `mqtt_client` error log on the serial console
+is still needed to identify its internal abort path. Serial logs contain
+diagnostic details and should be reviewed for private data before sharing.
 
 MQTT `therment/therment-01/probes/diagnostics` is retained, replaced after every
 sample and republished on reconnect. Schema version `1` includes:

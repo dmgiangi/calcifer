@@ -308,9 +308,15 @@ pub fn run(
                     }
                 }
                 Event::Disconnected if mqtt_started => {
-                    info!("MQTT disconnected; automatic reconnect enabled");
+                    let connected_session = connected;
+                    let uptime_s = started.elapsed().as_secs();
+                    let outbox_size_bytes = client.get_outbox_size();
+                    let error_events =
+                        network_diagnostics.record_mqtt_disconnected(uptime_s, outbox_size_bytes);
+                    info!(
+                        "MQTT disconnected: connected_session={connected_session}, {error_events} error event(s) since connect, outbox {outbox_size_bytes} bytes; automatic reconnect enabled"
+                    );
                     connected = false;
-                    network_diagnostics.record_mqtt_disconnected();
                     network_diagnostics_dirty = true;
                     subscribed = false;
                     last = None;
@@ -329,6 +335,7 @@ pub fn run(
                     network_diagnostics_dirty = true;
                 }
                 Event::MqttError(error) => {
+                    warn!("MQTT error event: {error:?}");
                     network_diagnostics.record_mqtt_error(error, started.elapsed().as_secs());
                     network_diagnostics_dirty = true;
                 }
@@ -358,7 +365,6 @@ pub fn run(
             probe_state_reset = publish(&mut client, AVAIL, "offline")
                 && publish(&mut client, PROBES_STATE, "{}")
                 && publish(&mut client, PROBES_STATUS_STATE, "{}")
-                && publish(&mut client, NETWORK_DIAGNOSTICS, "{}")
                 && publish(
                     &mut client,
                     probe_mqtt::PROBES_DIAGNOSTICS,

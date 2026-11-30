@@ -139,14 +139,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Preload both GPIO output latches before enabling output drivers. Relay
     // boards are active-low; boot-ROM and reset-time levels still require
     // hardware verification and appropriate external pull-ups.
-    EspError::convert(unsafe { esp_idf_hal::sys::gpio_set_level(17, 1) })?;
-    EspError::convert(unsafe { esp_idf_hal::sys::gpio_set_level(5, 1) })?;
-    let mut relay_17 = PinDriver::output(peripherals.pins.gpio17)?;
-    let mut relay_5 = PinDriver::output(peripherals.pins.gpio5)?;
+    EspError::convert(unsafe { esp_idf_hal::sys::gpio_set_level(4, 1) })?;
+    EspError::convert(unsafe { esp_idf_hal::sys::gpio_set_level(16, 1) })?;
+    let mut heating_relay = PinDriver::output(peripherals.pins.gpio4)?;
+    let mut cooling_relay = PinDriver::output(peripherals.pins.gpio16)?;
     // Common relay modules are active-low, so LOW energizes each relay.
-    relay_17.set_high()?;
-    relay_5.set_high()?;
-    let mut sensor = PinDriver::input_output_od(peripherals.pins.gpio13, Pull::Up)?;
+    heating_relay.set_high()?;
+    cooling_relay.set_high()?;
+    // Operator-authorized DevKitC D3/SD3 experiment, not a supported pinout.
+    // GPIO10 is a flash signal: this can prevent boot and OTA/USB recovery may
+    // require disconnecting the probe. Do not deploy with connected loads.
+    let mut sensor = PinDriver::input_output_od(peripherals.pins.gpio10, Pull::Up)?;
 
     let system_event_loop = EspSystemEventLoop::take()?;
     #[cfg(feature = "ota")]
@@ -432,14 +435,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             next
         };
         if next != mode {
-            relay_17.set_high()?;
-            relay_5.set_high()?;
+            heating_relay.set_high()?;
+            cooling_relay.set_high()?;
             if mode == Mode::Cooling {
                 last_cooling_stop = Instant::now();
             }
             match next {
-                Mode::Heating => relay_17.set_low()?,
-                Mode::Cooling => relay_5.set_low()?,
+                Mode::Heating => heating_relay.set_low()?,
+                Mode::Cooling => cooling_relay.set_low()?,
                 Mode::Off => (),
             }
             mode = next;

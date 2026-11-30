@@ -388,6 +388,56 @@ mod tests {
     }
 
     #[test]
+    fn replacement_probe_has_publishable_state_diagnostics_and_discovery() {
+        let stable = probe(1, Some(20.0));
+        let replaced = probe(2, Some(22.0));
+        let replacement = probe(3, Some(23.0));
+        let mut monitor = crate::probes::ProbeMonitor::new(None);
+        let mut totals = Diagnostics::default();
+
+        let first = [stable, replaced].map(|reading| crate::probes::Probe {
+            rom: reading.rom,
+            temperature: reading.temperature,
+        });
+        monitor.update(&first);
+        totals.update(&Default::default(), monitor.readings(), 1, 780);
+
+        let second = [stable, replacement].map(|reading| crate::probes::Probe {
+            rom: reading.rom,
+            temperature: reading.temperature,
+        });
+        monitor.update(&second);
+        totals.update(&Default::default(), monitor.readings(), 16, 780);
+
+        let rom = replacement.rom.to_string();
+        let state = probe_state(monitor.readings());
+        assert_eq!(state[&rom], 23.0);
+        assert_eq!(probe_status_state(monitor.readings())[&rom], "ok");
+        assert_eq!(
+            probe_discovery_topic(replacement.rom),
+            format!("homeassistant/sensor/therment-01-probe-{rom}-temperature/config")
+        );
+        assert_eq!(
+            probe_discovery(replacement.rom)["unique_id"],
+            format!("therment-01-probe-{rom}-temperature")
+        );
+
+        let diagnostics = diagnostics_state(&totals, monitor.readings(), "test-release");
+        assert_eq!(diagnostics["probes"][&rom]["successes"], 1);
+        assert_eq!(
+            diagnostics["probes"][&replaced.rom.to_string()]["current_error"],
+            "not_detected"
+        );
+        let selector = control_probe_discovery(monitor.readings(), None);
+        assert!(
+            selector["options"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(rom))
+        );
+    }
+
+    #[test]
     fn sensor_discovery_uses_stable_rom_identity_and_missing_safe_templates() {
         let rom = probe(1, None).rom;
         let config = probe_discovery(rom);
