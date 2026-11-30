@@ -65,7 +65,7 @@ spec:
   chart:
     spec:
       chart: kube-state-metrics
-      version: 9.0.1
+      version: 9.1.0
       sourceRef:
         kind: HelmRepository
         name: prometheus-community
@@ -105,7 +105,7 @@ spec:
   chart:
     spec:
       chart: prometheus-node-exporter
-      version: 5.1.0
+      version: 6.0.0
       sourceRef:
         kind: HelmRepository
         name: prometheus-community
@@ -199,7 +199,7 @@ spec:
   chart:
     spec:
       chart: victoria-metrics-single
-      version: 0.51.0
+      version: 0.52.0
       sourceRef:
         kind: HelmRepository
         name: victoria-metrics
@@ -249,7 +249,7 @@ spec:
   chart:
     spec:
       chart: victoria-logs-single
-      version: 0.13.13
+      version: 0.13.14
       sourceRef:
         kind: HelmRepository
         name: victoria-metrics
