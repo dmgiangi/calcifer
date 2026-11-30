@@ -32,7 +32,6 @@ import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationProvider;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
@@ -74,14 +73,9 @@ class AuthorizationServerConfiguration {
             .with(
                 authorizationServer,
                 configurer -> configurer
-                    .authorizationEndpoint(endpoint -> endpoint.authenticationProviders(providers -> providers
-                        .stream()
-                        .filter(OAuth2AuthorizationCodeRequestAuthenticationProvider.class::isInstance)
-                        .map(OAuth2AuthorizationCodeRequestAuthenticationProvider.class::cast)
-                        .forEach(provider -> provider.setAuthenticationValidator(
-                            new OAuth2AuthorizationCodeRequestAuthenticationValidator()
-                                .andThen(new InteractiveClientGroupPolicy(properties)::validate)
-                        ))))
+                    .authorizationEndpoint(endpoint -> endpoint.authorizationCodeRequestAuthenticationValidator(
+                        new OAuth2AuthorizationCodeRequestAuthenticationValidator()
+                            .andThen(new InteractiveClientGroupPolicy(properties)::validate)))
                     .tokenEndpoint(endpoint -> endpoint.authenticationProviders(providers -> {
                         for (int index = 0; index < providers.size(); index++) {
                             if (providers.get(index) instanceof OAuth2AuthorizationCodeAuthenticationProvider) {
