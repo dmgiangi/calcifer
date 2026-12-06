@@ -16,7 +16,10 @@ digest by default:
 
 For a later approved candidate, set `AUTH_CANDIDATE_DIGEST` to the manifest digest
 (`sha256:` plus 64 lowercase hex digits). The test uses it as text only; it
-never pulls an image or proves its architecture or provenance. Never substitute a Docker image ID for the registry manifest digest.
+never pulls an image or proves its architecture or provenance. Set
+`AUTH_JAVA_BASELINE_DIGEST` to rehearse an alternate Java rollback image in
+both scratch overlays instead of the currently pinned one. Never substitute a
+Docker image ID for the registry manifest digest.
 See [candidate verification](authorization-integration.md#rust-release-candidates-no-deployment)
 for the artifact and `linux/amd64` checks.
 
@@ -34,12 +37,14 @@ any of its synthetic files.
 
 ## 2. Evidence and approval before production changes (OpenSpec 5.3)
 
-The rollback is image-only: both clusters' Java baseline is published on GHCR
-at `sha256:f0724262e09837769d8ad3eb4dfea52a25695841ee6a744d9e55565dbbdc0cbc`.
-Keep that digest available and retain `auth` and `redis-auth` through the
-rollback window. If Java source is needed for an audit, it is in Git at
-`32151def7df40f28518c127806b4b3350ffc7726`; no Java source or build is needed
-for rollback.
+The rollback is image-only. Both clusters currently pin Java 0.2.5
+(`sha256:f0724262e09837769d8ad3eb4dfea52a25695841ee6a744d9e55565dbbdc0cbc`),
+which started in isolation but failed to save a Redis session at `/login/csrf`.
+Published Java **0.2.4** at
+`sha256:8047a5aa99c270097f4ff6b7bb5133e033fb92bef2d69cbaec5a8cfabda51c31`
+passed the isolated image-only rehearsal. Keep the chosen rollback image,
+`auth` and `redis-auth` through the rollback window. Its source is retained in
+Git (`1925f7c` for 0.2.4); no Java source or build is needed for rollback.
 
 To rehearse one-edge rollback on a local Linux Docker host, preload the pinned
 Java and Redis images, set `AUTH_ROLLBACK_IMAGE` to the full Java digest
@@ -49,10 +54,9 @@ reference, and from `authorization-server/` run:
 
 Set `REDIS_IMAGE` to the pinned Redis image if overriding the default. The test
 uses loopback-only services and synthetic state without modifying GitOps or
-live Redis. Rehearsal is a
-cutover gate: the pinned native Java image was pullable and started, but the
-connected login fixture failed to save a Redis session. A passing test with
-the old Java JAR is not a substitute for a passing rollback image test.
+live Redis. The passing rehearsal seeds and restores sessions with the same
+Java version; it does not establish whether 0.2.4 reads sessions written by
+0.2.5. Be prepared for reauthentication during the baseline switch.
 
 - **Artifact:** Record the reviewed source commit, successful CI/smoke run,
   immutable `linux/amd64` manifest digest once available, and evidence that it
@@ -81,6 +85,13 @@ the old Java JAR is not a substitute for a passing rollback image test.
   Communicate the possible reauthentication and restarted OAuth flows during
   independent Flux reconciliation. Missing approval, missing evidence, or a
   failed gate means no-go.
+- **Establish the rollback baseline before Rust.** With separate operator
+  approval, pin 0.2.4 in both overlays in a Java-only GitOps commit. Change
+  only the image references; keep `auth`, `redis-auth`, issuer, and signing
+  material. Verify both clusters reach the baseline revision, remain connected,
+  and accept a fresh canonical login. Stop if either edge fails. Record this
+  revision as the baseline for the Rust promotion so reverting that promotion
+  restores 0.2.4, not 0.2.5.
 
 ## 3. Stage Redis separately, only after approval
 
