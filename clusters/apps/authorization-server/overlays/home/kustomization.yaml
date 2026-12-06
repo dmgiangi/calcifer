@@ -6,7 +6,6 @@ resources:
   - ingressroute.yaml
   - certificate.yaml
   - authorization-server-secrets.sops.yaml
-  - redis-auth.sops.yaml
   - redis-auth-rust.sops.yaml
 patches:
   - path: config-patch.yaml

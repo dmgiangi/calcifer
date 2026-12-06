@@ -97,26 +97,22 @@ spec:
               umask 077
               cat > /run/redis/users.acl <<EOF
               user default off
-              user $REDIS_USERNAME on >$REDIS_PASSWORD ~auth:* +@read +@write +@connection +@transaction +@scripting +info +scan +unlink +pttl +ttl +del
+              user authorization-state-probe on >$REDISCLI_AUTH +ping
+              user authorization-state-exporter on >$REDIS_EXPORTER_PASSWORD +ping +client|setname +info +command|info +latency|latest +latency|histogram
               user $REDIS_RUST_USERNAME on >$REDIS_RUST_PASSWORD ~auth-rust:* +auth +eval +get +set +exists +del
               EOF
               exec redis-server /etc/redis/redis.conf --aclfile /run/redis/users.acl
           env:
-            - name: REDIS_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: redis-auth
-                  key: AUTH_STATE_REDIS_USERNAME
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: redis-auth
-                  key: AUTH_STATE_REDIS_PASSWORD
             - name: REDISCLI_AUTH
               valueFrom:
                 secretKeyRef:
-                  name: redis-auth
-                  key: AUTH_STATE_REDIS_PASSWORD
+                  name: redis-operations-auth
+                  key: PROBE_PASSWORD
+            - name: REDIS_EXPORTER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-operations-auth
+                  key: EXPORTER_PASSWORD
             - name: REDIS_RUST_USERNAME
               valueFrom:
                 secretKeyRef:
@@ -139,16 +135,16 @@ spec:
               memory: 256Mi
           startupProbe:
             exec:
-              command: ["/bin/sh", "-ec", "redis-cli --user \"$REDIS_USERNAME\" ping | grep -qx PONG"]
+              command: ["/bin/sh", "-ec", "redis-cli --user authorization-state-probe ping | grep -qx PONG"]
             failureThreshold: 30
             periodSeconds: 2
           livenessProbe:
             exec:
-              command: ["/bin/sh", "-ec", "redis-cli --user \"$REDIS_USERNAME\" ping | grep -qx PONG"]
+              command: ["/bin/sh", "-ec", "redis-cli --user authorization-state-probe ping | grep -qx PONG"]
             periodSeconds: 2
           readinessProbe:
             exec:
-              command: ["/bin/sh", "-ec", "redis-cli --user \"$REDIS_USERNAME\" ping | grep -qx PONG"]
+              command: ["/bin/sh", "-ec", "redis-cli --user authorization-state-probe ping | grep -qx PONG"]
             periodSeconds: 2
           volumeMounts:
             - name: config
@@ -165,15 +161,16 @@ spec:
             - name: REDIS_ADDR
               value: redis://127.0.0.1:6379
             - name: REDIS_USER
-              valueFrom:
-                secretKeyRef:
-                  name: redis-auth
-                  key: AUTH_STATE_REDIS_USERNAME
+              value: authorization-state-exporter
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: redis-auth
-                  key: AUTH_STATE_REDIS_PASSWORD
+                  name: redis-operations-auth
+                  key: EXPORTER_PASSWORD
+            - name: REDIS_EXPORTER_CONFIG_COMMAND
+              value: "-"
+            - name: REDIS_EXPORTER_EXCLUDE_SLOWLOG_METRICS
+              value: "true"
           ports:
             - name: metrics
               containerPort: 9121
