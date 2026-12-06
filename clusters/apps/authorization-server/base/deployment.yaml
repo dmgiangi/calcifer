@@ -40,12 +40,12 @@ spec:
             - name: AUTH_STATE_REDIS_USERNAME
               valueFrom:
                 secretKeyRef:
-                  name: redis-auth
+                  name: redis-auth-rust
                   key: AUTH_STATE_REDIS_USERNAME
             - name: AUTH_STATE_REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: redis-auth
+                  name: redis-auth-rust
                   key: AUTH_STATE_REDIS_PASSWORD
           securityContext:
             allowPrivilegeEscalation: false
