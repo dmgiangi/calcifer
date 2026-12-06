@@ -1,9 +1,4 @@
-use calcifer_authorization_server::{
-    config::Config,
-    issuer::{issuer_router, machine_router},
-    login::browser_router,
-    state::StateStore,
-};
+use calcifer_authorization_server::{config::Config, issuer::machine_router, serve_application};
 use std::{net::Ipv4Addr, process::ExitCode, sync::Arc};
 
 #[tokio::main]
@@ -64,22 +59,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .into(),
         ),
     }
-    Ok(())
-}
-
-async fn serve_application(
-    config: Config,
-    listener: tokio::net::TcpListener,
-    fixture_port: Option<u16>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let store = Arc::new(StateStore::new(&config.state)?);
-    let ops = store.operational_router(config.state.role);
-    let config = Arc::new(config);
-    let router = browser_router(Arc::clone(&config), Arc::clone(&store), fixture_port)?
-        .merge(issuer_router(config, Some(Arc::clone(&store))))
-        .merge(ops);
-    let _probes = store.start_probes();
-    axum::serve(listener, store.observe_router(router)).await?;
     Ok(())
 }
 

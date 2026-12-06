@@ -90,35 +90,36 @@ reviewed commit and an unused SemVer version (for example `0.2.0-rc.1`; no
 `+build` metadata). The workflow runs Rust tests and the browser and Cloud/Home
 Redis contracts, renders both overlays without applying them, then builds and
 smokes one `linux/amd64` image. It never publishes to GHCR or writes a GitOps
-commit. The existing **Release authorization server** workflow and its native
-Java image remain unchanged until cutover is approved.
+commit. The Java source and native build/release workflow have been retired;
+this does not change the image currently pinned by Flux. The prior published
+Java image remains the rollback target, with its original Redis settings.
 
 To build and smoke the candidate locally, run these commands from the repository
 root on an x86-64 Linux host with the pinned Rust toolchain, Docker Buildx,
-Python 3, OpenSSL and curl. Ubuntu 24.04 matches CI's build host. The binary
+and OpenSSL. Ubuntu 24.04 matches CI's build host. The binary
 links against the build host's glibc, so use a host with glibc no newer than
 Debian 13's. The smoke test runs the production `--serve` entrypoint with
 synthetic configuration and no Redis; the separate Redis contract exercises
 both roles with a disposable Redis container.
 
 ```sh
-(cd authorization-server/rust && cargo build --locked --release --target x86_64-unknown-linux-gnu)
+(cd authorization-server && cargo build --locked --release --target x86_64-unknown-linux-gnu)
 docker buildx build --load --platform linux/amd64 --provenance=false \
-  -f authorization-server/Dockerfile.rust \
   -t calcifer-authorization-server-rust-candidate:0.2.0-rc.1 authorization-server
 image_id=$(docker image inspect --format '{{.Id}}' calcifer-authorization-server-rust-candidate:0.2.0-rc.1)
-bash authorization-server/scripts/rust-runtime-smoke.sh "$image_id"
+(cd authorization-server && AUTH_RUNTIME_IMAGE="$image_id" cargo test --locked --lib \
+  test_support::runtime_image::runtime_image -- --ignored --exact)
 ```
 
-The focused Redis contract also needs `htpasswd` (provided by `apache2-utils`
-on Ubuntu). Use the same pinned image as CI and preload it before running:
+Run `cargo test --locked` from `authorization-server/` for the unit and HTTP
+contract suites. The focused Redis contract needs a local Docker daemon and
+uses the same pinned image as CI. Preload that image before running:
 
 ```sh
 redis_image=redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
 docker pull --platform linux/amd64 "$redis_image"
-python3 authorization-server/tests/rust_redis_contract.py \
-  authorization-server/rust/target/x86_64-unknown-linux-gnu/release/calcifer-authorization-server \
-  --redis-image "$redis_image"
+(cd authorization-server && REDIS_IMAGE="$redis_image" cargo test --locked --lib \
+  test_support::redis_contract::redis_contract -- --ignored --exact)
 ```
 
 For later, separately approved publication, use the artifact from the specific

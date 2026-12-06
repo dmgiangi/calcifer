@@ -1,4 +1,5 @@
 **
 !target/
-target/**
-!target/authorization-server
+!target/x86_64-unknown-linux-gnu/
+!target/x86_64-unknown-linux-gnu/release/
+!target/x86_64-unknown-linux-gnu/release/calcifer-authorization-server
