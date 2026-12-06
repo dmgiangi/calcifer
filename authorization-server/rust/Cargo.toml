@@ -1,0 +1,23 @@
+[package]
+name = "calcifer-authorization-server"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+argon2 = "0.6.0"
+axum = "0.8.9"
+base64 = "0.23.1"
+bcrypt = "0.19.3"
+getrandom = "0.4.3"
+jsonwebtoken = { version = "12.0.0", features = ["aws_lc_rs"] }
+openidconnect = "4.1.0"
+percent-encoding = "2.3.2"
+redis = { version = "=1.2.2", default-features = false, features = ["tokio-comp"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.156"
+subtle = "2.6.1"
+tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+yaml_serde = "0.10.7"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["test-util"] }

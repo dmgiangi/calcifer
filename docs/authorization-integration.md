@@ -82,3 +82,56 @@ to authenticate again.
 - Follow `docs/homepage-operations.md` when adding a declarative client. Client
   metadata belongs in `clients.yaml`, secrets remain SOPS-encrypted, and Secret
   changes require an explicit Deployment revision bump.
+
+## Rust release candidates (no deployment)
+
+The **Stage Rust authorization server candidate** workflow is manual. Select a
+reviewed commit and an unused SemVer version (for example `0.2.0-rc.1`; no
+`+build` metadata). The workflow runs Rust tests and the browser and Cloud/Home
+Redis contracts, renders both overlays without applying them, then builds and
+smokes one `linux/amd64` image. It never publishes to GHCR or writes a GitOps
+commit. The existing **Release authorization server** workflow and its native
+Java image remain unchanged until cutover is approved.
+
+To build and smoke the candidate locally, run these commands from the repository
+root on an x86-64 Linux host with the pinned Rust toolchain, Docker Buildx,
+Python 3, OpenSSL and curl. Ubuntu 24.04 matches CI's build host. The binary
+links against the build host's glibc, so use a host with glibc no newer than
+Debian 13's. The smoke test runs the production `--serve` entrypoint with
+synthetic configuration and no Redis; the separate Redis contract exercises
+both roles with a disposable Redis container.
+
+```sh
+(cd authorization-server/rust && cargo build --locked --release --target x86_64-unknown-linux-gnu)
+docker buildx build --load --platform linux/amd64 --provenance=false \
+  -f authorization-server/Dockerfile.rust \
+  -t calcifer-authorization-server-rust-candidate:0.2.0-rc.1 authorization-server
+image_id=$(docker image inspect --format '{{.Id}}' calcifer-authorization-server-rust-candidate:0.2.0-rc.1)
+bash authorization-server/scripts/rust-runtime-smoke.sh "$image_id"
+```
+
+The focused Redis contract also needs `htpasswd` (provided by `apache2-utils`
+on Ubuntu). Use the same pinned image as CI and preload it before running:
+
+```sh
+redis_image=redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+docker pull --platform linux/amd64 "$redis_image"
+python3 authorization-server/tests/rust_redis_contract.py \
+  authorization-server/rust/target/x86_64-unknown-linux-gnu/release/calcifer-authorization-server \
+  --redis-image "$redis_image"
+```
+
+For later, separately approved publication, use the artifact from the specific
+successful candidate run, not a new build. Verify `sha256sum -c SHA256SUMS`,
+check `source-commit` and `image-ref` against the approved commit and version,
+load `image.tar` with `docker image load --input image.tar`, and tag the loaded
+reference for GHCR with the approved unused version. Never overwrite a
+published version. After publication, verify the registry's `linux/amd64`
+manifest has the `.config.digest` recorded in `image-config-digest`, and record
+the registry manifest digest for GitOps. `image-id` identifies what CI ran in
+its local Docker store; it is not a portable substitute for either digest.
+
+Publication alone does not authorize cutover. With explicit operator approval,
+pin the same verified manifest digest and matching Rust state configuration in
+both overlays in one reversible commit. Retain the Java digest and its matching
+Redis wiring for rollback. Flux reconciles the two clusters independently.
