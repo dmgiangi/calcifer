@@ -94,6 +94,13 @@ commit. The Java source and native build/release workflow have been retired;
 this does not change the image currently pinned by Flux. The prior published
 Java image remains the rollback target, with its original Redis settings.
 
+CI caches Cargo downloads separately from compiled dependencies. The pull
+request and candidate checks use the same debug cache key; the optimized
+`linux/amd64` build has its own release cache. Both compiled-cache keys include
+the Rust toolchain, Cargo manifest, and lockfile. The application itself is
+built and tested in each run, and the candidate workflow archives its image
+before removing application outputs from the cache paths.
+
 To build and smoke the candidate locally, run these commands from the repository
 root on an x86-64 Linux host with the pinned Rust toolchain, Docker Buildx,
 and OpenSSL. Ubuntu 24.04 matches CI's build host. The binary

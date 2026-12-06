@@ -37,7 +37,8 @@ any of its synthetic files.
 
 ## 2. Evidence and approval before production changes (OpenSpec 5.3)
 
-The rollback is image-only. Both clusters currently pin Java 0.2.5
+The Java rollback uses an existing image, with no rebuild. Before cutover,
+Cloud and Home used Java 0.2.5
 (`sha256:f0724262e09837769d8ad3eb4dfea52a25695841ee6a744d9e55565dbbdc0cbc`),
 which started in isolation but failed to save a Redis session at `/login/csrf`.
 Published Java **0.2.4** at
@@ -169,4 +170,5 @@ Java version; it does not establish whether 0.2.4 reads sessions written by
 4. **Retain rollback inputs.** Keep the Java image, ACL and references and both
    Redis namespaces through the agreed rollback window. Retiring wiring or
    deleting state or credentials is a separate operator-approved action; do
-   not do it here.
+   not do it here. The legacy Redis principal also serves Redis probes and the
+   exporter. Move those to dedicated credentials before revoking legacy access.
