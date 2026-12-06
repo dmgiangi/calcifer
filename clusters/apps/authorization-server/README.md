@@ -77,11 +77,15 @@ The Home Flux Kustomization carries the same local password fallback
 configuration as Cloud. The live outage procedure remains an acceptance check
 before considering the change complete.
 
-The only release path is the manually started **Release authorization server**
-workflow. It compiles the native executable, publishes a linux/amd64 GHCR
-image, then commits the same digest-pinned image reference to both Cloud and
-Home. Revert that promotion commit to roll back the binary in both overlays.
-Do not use a mutable image tag.
+The manual **Stage Rust authorization server candidate** workflow builds and
+smoke-tests a `linux/amd64` image and saves it as an artifact. Publishing that
+artifact to GHCR and promoting its digest to both overlays are separate steps.
+See the [cutover runbook](../../../docs/authorization-server-rust-cutover.md).
+
+Java no longer builds from this checkout. To roll back the initial cutover,
+revert the GitOps promotion commit to restore the previously pinned Java
+image, `auth` namespace, and `redis-auth` references on both clusters. No Java
+build is required. Do not use a mutable image tag.
 
 Safe operational checks and recovery:
 

@@ -3,11 +3,7 @@ name: Check Rust authorization server
 on:
   pull_request:
     paths:
-      - 'authorization-server/rust/**'
-      - 'authorization-server/src/main/resources/static/**'
-      - 'authorization-server/tests/**'
-      - 'authorization-server/Dockerfile.rust*'
-      - 'authorization-server/scripts/rust-runtime-smoke.sh'
+      - 'authorization-server/**'
       - '.github/workflows/*-authorization-server-rust.yaml'
 
 permissions:
@@ -19,7 +15,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: authorization-server/rust
+        working-directory: authorization-server
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,14 +25,6 @@ jobs:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
-          key: auth-rust-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('authorization-server/rust/rust-toolchain.toml', 'authorization-server/rust/Cargo.lock') }}
-      - name: Run Rust tests
+          key: auth-rust-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('authorization-server/rust-toolchain.toml', 'authorization-server/Cargo.lock') }}
+      - name: Run Rust unit and HTTP contract tests
         run: cargo test --locked
-      - name: Check browser login and OAuth/OIDC contracts
-        run: |
-          if ! command -v htpasswd >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends apache2-utils
-          fi
-          cargo build --locked
-          python3 ../tests/rust_login_contract.py target/debug/calcifer-authorization-server

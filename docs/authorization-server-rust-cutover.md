@@ -8,20 +8,19 @@ DNS/TLS, signing material and `kid`, and client registrations unchanged.
 
 ## 1. Offline render rehearsal (OpenSpec 5.1)
 
-From the pre-cutover checkout, use Python 3 with PyYAML (already used by the
-repository's update tool) and `kubectl` with Kustomize support. This command
-uses a synthetic digest by default:
+From `authorization-server/` in the pre-cutover checkout, use the pinned Rust
+toolchain and `kubectl` with Kustomize support. This test uses a synthetic
+digest by default:
 
-`python3 authorization-server/scripts/rust-gitops-rehearsal.py`
+`cargo test --locked --lib test_support::gitops::gitops_rehearsal -- --ignored --exact`
 
-For a later approved candidate, pass `--candidate-digest "$AMD64_MANIFEST_DIGEST"`
-(`sha256:` plus 64 lowercase hex digits). The argument is used as text only;
-the script doesn't pull or inspect an image or prove its architecture or
-provenance. Never substitute a Docker image ID for the registry manifest digest.
+For a later approved candidate, set `AUTH_CANDIDATE_DIGEST` to the manifest digest
+(`sha256:` plus 64 lowercase hex digits). The test uses it as text only; it
+never pulls an image or proves its architecture or provenance. Never substitute a Docker image ID for the registry manifest digest.
 See [candidate verification](authorization-integration.md#rust-release-candidates-no-deployment)
 for the artifact and `linux/amd64` checks.
 
-The script copies an explicit allowlist of local base, overlay, and Cloud Redis
+The test copies an explicit allowlist of local base, overlay, and Cloud Redis
 inputs to an automatically cleaned directory under `/tmp`, outside Flux. It
 writes empty-value Secret stubs in place of the known SOPS filenames without
 opening the originals. It renders the Java baseline, additive Redis staging,
@@ -29,11 +28,31 @@ Rust cutover, and rollback with `kubectl kustomize` only. It checks that both
 candidate overlays change only the image, Redis namespace, and Redis refs, and
 that restoring the four temporary overlay patches restores the full staged Java
 render on both sides. The staged Rust ACL and Secret refs are retained on
-rollback. The script doesn't perform a Git revert, prove ACL enforcement, run
+rollback. The test doesn't perform a Git revert, prove ACL enforcement, run
 an issuer, or validate Redis capacity or Flux convergence. Never apply or commit
 any of its synthetic files.
 
 ## 2. Evidence and approval before production changes (OpenSpec 5.3)
+
+The rollback is image-only: both clusters' Java baseline is published on GHCR
+at `sha256:f0724262e09837769d8ad3eb4dfea52a25695841ee6a744d9e55565dbbdc0cbc`.
+Keep that digest available and retain `auth` and `redis-auth` through the
+rollback window. If Java source is needed for an audit, it is in Git at
+`32151def7df40f28518c127806b4b3350ffc7726`; no Java source or build is needed
+for rollback.
+
+To rehearse one-edge rollback on a local Linux Docker host, preload the pinned
+Java and Redis images, set `AUTH_ROLLBACK_IMAGE` to the full Java digest
+reference, and from `authorization-server/` run:
+
+`cargo test --locked --lib test_support::redis_contract::mixed_edge_rollback -- --ignored --exact`
+
+Set `REDIS_IMAGE` to the pinned Redis image if overriding the default. The test
+uses loopback-only services and synthetic state without modifying GitOps or
+live Redis. Rehearsal is a
+cutover gate: the pinned native Java image was pullable and started, but the
+connected login fixture failed to save a Redis session. A passing test with
+the old Java JAR is not a substitute for a passing rollback image test.
 
 - **Artifact:** Record the reviewed source commit, successful CI/smoke run,
   immutable `linux/amd64` manifest digest once available, and evidence that it

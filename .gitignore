@@ -1,8 +1,7 @@
 .venv
 .idea
 *.iml
-authorization-server/target
-/authorization-server/rust/target/
+/authorization-server/target/
 
 # Generated Python bytecode and local Therment host-test artifacts
 __pycache__/

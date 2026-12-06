@@ -25,12 +25,12 @@ use std::{collections::BTreeSet, sync::Arc};
 use tokio::sync::Semaphore;
 
 const COOKIE: &str = "CALCIFER_AUTH_RUST";
-const STATIC_LOGIN: &str = include_str!("../../src/main/resources/static/login.html");
-const STATIC_SESSION: &str = include_str!("../../src/main/resources/static/session.html");
-const STATIC_CSS: &str = include_str!("../../src/main/resources/static/login.css");
-const STATIC_LOGIN_JS: &str = include_str!("../../src/main/resources/static/login.js");
-const STATIC_SESSION_JS: &str = include_str!("../../src/main/resources/static/session.js");
-const STATIC_GOOGLE_LOGO: &str = include_str!("../../src/main/resources/static/google-mark.svg");
+const STATIC_LOGIN: &str = include_str!("../static/login.html");
+const STATIC_SESSION: &str = include_str!("../static/session.html");
+const STATIC_CSS: &str = include_str!("../static/login.css");
+const STATIC_LOGIN_JS: &str = include_str!("../static/login.js");
+const STATIC_SESSION_JS: &str = include_str!("../static/session.js");
+const STATIC_GOOGLE_LOGO: &str = include_str!("../static/google-mark.svg");
 
 struct Browser {
     config: Arc<Config>,

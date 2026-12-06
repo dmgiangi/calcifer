@@ -1,0 +1,779 @@
+//! Browser and OAuth/OIDC contracts over real loopback HTTP.
+
+use super::{Browser, Reply, Server, base, csrf, fixture, listen, query, serve};
+use crate::{
+    browser_sessions::random,
+    forward_auth::PATH as FORWARD_AUTH,
+    google::CALLBACK as GOOGLE_CALLBACK,
+    keys::{SigningKey, fixture_pem},
+};
+use axum::{
+    Form, Json, Router,
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use jsonwebtoken::{
+    Algorithm, DecodingKey, Validation, decode, decode_header, get_current_timestamp, jwk::Jwk,
+};
+use openidconnect::{PkceCodeChallenge, PkceCodeVerifier, reqwest::Method, url::Url};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use tokio::task::JoinHandle;
+
+const EMAIL: &str = "admin@example.test";
+const SUBJECT: &str = "user:admin";
+const PASSWORD: &str = "fixture-password";
+const APP: &str = "fixture-app";
+const APP_SECRET: &str = "fixture-app-secret";
+const APP_CALLBACK: &str = "https://app.example.test/callback";
+const GOOGLE_START: &str = "/oauth2/authorization/google";
+const GOOGLE_ID: &str = "fixture-google";
+const GOOGLE_SECRET: &str = "fixture-google-secret";
+const MACHINE_SECRET: &str = "fixture-machine-secret";
+const SCOPES: &str = "openid profile email";
+const PROFILES: [(&str, &str, &[&str]); 2] = [
+    (
+        "home-assistant",
+        "https://home.example.test/auth/oidc/callback",
+        &["client_secret_post"],
+    ),
+    (
+        "homepage",
+        "https://homepage.example.test/api/auth/callback/homepage-oidc",
+        &["client_secret_basic", "client_secret_post"],
+    ),
+];
+
+fn catalog() -> String {
+    let registration = |id: &str, callback: &str, audience: &str, methods: &[&str]| {
+        json!({
+            "id": id, "secret": APP_SECRET, "redirect-uris": [callback], "audience": audience,
+            "scopes": SCOPES.split_whitespace().collect::<Vec<_>>(), "grant-types": ["authorization_code"],
+            "authentication-methods": methods, "require-proof-key": true,
+        })
+    };
+    let app = registration(
+        APP,
+        APP_CALLBACK,
+        "fixture-resource",
+        &["client_secret_post"],
+    );
+    let mut denied = app.clone();
+    denied["id"] = json!("fixture-denied");
+    denied["allowed-groups"] = json!(["guest"]);
+    let mut step_up = app.clone();
+    step_up["id"] = json!("fixture-google-only");
+    step_up["required-authentication-method"] = json!("google");
+    let mut clients = json!({"app": app, "denied": denied, "step-up": step_up});
+    for (id, callback, methods) in PROFILES {
+        clients[id] = registration(id, callback, id, methods);
+    }
+    json!({"identity": {
+        "groups": ["admin", "guest"],
+        "users": {"admin": {"email": EMAIL, "canonical-subject": SUBJECT,
+            "groups": ["admin"], "authentication-methods": ["password", "google"]}},
+        "clients": clients,
+    }})
+    .to_string()
+}
+
+async fn setup(google_online: bool) -> (Server, GoogleStub) {
+    let listener = listen().await;
+    let origin = base(&listener);
+    let provider = GoogleStub::start(format!("{origin}{GOOGLE_CALLBACK}"), google_online).await;
+    let hash = bcrypt::hash(PASSWORD, 4).unwrap();
+    let config = fixture(
+        &catalog(),
+        &[
+            ("AUTH_ISSUER", &origin),
+            ("AUTH_LOCAL_LOGIN_ENABLED", "true"),
+            ("AUTH_LOCAL_LOGIN_PASSWORD_HASH", &hash),
+            ("GOOGLE_CLIENT_ID", GOOGLE_ID),
+            ("GOOGLE_CLIENT_SECRET", GOOGLE_SECRET),
+            ("GRAFANA_API_CLIENT_SECRET", MACHINE_SECRET),
+        ],
+    );
+    (serve(config, listener, Some(provider.port)).await, provider)
+}
+
+struct GoogleStub {
+    state: Arc<Provider>,
+    port: u16,
+    task: JoinHandle<()>,
+}
+
+struct Provider {
+    origin: String,
+    callback: String,
+    online: AtomicBool,
+    key: SigningKey,
+    codes: Mutex<HashMap<String, (String, String)>>,
+}
+
+impl GoogleStub {
+    async fn start(callback: String, online: bool) -> Self {
+        let listener = listen().await;
+        let port = listener.local_addr().unwrap().port();
+        let state = Arc::new(Provider {
+            origin: base(&listener),
+            callback,
+            online: AtomicBool::new(online),
+            key: SigningKey::from_pem(fixture_pem()).unwrap(),
+            codes: Mutex::default(),
+        });
+        let router = Router::new()
+            .route(
+                "/.well-known/openid-configuration",
+                get(Provider::discovery),
+            )
+            .route("/jwks", get(Provider::jwks))
+            .route("/token", post(Provider::token))
+            .with_state(Arc::clone(&state));
+        let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Self { state, port, task }
+    }
+
+    async fn begin(&self, browser: &Browser, base: &str) -> HashMap<String, String> {
+        let fields = redirect_params(
+            browser.get(base, GOOGLE_START).await,
+            &format!("{}/authorize", self.state.origin),
+        );
+        assert_eq!(fields["redirect_uri"], self.state.callback);
+        assert_eq!(fields["client_id"], GOOGLE_ID);
+        assert_eq!(fields["code_challenge_method"], "S256");
+        fields
+    }
+
+    fn mint_code(&self, fields: &HashMap<String, String>, overrides: Value) -> String {
+        let now = get_current_timestamp();
+        let mut claims = json!({"iss": self.state.origin, "aud": GOOGLE_ID, "sub": "upstream-not-canonical",
+            "iat": now, "exp": now + 120, "email": EMAIL, "email_verified": true, "nonce": fields["nonce"]});
+        claims
+            .as_object_mut()
+            .unwrap()
+            .extend(overrides.as_object().unwrap().clone());
+        let id_token = self.state.key.sign(&claims).unwrap();
+        let code = random().unwrap();
+        self.state
+            .codes
+            .lock()
+            .unwrap()
+            .insert(code.clone(), (fields["code_challenge"].clone(), id_token));
+        code
+    }
+}
+
+impl Drop for GoogleStub {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+type ProviderReply = (StatusCode, Json<Value>);
+
+#[derive(Deserialize)]
+struct GoogleExchange {
+    grant_type: String,
+    client_id: String,
+    client_secret: String,
+    redirect_uri: String,
+    code_verifier: String,
+    code: String,
+}
+
+impl Provider {
+    fn available(&self, body: Value) -> ProviderReply {
+        if self.online.load(Ordering::Relaxed) {
+            (StatusCode::OK, Json(body))
+        } else {
+            (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})))
+        }
+    }
+
+    async fn discovery(State(provider): State<Arc<Self>>) -> ProviderReply {
+        let origin = &provider.origin;
+        provider.available(json!({
+            "issuer": origin, "authorization_endpoint": format!("{origin}/authorize"),
+            "token_endpoint": format!("{origin}/token"), "jwks_uri": format!("{origin}/jwks"),
+            "response_types_supported": ["code"], "subject_types_supported": ["public"],
+            "id_token_signing_alg_values_supported": ["RS256"],
+        }))
+    }
+
+    async fn jwks(State(provider): State<Arc<Self>>) -> ProviderReply {
+        provider.available(json!(provider.key.jwks()))
+    }
+
+    async fn token(
+        State(provider): State<Arc<Self>>,
+        Form(form): Form<GoogleExchange>,
+    ) -> ProviderReply {
+        if !provider.online.load(Ordering::Relaxed) {
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({})));
+        }
+        let record = provider.codes.lock().unwrap().remove(&form.code);
+        if let Some((challenge, id_token)) = record
+            && form.grant_type == "authorization_code"
+            && form.client_id == GOOGLE_ID
+            && form.client_secret == GOOGLE_SECRET
+            && form.redirect_uri == provider.callback
+            && PkceCodeChallenge::from_code_verifier_sha256(&PkceCodeVerifier::new(
+                form.code_verifier,
+            ))
+            .as_str()
+                == challenge
+        {
+            return (
+                StatusCode::OK,
+                Json(
+                    json!({"access_token": "fixture-google-access", "token_type": "Bearer", "id_token": id_token}),
+                ),
+            );
+        }
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid_grant"})),
+        )
+    }
+}
+
+fn redirect(reply: Reply, base: &str, path: &str) {
+    assert_eq!(reply.status, 302, "redirect to {path}");
+    let target = Url::parse(base)
+        .unwrap()
+        .join(reply.header("location"))
+        .unwrap();
+    assert_eq!(target.as_str(), format!("{base}{path}"));
+}
+
+fn redirect_params(reply: Reply, destination: &str) -> HashMap<String, String> {
+    assert_eq!(reply.status, 302, "redirect to {destination}");
+    let mut target = Url::parse(reply.header("location")).unwrap();
+    let fields = target.query_pairs().into_owned().collect();
+    target.set_query(None);
+    assert_eq!(target.as_str(), destination);
+    fields
+}
+
+fn google_callback(code: &str, state: &str) -> String {
+    format!(
+        "{GOOGLE_CALLBACK}?{}",
+        query(&[("code", code), ("state", state)])
+    )
+}
+
+async fn password_login(browser: &Browser, base: &str) -> Reply {
+    let (name, token) = csrf(browser, base).await;
+    browser
+        .post(
+            base,
+            "/login",
+            &[("username", EMAIL), ("password", PASSWORD), (&name, &token)],
+        )
+        .await
+}
+
+#[tokio::test]
+async fn password_outlet_and_session_rotation_work_while_google_is_offline() {
+    let (server, provider) = setup(false).await;
+    let base = &server.base;
+    let browser = Browser::new();
+    let get = |path| browser.get(base, path);
+    redirect(get("/").await, base, "/login");
+    for path in ["/login", "/login.js", "/google-mark.svg"] {
+        assert_eq!(get(path).await.status, 200, "static {path}");
+    }
+    assert_eq!(
+        get("/login/config").await.json(200)["passwordEnabled"],
+        true
+    );
+    assert_eq!(get(GOOGLE_START).await.status, 503);
+
+    let reply = get("/login/csrf").await;
+    assert_eq!(reply.header("cache-control"), "no-store");
+    let anonymous_cookie = reply.header("set-cookie").split(';').next().unwrap();
+    let fields = reply.json(200);
+    let original = (
+        fields["parameterName"].as_str().unwrap(),
+        fields["token"].as_str().unwrap(),
+    );
+    let [user, password] = [("username", EMAIL), ("password", PASSWORD)];
+    assert_eq!(
+        browser.post(base, "/login", &[user, password]).await.status,
+        403
+    );
+    let login = browser
+        .post(base, "/login", &[user, password, original])
+        .await;
+    redirect(login, base, "/");
+    redirect(get("/").await, base, "/session");
+    assert_eq!(get("/session").await.status, 200);
+    let old_session = Browser::new()
+        .send(
+            Method::GET,
+            base,
+            "/session",
+            None,
+            &[("Cookie", anonymous_cookie)],
+        )
+        .await;
+    redirect(old_session, base, "/login");
+    assert_eq!(browser.post(base, "/logout", &[original]).await.status, 403);
+    let (name, token) = csrf(&browser, base).await;
+    redirect(
+        browser.post(base, "/logout", &[(&name, &token)]).await,
+        base,
+        "/login?logout",
+    );
+    redirect(get("/session").await, base, "/login");
+    redirect(get("/").await, base, "/login");
+
+    provider.state.online.store(true, Ordering::Relaxed);
+    provider.begin(&browser, base).await;
+}
+
+#[tokio::test]
+async fn google_requires_verified_catalog_email_nonce_and_bound_one_time_state() {
+    let (server, provider) = setup(true).await;
+    let base = &server.base;
+    for (case, claims, expected) in [
+        ("verified catalog user", json!({}), 302),
+        ("unverified email", json!({"email_verified": false}), 403),
+        (
+            "unknown catalog email",
+            json!({"email": "not-in-catalog@example.test"}),
+            403,
+        ),
+        ("wrong nonce", json!({"nonce": "wrong-nonce"}), 403),
+    ] {
+        let browser = Browser::new();
+        let fields = provider.begin(&browser, base).await;
+        let code = provider.mint_code(&fields, claims);
+        let callback = google_callback(&code, &fields["state"]);
+        let wrong_state = google_callback(&code, "wrong");
+        assert_eq!(
+            browser.get(base, &wrong_state).await.status,
+            403,
+            "wrong state"
+        );
+        assert_eq!(
+            Browser::new().get(base, &callback).await.status,
+            403,
+            "wrong browser"
+        );
+        assert!(provider.state.codes.lock().unwrap().contains_key(&code));
+        let reply = browser.get(base, &callback).await;
+        assert_eq!(reply.status, expected, "{case}");
+        assert!(!provider.state.codes.lock().unwrap().contains_key(&code));
+        assert_eq!(
+            browser.get(base, &callback).await.status,
+            403,
+            "callback replay"
+        );
+        let root = if expected == 302 {
+            "/session"
+        } else {
+            "/login"
+        };
+        redirect(browser.get(base, "/").await, base, root);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Authorization<'a> {
+    client: &'a str,
+    callback: &'a str,
+    scope: &'a str,
+    challenge: Option<&'a str>,
+    prompt: Option<&'a str>,
+}
+
+impl<'a> Authorization<'a> {
+    const STATE: &str = "contract-state";
+    const NONCE: &str = "contract-nonce";
+
+    fn app(challenge: &'a PkceCodeChallenge) -> Self {
+        Self {
+            client: APP,
+            callback: APP_CALLBACK,
+            scope: SCOPES,
+            challenge: Some(challenge.as_str()),
+            prompt: None,
+        }
+    }
+
+    fn path(self) -> String {
+        let mut fields = vec![
+            ("client_id", self.client),
+            ("redirect_uri", self.callback),
+            ("scope", self.scope),
+            ("response_type", "code"),
+            ("state", Self::STATE),
+            ("nonce", Self::NONCE),
+        ];
+        if let Some(challenge) = self.challenge {
+            fields.extend([
+                ("code_challenge", challenge),
+                ("code_challenge_method", "S256"),
+            ]);
+        }
+        if let Some(prompt) = self.prompt {
+            fields.push(("prompt", prompt));
+        }
+        format!("/oauth2/authorize?{}", query(&fields))
+    }
+
+    async fn request(self, browser: &Browser, base: &str) -> Reply {
+        browser
+            .send(
+                Method::GET,
+                base,
+                &self.path(),
+                None,
+                &[("Accept", "text/html")],
+            )
+            .await
+    }
+
+    async fn code(self, browser: &Browser, base: &str) -> String {
+        let mut params = redirect_params(self.request(browser, base).await, self.callback);
+        assert_eq!(params["state"], Self::STATE);
+        params
+            .remove("code")
+            .filter(|code| !code.is_empty())
+            .expect("registered callback receives a code")
+    }
+
+    async fn exchange(
+        self,
+        browser: &Browser,
+        base: &str,
+        code: &str,
+        verifier: &PkceCodeVerifier,
+        method: &str,
+    ) -> Reply {
+        let mut form = vec![
+            ("grant_type", "authorization_code"),
+            ("redirect_uri", self.callback),
+            ("code", code),
+            ("code_verifier", verifier.secret()),
+        ];
+        match method {
+            "client_secret_basic" => {
+                token_with_basic(browser, base, self.client, APP_SECRET, &form).await
+            }
+            "client_secret_post" => {
+                form.extend([("client_id", self.client), ("client_secret", APP_SECRET)]);
+                browser.post(base, "/oauth2/token", &form).await
+            }
+            _ => panic!("unexpected fixture client authentication method"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn authorization_resumes_login_enforces_policy_and_steps_up_to_google() {
+    let (server, provider) = setup(true).await;
+    let base = &server.base;
+    let browser = Browser::new();
+    let (challenge, _) = PkceCodeChallenge::new_random_sha256();
+    let authorize = Authorization {
+        scope: "openid",
+        ..Authorization::app(&challenge)
+    };
+    let path = authorize.path();
+    redirect(authorize.request(&browser, base).await, base, "/login");
+    redirect(password_login(&browser, base).await, base, &path);
+    authorize.code(&browser, base).await;
+
+    for (request, error) in [
+        (
+            Authorization {
+                scope: "openid offline_access",
+                ..authorize
+            },
+            "invalid_scope",
+        ),
+        (
+            Authorization {
+                client: "fixture-denied",
+                ..authorize
+            },
+            "access_denied",
+        ),
+    ] {
+        let params = redirect_params(request.request(&browser, base).await, APP_CALLBACK);
+        assert_eq!(params["error"], error);
+        assert!(!params.contains_key("code"));
+    }
+
+    let restricted = Authorization {
+        client: "fixture-google-only",
+        ..authorize
+    };
+    let silent = Authorization {
+        prompt: Some("none"),
+        ..restricted
+    };
+    assert_eq!(
+        silent.request(&browser, base).await.status,
+        401,
+        "silent request cannot step up"
+    );
+    redirect(restricted.request(&browser, base).await, base, GOOGLE_START);
+    let fields = provider.begin(&browser, base).await;
+    let code = provider.mint_code(&fields, json!({}));
+    let reply = browser
+        .get(base, &google_callback(&code, &fields["state"]))
+        .await;
+    redirect(reply, base, &restricted.path());
+    restricted.code(&browser, base).await;
+}
+
+async fn jwk(browser: &Browser, base: &str) -> Value {
+    let jwks = browser.get(base, "/oauth2/jwks").await.json(200);
+    let keys = jwks["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 1);
+    keys[0].clone()
+}
+
+fn claims(key: &Value, jwt: &Value, issuer: &str, audience: &str, subject: &str) -> Value {
+    let jwt = jwt.as_str().unwrap();
+    assert_eq!(
+        decode_header(jwt).unwrap().kid.as_deref(),
+        key["kid"].as_str()
+    );
+    let jwk: Jwk = serde_json::from_value(key.clone()).unwrap();
+    let mut validation = Validation::new(Algorithm::RS256);
+    validation.set_issuer(&[issuer]);
+    validation.set_audience(&[audience]);
+    let claims = decode::<Value>(jwt, &DecodingKey::from_jwk(&jwk).unwrap(), &validation)
+        .unwrap()
+        .claims;
+    assert_eq!(claims["iss"], issuer);
+    assert_eq!(claims["sub"], subject);
+    assert!(claims["aud"] == audience || claims["aud"] == json!([audience]));
+    claims
+}
+
+async fn bearer(browser: &Browser, base: &str, path: &str, token: &Value) -> Reply {
+    let auth = format!("Bearer {}", token.as_str().unwrap());
+    browser
+        .send(Method::GET, base, path, None, &[("Authorization", &auth)])
+        .await
+}
+
+async fn token_with_basic(
+    browser: &Browser,
+    base: &str,
+    client: &str,
+    secret: &str,
+    form: &[(&str, &str)],
+) -> Reply {
+    let auth = format!("Basic {}", STANDARD.encode(format!("{client}:{secret}")));
+    browser
+        .send(
+            Method::POST,
+            base,
+            "/oauth2/token",
+            Some(form),
+            &[("Authorization", &auth)],
+        )
+        .await
+}
+
+fn verified_email(profile: &Value) {
+    assert_eq!(profile["email"], EMAIL);
+    assert_eq!(profile["email_verified"], true);
+}
+
+#[tokio::test]
+async fn discovery_oidc_tokens_userinfo_and_machine_forward_auth() {
+    let (server, _provider) = setup(false).await;
+    let base = &server.base;
+    let browser = Browser::new();
+    let metadata = browser
+        .get(base, "/.well-known/openid-configuration")
+        .await
+        .json(200);
+    assert_eq!(metadata["issuer"], base.as_str());
+    for (name, path) in [
+        ("authorization_endpoint", "/oauth2/authorize"),
+        ("token_endpoint", "/oauth2/token"),
+        ("userinfo_endpoint", "/userinfo"),
+        ("jwks_uri", "/oauth2/jwks"),
+    ] {
+        assert_eq!(metadata[name], format!("{base}{path}"));
+    }
+    let grants = metadata["grant_types_supported"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        grants,
+        BTreeSet::from(["authorization_code", "client_credentials"])
+    );
+    let key = jwk(&browser, base).await;
+    assert_eq!(key["kid"], "calcifer-auth");
+    assert_eq!(key["kty"], "RSA");
+    for member in ["n", "e"] {
+        assert!(!key[member].as_str().unwrap().is_empty());
+    }
+    for private in ["d", "p", "q", "dp", "dq", "qi", "oth"] {
+        assert!(key.get(private).is_none(), "JWKS exposes {private}");
+    }
+
+    redirect(password_login(&browser, base).await, base, "/");
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let authorize = Authorization::app(&challenge);
+    let invalid = Authorization {
+        callback: "https://unregistered.example.test/callback",
+        ..authorize
+    };
+    assert_eq!(invalid.request(&browser, base).await.status, 400);
+    let missing_pkce = Authorization {
+        challenge: None,
+        ..authorize
+    };
+    assert_eq!(
+        redirect_params(missing_pkce.request(&browser, base).await, APP_CALLBACK)["error"],
+        "invalid_request"
+    );
+
+    let code = authorize.code(&browser, base).await;
+    let exchange =
+        |code, verifier| authorize.exchange(&browser, base, code, verifier, "client_secret_post");
+    let tokens = exchange(&code, &verifier).await.json(200);
+    assert!(tokens.get("refresh_token").is_none());
+    let scopes = tokens["scope"]
+        .as_str()
+        .unwrap()
+        .split_whitespace()
+        .collect::<BTreeSet<_>>();
+    assert_eq!(scopes, SCOPES.split_whitespace().collect());
+    let access = &tokens["access_token"];
+    let identity = claims(&key, &tokens["id_token"], base, APP, SUBJECT);
+    let access_claims = claims(&key, access, base, "fixture-resource", SUBJECT);
+    for claim in [&identity, &access_claims] {
+        assert_eq!(claim["roles"], json!(["admin"]));
+        verified_email(claim);
+    }
+    assert_eq!(identity["nonce"], Authorization::NONCE);
+    let userinfo = bearer(&browser, base, "/userinfo", access).await.json(200);
+    assert_eq!(userinfo["sub"], SUBJECT);
+    assert_eq!(userinfo["groups"], json!(["admin"]));
+    assert_eq!(userinfo["roles"], json!(["admin"]));
+    verified_email(&userinfo);
+    assert_eq!(
+        exchange(&code, &verifier).await.json(400)["error"],
+        "invalid_grant",
+        "single-use code"
+    );
+    let fresh = authorize.code(&browser, base).await;
+    let (_, wrong) = PkceCodeChallenge::new_random_sha256();
+    assert_eq!(
+        exchange(&fresh, &wrong).await.json(400)["error"],
+        "invalid_grant",
+        "wrong PKCE verifier"
+    );
+    let refresh = browser
+        .post(
+            base,
+            "/oauth2/token",
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", APP),
+                ("client_secret", APP_SECRET),
+                ("refresh_token", "not-issued"),
+            ],
+        )
+        .await;
+    assert_eq!(refresh.json(400)["error"], "unsupported_grant_type");
+
+    async fn machine(browser: &Browser, base: &str, scope: &str) -> Reply {
+        token_with_basic(
+            browser,
+            base,
+            "grafana-api",
+            MACHINE_SECRET,
+            &[("grant_type", "client_credentials"), ("scope", scope)],
+        )
+        .await
+    }
+    let invalid_credentials = browser
+        .send(
+            Method::POST,
+            base,
+            "/oauth2/token",
+            Some(&[
+                ("grant_type", "client_credentials"),
+                ("scope", "grafana.api"),
+            ]),
+            &[("Authorization", "Basic invalid")],
+        )
+        .await;
+    assert_eq!(invalid_credentials.json(401)["error"], "invalid_client");
+    assert_eq!(
+        machine(&browser, base, "openid").await.json(400)["error"],
+        "invalid_scope"
+    );
+    let machine_reply = machine(&browser, base, "grafana.api").await;
+    assert_eq!(machine_reply.header("cache-control"), "no-store");
+    let machine_tokens = machine_reply.json(200);
+    assert!(machine_tokens.get("refresh_token").is_none());
+    let machine_token = &machine_tokens["access_token"];
+    let machine_claims = claims(&key, machine_token, base, "grafana", "grafana-api");
+    assert_eq!(machine_claims["roles"], json!(["service"]));
+    let handoff = browser.get(base, FORWARD_AUTH).await;
+    assert_eq!(handoff.status, 204);
+    assert!(!handoff.headers.contains_key("x-webauth-user"));
+    let forwarded = bearer(&browser, base, FORWARD_AUTH, machine_token).await;
+    assert_eq!(forwarded.status, 204);
+    assert_eq!(forwarded.header("x-webauth-user"), "service:grafana-api");
+    assert_eq!(forwarded.header("x-webauth-role"), "Admin");
+    assert_eq!(
+        bearer(&browser, base, FORWARD_AUTH, access).await.status,
+        403
+    );
+}
+
+#[tokio::test]
+async fn configured_application_profiles_share_sso_and_get_canonical_userinfo() {
+    let (server, _provider) = setup(false).await;
+    let base = &server.base;
+    let browser = Browser::new();
+    let key = jwk(&browser, base).await;
+    redirect(password_login(&browser, base).await, base, "/");
+    for (client, callback, methods) in PROFILES {
+        for method in methods {
+            let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+            let request = Authorization {
+                client,
+                callback,
+                ..Authorization::app(&challenge)
+            };
+            let code = request.code(&browser, base).await;
+            let tokens = request
+                .exchange(&browser, base, &code, &verifier, method)
+                .await
+                .json(200);
+            claims(&key, &tokens["id_token"], base, client, SUBJECT);
+            let profile = bearer(&browser, base, "/userinfo", &tokens["access_token"])
+                .await
+                .json(200);
+            assert_eq!(profile["sub"], SUBJECT);
+            verified_email(&profile);
+        }
+    }
+}
