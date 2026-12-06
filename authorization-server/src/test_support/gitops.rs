@@ -382,6 +382,22 @@ fn gitops_rehearsal() {
         .canonicalize()
         .expect("could not locate scratch directory");
     snapshot(&root, &work);
+    match env::var("AUTH_JAVA_BASELINE_DIGEST") {
+        Ok(baseline) => {
+            assert!(
+                valid_digest(&baseline),
+                "AUTH_JAVA_BASELINE_DIGEST must be sha256: followed by 64 lowercase hex digits"
+            );
+            for (_, relative, _) in OVERLAYS {
+                let path = work.join(relative).join(IMAGE_PATCH);
+                let mut patch = parse(&read(&path));
+                workload_mut(&mut patch)["image"] = string(&format!("{IMAGE}@{baseline}"));
+                save(&path, &[patch]);
+            }
+        }
+        Err(env::VarError::NotPresent) => {}
+        Err(env::VarError::NotUnicode(_)) => panic!("AUTH_JAVA_BASELINE_DIGEST must be valid text"),
+    }
 
     let legacy = render(&work, "baseline");
     let deployment = key("Deployment", "authorization-server");
