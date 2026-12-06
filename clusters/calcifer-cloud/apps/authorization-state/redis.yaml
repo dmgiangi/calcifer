@@ -98,6 +98,7 @@ spec:
               cat > /run/redis/users.acl <<EOF
               user default off
               user $REDIS_USERNAME on >$REDIS_PASSWORD ~auth:* +@read +@write +@connection +@transaction +@scripting +info +scan +unlink +pttl +ttl +del
+              user $REDIS_RUST_USERNAME on >$REDIS_RUST_PASSWORD ~auth-rust:* +auth +eval +get +set +exists +del
               EOF
               exec redis-server /etc/redis/redis.conf --aclfile /run/redis/users.acl
           env:
@@ -115,6 +116,16 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: redis-auth
+                  key: AUTH_STATE_REDIS_PASSWORD
+            - name: REDIS_RUST_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: redis-auth-rust
+                  key: AUTH_STATE_REDIS_USERNAME
+            - name: REDIS_RUST_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-auth-rust
                   key: AUTH_STATE_REDIS_PASSWORD
           ports:
             - name: redis
