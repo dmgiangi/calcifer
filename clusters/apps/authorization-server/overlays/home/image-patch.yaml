@@ -8,4 +8,4 @@ spec:
     spec:
       containers:
         - name: authorization-server
-          image: ghcr.io/dmgiangi/calcifer-authorization-server@sha256:f0724262e09837769d8ad3eb4dfea52a25695841ee6a744d9e55565dbbdc0cbc
+          image: ghcr.io/dmgiangi/calcifer-authorization-server@sha256:e7be036625a10f26626a3f94f0e03121c009f9d2d10a5a703e3386ae768684e8
