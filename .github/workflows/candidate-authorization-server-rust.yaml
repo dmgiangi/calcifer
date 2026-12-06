@@ -1,0 +1,110 @@
+name: Stage Rust authorization server candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Unused SemVer image version (no build metadata; for example 0.2.0-rc.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version }}
+      IMAGE: calcifer-authorization-server-rust-candidate
+      TARGET: x86_64-unknown-linux-gnu
+      # Same Redis image as the Cloud authorization-state deployment. The test
+      # uses --pull=never and runs its own disposable loopback fixture.
+      REDIS_IMAGE: redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    steps:
+      - name: Validate candidate version
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+
+          version = os.environ["VERSION"]
+          number = r"(?:0|[1-9][0-9]*)"
+          identifier = rf"(?:{number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          semver = rf"{number}\.{number}\.{number}(?:-{identifier}(?:\.{identifier})*)?"
+          if len(version) > 128 or not re.fullmatch(semver, version):
+              raise SystemExit("Expected a Docker-tag-compatible SemVer without build metadata")
+          PY
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+          key: auth-rust-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('authorization-server/rust/rust-toolchain.toml', 'authorization-server/rust/Cargo.lock') }}
+      - name: Run Rust tests
+        working-directory: authorization-server/rust
+        run: cargo test --locked
+      - name: Build optimized linux/amd64 executable
+        working-directory: authorization-server/rust
+        run: cargo build --locked --release --target "$TARGET"
+      - name: Check OAuth/OIDC and Cloud/Home Redis behavior
+        working-directory: authorization-server
+        run: |
+          if ! command -v htpasswd >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends apache2-utils
+          fi
+          binary="rust/target/$TARGET/release/calcifer-authorization-server"
+          python3 tests/rust_login_contract.py "$binary"
+          docker pull --platform linux/amd64 "$REDIS_IMAGE"
+          python3 tests/rust_redis_contract.py "$binary" --redis-image "$REDIS_IMAGE"
+      - name: Render both authorization-server overlays (no apply)
+        run: |
+          for role in cloud home; do
+            kubectl kustomize "clusters/apps/authorization-server/overlays/$role" >/dev/null
+          done
+      - name: Build linux/amd64 runtime image
+        run: |
+          ref="$IMAGE:$VERSION"
+          # Export one runnable image, not an index with attestation manifests.
+          docker buildx build --load --platform linux/amd64 --provenance=false \
+            --file authorization-server/Dockerfile.rust --tag "$ref" authorization-server
+          docker image inspect --format '{{.Id}}' "$ref" > "$RUNNER_TEMP/rust-image-id"
+      - name: Smoke-test the exact runtime image
+        run: bash authorization-server/scripts/rust-runtime-smoke.sh "$(cat "$RUNNER_TEMP/rust-image-id")"
+      - name: Archive the verified image (no publish)
+        run: |
+          image_id=$(cat "$RUNNER_TEMP/rust-image-id")
+          ref="$IMAGE:$VERSION"
+          test "$(docker image inspect --format '{{.Id}}' "$ref")" = "$image_id"
+          mkdir "$RUNNER_TEMP/rust-candidate"
+          cd "$RUNNER_TEMP/rust-candidate"
+          docker image save --output image.tar "$ref"
+          # Hash the saved config bytes; Docker's local image ID can instead be
+          # the manifest or index digest, depending on the image store.
+          python3 - "$ref" <<'PY' > image-config-digest
+          import hashlib
+          import json
+          import sys
+          import tarfile
+
+          with tarfile.open("image.tar") as image:
+              (manifest,) = json.load(image.extractfile("manifest.json"))
+              if manifest["RepoTags"] != [sys.argv[1]]:
+                  raise SystemExit("Saved image does not match the verified candidate tag")
+              config = image.extractfile(manifest["Config"]).read()
+          print("sha256:" + hashlib.sha256(config).hexdigest())
+          PY
+          printf '%s\n' "$image_id" > image-id
+          printf '%s\n' "$ref" > image-ref
+          printf '%s\n' "$GITHUB_SHA" > source-commit
+          sha256sum image.tar image-config-digest image-id image-ref source-commit > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: authorization-server-rust-${{ inputs.version }}
+          path: ${{ runner.temp }}/rust-candidate/
+          if-no-files-found: error
