@@ -1,0 +1,160 @@
+name: Publish Rust authorization server candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: Successful Stage Rust authorization server candidate run ID
+        required: true
+        type: string
+      version:
+        description: Version used in that run (for example 0.3.0-rc.1)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: authorization-server-ghcr-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUN_ID: ${{ inputs.candidate_run_id }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Download and verify the exact tested artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import tarfile
+          from pathlib import Path
+
+          run_id = os.environ['RUN_ID']
+          version = os.environ['VERSION']
+          number = r'(?:0|[1-9][0-9]*)'
+          identifier = rf'(?:{number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          semver = rf'{number}\.{number}\.{number}(?:-{identifier}(?:\.{identifier})*)?'
+          if not re.fullmatch(r'[1-9][0-9]{0,19}', run_id) or len(version) > 128 or not re.fullmatch(semver, version):
+              raise SystemExit('Expected a numeric candidate run ID and a Docker-compatible SemVer.')
+
+          repository = os.environ['GITHUB_REPOSITORY']
+          run = json.loads(subprocess.check_output(['gh', 'api', f'repos/{repository}/actions/runs/{run_id}']))
+          source = run.get('head_sha', '')
+          if (run.get('path') != '.github/workflows/candidate-authorization-server-rust.yaml'
+              or run.get('event') != 'workflow_dispatch' or run.get('head_branch') != 'master'
+              or (run.get('head_repository') or {}).get('full_name') != repository
+              or run.get('status') != 'completed' or run.get('conclusion') != 'success'
+              or not re.fullmatch(r'[0-9a-f]{40}', source)):
+              raise SystemExit('Expected a successful candidate workflow run on this repository’s master.')
+          publisher = os.environ['GITHUB_SHA']
+          comparison = subprocess.check_output(
+              ['gh', 'api', f'repos/{repository}/compare/{source}...{publisher}', '--jq', '.status'],
+              text=True,
+          ).strip()
+          if comparison not in {'ahead', 'identical'}:
+              raise SystemExit('Candidate source is not in the history of the publisher revision on master.')
+
+          directory = Path(os.environ['RUNNER_TEMP']) / 'rust-candidate-publish'
+          directory.mkdir(mode=0o700)
+          subprocess.run(['gh', 'run', 'download', run_id, '--repo', repository,
+                          '--name', f'authorization-server-rust-{version}', '--dir', str(directory)], check=True)
+          files = {'image.tar', 'image-config-digest', 'image-id', 'image-ref', 'source-commit'}
+          if ({entry.name for entry in directory.iterdir()} != files | {'SHA256SUMS'}
+              or any(not entry.is_file() or entry.is_symlink() for entry in directory.iterdir())):
+              raise SystemExit('Unexpected files in candidate artifact.')
+          checksums = {}
+          for line in (directory / 'SHA256SUMS').read_text().splitlines():
+              row = re.fullmatch(r'([0-9a-f]{64})  ([a-zA-Z0-9.-]+)', line)
+              if not row or row[2] not in files or row[2] in checksums:
+                  raise SystemExit('Invalid candidate checksum listing.')
+              checksums[row[2]] = row[1]
+          if set(checksums) != files:
+              raise SystemExit('Incomplete candidate checksums.')
+          for name, expected in checksums.items():
+              with (directory / name).open('rb') as item:
+                  if hashlib.file_digest(item, 'sha256').hexdigest() != expected:
+                      raise SystemExit('Candidate archive checksum mismatch.')
+
+          reference = f'calcifer-authorization-server-rust-candidate:{version}'
+          if ((directory / 'image-ref').read_text().strip() != reference
+              or (directory / 'source-commit').read_text().strip() != source):
+              raise SystemExit('Candidate image reference or source commit does not match the run.')
+          config_digest = (directory / 'image-config-digest').read_text().strip()
+          with tarfile.open(directory / 'image.tar', 'r:') as archive:
+              (entry,) = json.load(archive.extractfile('manifest.json'))
+              if entry.get('RepoTags') != [reference]:
+                  raise SystemExit('Unexpected image tag in Docker archive.')
+              raw = archive.extractfile(entry['Config']).read()
+              if 'sha256:' + hashlib.sha256(raw).hexdigest() != config_digest:
+                  raise SystemExit('Docker archive config is not the one recorded by CI.')
+              config = json.loads(raw)
+              if (config.get('os'), config.get('architecture'), config.get('config', {}).get('User')) != ('linux', 'amd64', '10001:10001'):
+                  raise SystemExit('Unexpected image platform or runtime user.')
+          PY
+      - name: Publish the verified image digest to GHCR (no deploy)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          candidate="$RUNNER_TEMP/rust-candidate-publish"
+          local_image="calcifer-authorization-server-rust-candidate:$VERSION"
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/calcifer-authorization-server"
+          image="$repository:$VERSION"
+          expected_config=$(cat "$candidate/image-config-digest")
+
+          export DOCKER_CONFIG="$RUNNER_TEMP/auth-ghcr-config"
+          umask 077
+          mkdir -p "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null
+
+          resolve_digest() {
+            docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}' 2>"$candidate/registry-error"
+          }
+          verify_manifest() {
+            [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]] &&
+              docker buildx imagetools inspect --raw "$repository@$1" |
+              jq -e --arg config "$expected_config" '.schemaVersion == 2 and .config.digest == $config' >/dev/null
+          }
+
+          docker image load --input "$candidate/image.tar"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$local_image")" = linux/amd64
+          docker image tag "$local_image" "$image"
+
+          if published=$(resolve_digest); then
+            verify_manifest "$published" || { echo 'The requested tag exists with a different image; not overwriting it.' >&2; exit 1; }
+          else
+            error="$candidate/registry-error"
+            if grep -Eiq 'unauthorized|denied|forbidden|401 Unauthorized|403 Forbidden' "$error" ||
+               ! grep -Eiq 'manifest unknown|404 Not Found|: not found$' "$error"; then
+              echo 'Could not confirm the GHCR tag is unused; nothing was pushed.' >&2
+              exit 1
+            fi
+            docker image push --platform linux/amd64 "$image"
+            for attempt in 1 2 3; do
+              if published=$(resolve_digest); then break; fi
+              sleep 2
+            done
+            verify_manifest "$published" || { echo 'Published registry manifest could not be verified; do not promote it.' >&2; exit 1; }
+          fi
+
+          printf 'Verified linux/amd64 reference: `%s@%s`\n' "$repository" "$published" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Candidate run: `%s` · Source commit: `%s`\n' "$RUN_ID" "$(cat "$candidate/source-commit")" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Verified registry digest: %s@%s\n' "$repository" "$published"

@@ -122,15 +122,16 @@ docker pull --platform linux/amd64 "$redis_image"
   test_support::redis_contract::redis_contract -- --ignored --exact)
 ```
 
-For later, separately approved publication, use the artifact from the specific
-successful candidate run, not a new build. Verify `sha256sum -c SHA256SUMS`,
-check `source-commit` and `image-ref` against the approved commit and version,
-load `image.tar` with `docker image load --input image.tar`, and tag the loaded
-reference for GHCR with the approved unused version. Never overwrite a
-published version. After publication, verify the registry's `linux/amd64`
-manifest has the `.config.digest` recorded in `image-config-digest`, and record
-the registry manifest digest for GitOps. `image-id` identifies what CI ran in
-its local Docker store; it is not a portable substitute for either digest.
+For separately approved publication, dispatch **Publish Rust authorization
+server candidate** from `master` with the successful `candidate_run_id` and
+its `version`. The workflow verifies the candidate's source revision, archive
+checksums, and image config, then pushes the exact tested `linux/amd64` image
+using the repository's `GITHUB_TOKEN` with package write access. It does not
+rebuild. An existing tag is accepted only if it already points to that image;
+it is never overwritten. Use the verified registry manifest digest in the
+workflow summary for GitOps, not the candidate's local Docker image ID or
+config digest. If GHCR rejects the workflow token, check that the GHCR package
+grants this repository write access.
 
 Publication alone does not authorize cutover. With explicit operator approval,
 pin the same verified manifest digest and matching Rust state configuration in
