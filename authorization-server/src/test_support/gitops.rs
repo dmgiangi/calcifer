@@ -1,4 +1,4 @@
-//! Offline render rehearsal: baseline, Redis staging, cutover, and rollback.
+//! Offline render rehearsal: steady-state Rust, digest-only promotion, and rollback.
 
 use std::{
     collections::BTreeMap,
@@ -24,18 +24,24 @@ const KUSTOMIZATION: &str = "kustomization.yaml";
 const CONFIG_PATCH: &str = "config-patch.yaml";
 const IMAGE_PATCH: &str = "image-patch.yaml";
 const IDENTITY_FILE: &str = "authorization-server-secrets.sops.yaml";
-const LEGACY_FILE: &str = "redis-auth.sops.yaml";
-const RUST_FILE: &str = "redis-auth-rust.render-only.yaml";
+const RUST_FILE: &str = "redis-auth-rust.sops.yaml";
+const OPERATIONS_FILE: &str = "redis-operations-auth.sops.yaml";
 const IDENTITY: &str = "authorization-server-secrets";
-const LEGACY: &str = "redis-auth";
 const RUST: &str = "redis-auth-rust";
+const OPERATIONS: &str = "redis-operations-auth";
+const IDENTITY_KEYS: &[&str] = &["jwt-private-key.pem"];
+const PROBE_KEY: &str = "PROBE_PASSWORD";
+const EXPORTER_KEY: &str = "EXPORTER_PASSWORD";
+const OPERATIONS_KEYS: &[&str] = &[PROBE_KEY, EXPORTER_KEY];
+const PROBE_USER: &str = "authorization-state-probe";
+const EXPORTER_USER: &str = "authorization-state-exporter";
 const IMAGE: &str = "ghcr.io/dmgiangi/calcifer-authorization-server";
 const FIXTURE_DIGEST: &str =
     "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const REDIS_KEYS: [&str; 2] = ["AUTH_STATE_REDIS_USERNAME", "AUTH_STATE_REDIS_PASSWORD"];
 const NAMESPACE_KEY: &str = "AUTH_STATE_REDIS_NAMESPACE";
 const RUST_NAMESPACE: &str = "auth-rust";
-const RUST_ACL: &str = "user $REDIS_RUST_USERNAME on >$REDIS_RUST_PASSWORD ~auth-rust:* +auth +eval +get +set +exists +del\n";
+const RUST_ACL: &str = "user $REDIS_RUST_USERNAME on >$REDIS_RUST_PASSWORD ~auth-rust:* +auth +eval +get +set +exists +del";
 
 struct Layout {
     dir: &'static str,
@@ -78,14 +84,14 @@ const LAYOUTS: [Layout; 4] = [
             "ingressroute.yaml",
             "certificate.yaml",
             IDENTITY_FILE,
-            LEGACY_FILE,
+            RUST_FILE,
         ],
         patches: &[CONFIG_PATCH, IMAGE_PATCH],
         catalog: false,
     },
     Layout {
         dir: REDIS,
-        resources: &["redis.yaml", LEGACY_FILE],
+        resources: &["redis.yaml", RUST_FILE, OPERATIONS_FILE],
         patches: &[],
         catalog: false,
     },
@@ -187,11 +193,10 @@ fn snapshot(root: &Path, work: &Path) {
             match file {
                 "../../base" => (),
                 // Do not even open or resolve the checkout's SOPS files.
-                IDENTITY_FILE => save(
-                    &target.join(file),
-                    &[stub(IDENTITY, &["jwt-private-key.pem"])],
-                ),
-                LEGACY_FILE => save(&target.join(file), &[stub(LEGACY, &REDIS_KEYS)]),
+                IDENTITY_FILE => save(&target.join(file), &[stub(IDENTITY, IDENTITY_KEYS)]),
+                RUST_FILE => save(&target.join(file), &[stub(RUST, &REDIS_KEYS)]),
+                OPERATIONS_FILE => save(&target.join(file), &[stub(OPERATIONS, OPERATIONS_KEYS)]),
+                _ if file.ends_with(".sops.yaml") => panic!("missing synthetic Secret stub"),
                 _ => {
                     fs::copy(source(root, layout.dir, file), target.join(file))
                         .expect("could not copy an allowlisted public input");
@@ -284,64 +289,95 @@ fn workload_mut(object: &mut Value) -> &mut Value {
     &mut object["spec"]["template"]["spec"]["containers"][0]
 }
 
-fn redis_env(name: &str, secret: &str, entry: &str) -> Value {
-    yaml(json!({"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": entry}}}))
+fn secret_env(name: &str, secret_name: &str, entry: &str) -> Value {
+    yaml(json!({"name": name, "valueFrom": {"secretKeyRef": {"name": secret_name, "key": entry}}}))
 }
 
-fn add_rust_acl(container: &mut Value) {
+fn assert_env(container: &Value, expected: Value) {
+    let name = text(&expected, "name");
+    let mut matches = container["env"]
+        .as_sequence()
+        .expect("missing container environment")
+        .iter()
+        .filter(|entry| entry["name"].as_str() == Some(name));
+    assert!(
+        matches.next() == Some(&expected) && matches.next().is_none(),
+        "{}: unexpected environment entry for {name}",
+        text(container, "name")
+    );
+}
+
+fn assert_stubs(objects: &Objects, label: &str, expected: &[(&str, &[&str])]) {
+    let count = objects
+        .keys()
+        .filter(|(kind, _, _)| kind == "Secret")
+        .count();
+    assert!(
+        count == expected.len()
+            && expected.iter().all(|(name, keys)| {
+                objects.get(&key("Secret", name)) == Some(&stub(name, keys))
+            }),
+        "{label}: expected only the allowlisted synthetic Secret stubs"
+    );
+}
+
+fn assert_redis_policy(redis: &Value) {
+    let container = workload(redis);
     let script = container["args"][0]
         .as_str()
         .expect("missing Redis ACL script");
+    let user_rules: Vec<_> = script
+        .lines()
+        .filter(|line| line.starts_with("user "))
+        .collect();
     assert!(
-        script.matches("\nEOF\n").count() == 1,
-        "Redis ACL heredoc marker changed"
+        user_rules.len() == 4
+            && user_rules.contains(&"user default off")
+            && user_rules.contains(&RUST_ACL),
+        "expected only the scoped Rust and operations users with default disabled"
     );
-    assert!(
-        script
-            .lines()
-            .any(|line| line.starts_with("user $REDIS_USERNAME ") && line.contains(" ~auth:* ")),
-        "legacy Redis ACL scope changed"
-    );
-    assert!(
-        !script.contains("~auth-rust:*"),
-        "baseline Redis already contains the Rust ACL"
-    );
-    container["args"][0] = string(&script.replace("\nEOF\n", &format!("\n{RUST_ACL}EOF\n")));
-    let entries = container["env"]
-        .as_sequence_mut()
-        .expect("missing Redis environment");
     for (name, entry) in ["REDIS_RUST_USERNAME", "REDIS_RUST_PASSWORD"]
         .into_iter()
         .zip(REDIS_KEYS)
     {
+        assert_env(container, secret_env(name, RUST, entry));
+    }
+    for (user, name, entry) in [
+        (PROBE_USER, "REDISCLI_AUTH", PROBE_KEY),
+        (EXPORTER_USER, "REDIS_EXPORTER_PASSWORD", EXPORTER_KEY),
+    ] {
+        let prefix = format!("user {user} ");
+        let mut rules = script.lines().filter_map(|line| line.strip_prefix(&prefix));
+        let credential = format!("on >${name} ");
         assert!(
-            !entries.iter().any(|env| env["name"].as_str() == Some(name)),
-            "baseline Redis already contains a Rust ACL variable"
+            rules.next().is_some_and(|line| {
+                line.strip_prefix(&credential).is_some_and(|permissions| {
+                    permissions.split_whitespace().all(|rule| {
+                        !rule.contains('~')
+                            && !rule
+                                .trim_matches(['(', ')'])
+                                .eq_ignore_ascii_case("allkeys")
+                    })
+                })
+            }) && rules.next().is_none(),
+            "expected {user} ACL with its own credential and no keyspace access"
         );
-        entries.push(redis_env(name, RUST, entry));
+        assert_env(container, secret_env(name, OPERATIONS, entry));
     }
-}
-
-fn stage_redis(work: &Path) {
-    for relative in [REDIS, HOME] {
-        let target = work.join(relative);
-        let path = target.join(KUSTOMIZATION);
-        let mut layout = parse(&read(&path));
-        layout["resources"]
-            .as_sequence_mut()
-            .expect("missing resources")
-            .push(string(RUST_FILE));
-        save(&path, &[layout]);
-        save(&target.join(RUST_FILE), &[stub(RUST, &REDIS_KEYS)]);
-    }
-    let path = work.join(REDIS).join("redis.yaml");
-    let mut docs: Vec<_> = documents(&read(&path)).collect();
-    let redis = docs
-        .iter_mut()
-        .find(|obj| obj["kind"].as_str() == Some("StatefulSet"))
-        .expect("missing Redis StatefulSet");
-    add_rust_acl(workload_mut(redis));
-    save(&path, &docs);
+    let exporter = redis["spec"]["template"]["spec"]["containers"]
+        .as_sequence()
+        .expect("missing Redis containers")
+        .iter()
+        .find(|container| container["name"].as_str() == Some("redis-exporter"))
+        .expect("missing Redis exporter");
+    assert_env(
+        exporter,
+        yaml(json!({"name": "REDIS_USER", "value": EXPORTER_USER})),
+    );
+    assert_env(
+        exporter,
+        secret_env("REDIS_PASSWORD", OPERATIONS, EXPORTER_KEY),
+    );
 }
 
 fn valid_digest(value: &str) -> bool {
@@ -382,30 +418,14 @@ fn gitops_rehearsal() {
         .canonicalize()
         .expect("could not locate scratch directory");
     snapshot(&root, &work);
-    match env::var("AUTH_JAVA_BASELINE_DIGEST") {
-        Ok(baseline) => {
-            assert!(
-                valid_digest(&baseline),
-                "AUTH_JAVA_BASELINE_DIGEST must be sha256: followed by 64 lowercase hex digits"
-            );
-            for (_, relative, _) in OVERLAYS {
-                let path = work.join(relative).join(IMAGE_PATCH);
-                let mut patch = parse(&read(&path));
-                workload_mut(&mut patch)["image"] = string(&format!("{IMAGE}@{baseline}"));
-                save(&path, &[patch]);
-            }
-        }
-        Err(env::VarError::NotPresent) => {}
-        Err(env::VarError::NotUnicode(_)) => panic!("AUTH_JAVA_BASELINE_DIGEST must be valid text"),
-    }
 
-    let legacy = render(&work, "baseline");
+    let baseline = render(&work, "baseline");
     let deployment = key("Deployment", "authorization-server");
     let config = key("ConfigMap", "authorization-server-config");
     let redis = key("StatefulSet", "authorization-state-redis");
     let mut baseline_digest = None;
     for (role, _, state_role) in OVERLAYS {
-        let app = workload(&legacy[role][&deployment]);
+        let app = workload(&baseline[role][&deployment]);
         let current = text(app, "image")
             .strip_prefix(IMAGE)
             .and_then(|reference| reference.strip_prefix('@'))
@@ -421,108 +441,57 @@ fn gitops_rehearsal() {
                 .is_none_or(|previous| previous == current),
             "Cloud and Home baseline digests differ"
         );
-        let settings = &legacy[role][&config]["data"];
+        let settings = &baseline[role][&config]["data"];
         assert!(
-            text(settings, NAMESPACE_KEY) == "auth"
+            text(settings, NAMESPACE_KEY) == RUST_NAMESPACE
                 && text(settings, "AUTH_STATE_ENABLED") == "true"
                 && text(settings, "AUTH_STATE_ROLE") == state_role,
-            "{role}: expected baseline state settings"
+            "{role}: expected steady-state Rust settings"
         );
-        let env = app["env"]
-            .as_sequence()
-            .expect("missing authorization environment");
         for entry in REDIS_KEYS {
-            let mut matching = env.iter().filter(|var| var["name"].as_str() == Some(entry));
-            assert!(
-                matching.next() == Some(&redis_env(entry, LEGACY, entry))
-                    && matching.next().is_none(),
-                "{role}: expected baseline Redis Secret references"
-            );
+            assert_env(app, secret_env(entry, RUST, entry));
         }
-        assert!(
-            legacy[role][&key("Secret", IDENTITY)] == stub(IDENTITY, &["jwt-private-key.pem"]),
-            "{role}: expected a synthetic identity Secret stub"
-        );
     }
+    assert_stubs(&baseline["cloud"], "cloud", &[(IDENTITY, IDENTITY_KEYS)]);
+    assert_stubs(
+        &baseline["home"],
+        "home",
+        &[(IDENTITY, IDENTITY_KEYS), (RUST, &REDIS_KEYS)],
+    );
+    assert_stubs(
+        &baseline["redis"],
+        "redis",
+        &[(RUST, &REDIS_KEYS), (OPERATIONS, OPERATIONS_KEYS)],
+    );
+    assert_redis_policy(&baseline["redis"][&redis]);
     assert!(
         baseline_digest.is_some_and(|baseline| baseline != digest),
         "candidate digest equals the baseline digest"
     );
+
     let candidate_image = format!("{IMAGE}@{digest}");
+    let mut expected = baseline.clone();
+    let originals = OVERLAYS.map(|(role, relative, _)| {
+        let path = work.join(relative).join(IMAGE_PATCH);
+        let original = read(&path);
+        let mut patch = parse(&original);
+        workload_mut(&mut patch)["image"] = string(&candidate_image);
+        save(&path, &[patch]);
 
-    stage_redis(&work);
-    let staged = render(&work, "staged");
-    let mut expected = legacy;
-    for label in ["redis", "home"] {
-        let objects = expected.get_mut(label).expect("missing staged overlay");
-        assert!(
-            objects[&key("Secret", LEGACY)] == stub(LEGACY, &REDIS_KEYS),
-            "{label}: missing baseline Redis Secret stub"
-        );
-        assert!(
-            objects
-                .insert(key("Secret", RUST), stub(RUST, &REDIS_KEYS))
-                .is_none(),
-            "{label}: baseline unexpectedly contains the Rust Secret"
-        );
-    }
-    add_rust_acl(workload_mut(
-        expected.get_mut("redis").unwrap().get_mut(&redis).unwrap(),
-    ));
-    assert!(
-        staged == expected,
-        "staging changed more than the additive Redis ACL, variables, and Secret stubs"
-    );
-
-    let mut originals = Vec::new();
-    for (_, relative, _) in OVERLAYS {
-        for file in [CONFIG_PATCH, IMAGE_PATCH] {
-            let path = work.join(relative).join(file);
-            let original = read(&path);
-            let mut patch = parse(&original);
-            if file == CONFIG_PATCH {
-                patch["data"][NAMESPACE_KEY] = string(RUST_NAMESPACE);
-            } else {
-                let app = workload_mut(&mut patch);
-                app["image"] = string(&candidate_image);
-                app["env"] = Value::Sequence(
-                    REDIS_KEYS
-                        .into_iter()
-                        .map(|entry| redis_env(entry, RUST, entry))
-                        .collect(),
-                );
-            }
-            save(&path, &[patch]);
-            originals.push((path, original));
-        }
-    }
-
-    let candidate = render(&work, "candidate");
-    for (role, _, _) in OVERLAYS {
         let objects = expected.get_mut(role).unwrap();
-        objects.get_mut(&config).unwrap()["data"][NAMESPACE_KEY] = string(RUST_NAMESPACE);
-        let app = workload_mut(objects.get_mut(&deployment).unwrap());
-        app["image"] = string(&candidate_image);
-        for entry in app["env"].as_sequence_mut().unwrap() {
-            if entry["name"]
-                .as_str()
-                .is_some_and(|name| REDIS_KEYS.contains(&name))
-            {
-                entry["valueFrom"]["secretKeyRef"]["name"] = string(RUST);
-            }
-        }
-    }
+        workload_mut(objects.get_mut(&deployment).unwrap())["image"] = string(&candidate_image);
+        (path, original)
+    });
     assert!(
-        candidate == expected,
-        "cutover did not change exactly the expected digest, Redis namespace, and Secret refs on both overlays"
+        render(&work, "candidate") == expected,
+        "promotion must change only the authorization image digest on both overlays"
     );
 
-    // Revert only the cutover patches. Redis staging remains in place.
     for (path, original) in originals {
-        fs::write(path, original).expect("could not restore a scratch overlay patch");
+        fs::write(path, original).expect("could not restore a scratch image patch");
     }
     assert!(
-        render(&work, "reverted") == staged,
-        "rollback did not restore both baseline overlays while preserving Redis staging"
+        render(&work, "reverted") == baseline,
+        "revert must restore the complete steady-state render"
     );
 }

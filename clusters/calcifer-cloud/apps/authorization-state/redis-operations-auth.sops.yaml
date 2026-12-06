@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: redis-operations-auth
+    namespace: authorization
+type: Opaque
+stringData:
+    PROBE_PASSWORD: ENC[AES256_GCM,data:FjZ8n4bgdwHz0xm0xHEcxUVVEAwOyM0Ao+kE5GlZrtFG/qMIwBNgjdJbn4jkTZhukAvK0dLMpW20hKYbLKEoiQ==,iv:2kVyhxX7St9Qc02j1F+CvuhUQDolVM6b2q3FfE8Kps4=,tag:zi1109RqMcQrUsvgrzFDsA==,type:str]
+    EXPORTER_PASSWORD: ENC[AES256_GCM,data:xCuyxIKxqLIDPchWMwLWgehDfZInmO9V9z/vOP22kYCNVwv3kocW0+tV+KpWhBAAiM5zsAQW5dlwAlgA3UPs8A==,iv:RFPleWHDcb3C5fTTVBSOF2g8/G1j4hQnkJyT/aLdrl0=,tag:lMiCBKkoVM155+3MmSjIgg==,type:str]
+sops:
+    age:
+        - recipient: age1zrcssj5duesp5x4pnp5rxk96dy378fg68ntpvlyxdhwzcchrvsgqcc9uqn
+          enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBOTlV1ZjNuUTVKM1hEbllC
+            UzlZd1h0M3JCRGQ5TVFKS1MrbEpUTmhKdFY0Cm1Galcyd21LYXZuWnNDdWd1Q1dJ
+            Q1lORzZ3WnB4VkRyUFI5a2RlUW1uQW8KLS0tIEtxKzB2MzVWRTFhdlFKNzlnMGZ3
+            K1cwcnFxb0VuY1lxQzdMbWJrUEl2MTgK+pMAA8IzK3tXm6Nj1Q3u+Lppu7FKrepV
+            CxI7JZkNj6vBxFvVkfSgFf3gD74w/tgC/U2S7Ri09+y/tUqjIo7+CQ==
+            -----END AGE ENCRYPTED FILE-----
+    lastmodified: "2026-12-06T23:37:59Z"
+    mac: ENC[AES256_GCM,data:I3fIHLDaJWSVOd95O7OkEqO2b1bVJAOMr4SgX+G9DvXtMfkbJWyjxZlJ7tmV3zh3eLgRX4Yj8skx4DjElL1kQ9/ha7GJ6HD1BIDv4F/t7pPNXI84SO+rSuaIH06YhMKhia9p9XJbdgnS2BI1tn6GEJvX+7/b1k5JvPNcRDF0wC8=,iv:yP8w9zRDeoCRmMMfwLGbrg0DS1oMcanGCIVaBr90uJc=,tag:oEZA0HsIWER6JAkbfiCcrw==,type:str]
+    encrypted_regex: ^(data|stringData)$
+    version: 3.12.2

@@ -6,34 +6,35 @@ until the operator explicitly approves that action. Use GitOps for production
 changes, not direct applies. Keep the canonical issuer `https://auth.calcifer.tech`,
 DNS/TLS, signing material and `kid`, and client registrations unchanged.
 
-## 1. Offline render rehearsal (OpenSpec 5.1)
+The Java cutover and rollback procedure below is historical. Retiring the
+legacy Redis principal and Secrets closed the Java rollback window; do not
+revert the original cutover by itself. The published Java image and Git
+history remain available for audit.
 
-From `authorization-server/` in the pre-cutover checkout, use the pinned Rust
-toolchain and `kubectl` with Kustomize support. This test uses a synthetic
-digest by default:
+## 1. Offline render rehearsal for Rust releases
+
+From `authorization-server/`, use the pinned Rust toolchain and `kubectl` with
+Kustomize support. This test uses a synthetic digest by default:
 
 `cargo test --locked --lib test_support::gitops::gitops_rehearsal -- --ignored --exact`
 
 For a later approved candidate, set `AUTH_CANDIDATE_DIGEST` to the manifest digest
 (`sha256:` plus 64 lowercase hex digits). The test uses it as text only; it
-never pulls an image or proves its architecture or provenance. Set
-`AUTH_JAVA_BASELINE_DIGEST` to rehearse an alternate Java rollback image in
-both scratch overlays instead of the currently pinned one. Never substitute a
-Docker image ID for the registry manifest digest.
+never pulls an image or proves its architecture or provenance. Never substitute
+a Docker image ID for the registry manifest digest.
 See [candidate verification](authorization-integration.md#rust-release-candidates-no-deployment)
 for the artifact and `linux/amd64` checks.
 
 The test copies an explicit allowlist of local base, overlay, and Cloud Redis
 inputs to an automatically cleaned directory under `/tmp`, outside Flux. It
 writes empty-value Secret stubs in place of the known SOPS filenames without
-opening the originals. It renders the Java baseline, additive Redis staging,
-Rust cutover, and rollback with `kubectl kustomize` only. It checks that both
-candidate overlays change only the image, Redis namespace, and Redis refs, and
-that restoring the four temporary overlay patches restores the full staged Java
-render on both sides. The staged Rust ACL and Secret refs are retained on
-rollback. The test doesn't perform a Git revert, prove ACL enforcement, run
-an issuer, or validate Redis capacity or Flux convergence. Never apply or commit
-any of its synthetic files.
+opening the originals. It renders the current Rust baseline, a hypothetical
+next Rust release and rollback with `kubectl kustomize` only. It checks that both
+candidate overlays change only the image digest, and that restoring both image
+patches restores the full baseline render, including the existing Redis ACLs
+and Secret references. The test doesn't perform a Git revert, prove ACL
+enforcement, run an issuer, or validate Redis capacity or Flux convergence.
+Never apply or commit any of its synthetic files.
 
 ## 2. Evidence and approval before production changes (OpenSpec 5.3)
 

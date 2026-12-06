@@ -64,28 +64,25 @@ valid authorization-server session and receives a fresh authorization code
 without another credential prompt. Isolation epochs and Redis-generation
 recovery deliberately invalidate that session and require a fresh login.
 
-Both overlays enable resilient state with the same `auth` Redis namespace and a
+Both overlays enable resilient state with the same `auth-rust` Redis namespace and
 five-minute access-token lifetime. Cloud fails closed when Redis is unavailable;
-Home keeps local password login available after failure hysteresis and recovers
-automatically after stable connectivity returns. Provision the dedicated
-`authorization/redis-auth` Secret with the expected
-`AUTH_STATE_REDIS_USERNAME` and `AUTH_STATE_REDIS_PASSWORD` keys. The Cloud and
-Home overlays include SOPS-encrypted manifests for this Secret; they contain no
-plaintext credentials and require the cluster SOPS age key during reconciliation.
-
-The Home Flux Kustomization carries the same local password fallback
-configuration as Cloud. The live outage procedure remains an acceptance check
-before considering the change complete.
+Home keeps local password login available after the configured failure threshold
+and recovers automatically when connectivity stabilizes. Both use the SOPS-managed
+`authorization/redis-auth-rust` Secret. Cloud owns that Secret in the Redis app;
+Home owns its matching copy in the authorization overlay. Redis probes and the
+exporter use separate Cloud-only credentials from `redis-operations-auth`; neither
+can access application keys.
 
 The manual **Stage Rust authorization server candidate** workflow builds and
 smoke-tests a `linux/amd64` image and saves it as an artifact. Publishing that
 artifact to GHCR and promoting its digest to both overlays are separate steps.
 See the [cutover runbook](../../../docs/authorization-server-rust-cutover.md).
 
-Java no longer builds from this checkout. To roll back the initial cutover,
-revert the GitOps promotion commit to restore the previously pinned Java
-image, `auth` namespace, and `redis-auth` references on both clusters. No Java
-build is required. Do not use a mutable image tag.
+Java no longer builds or runs from this checkout. Its published image and
+historical Git revisions are retained, but the Java Redis access has been
+retired. Do not revert the original cutover in isolation. For a future Rust
+release, revert its digest promotion in both overlays. Do not use a mutable image
+tag.
 
 Safe operational checks and recovery:
 
