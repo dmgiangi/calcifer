@@ -1,6 +1,7 @@
 identity:
   groups:
     - admin
+    - hibi-users
   users:
     administrator:
       email: dem.gianluigi@gmail.com
@@ -11,6 +12,21 @@ identity:
         - google
         - password
   clients:
+    hibi-android:
+      id: hibi-android
+      redirect-uris:
+        - https://hibi.calcifer.tech/oauth2/callback
+      scopes:
+        - openid
+        - hibi.time.read
+      grant-types:
+        - authorization_code
+      authentication-methods:
+        - none
+      audience: hibi-api
+      require-proof-key: true
+      allowed-groups:
+        - hibi-users
     home-assistant:
       id: home-assistant
       secret: ${HOME_ASSISTANT_OIDC_CLIENT_SECRET}
