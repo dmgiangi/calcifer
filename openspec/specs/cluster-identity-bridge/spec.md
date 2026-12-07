@@ -153,9 +153,10 @@ Cloud and Home SHALL use equivalent registered clients, audiences, scopes,
 roles, short access-token lifetimes, and signing material required for
 interoperability. Issued JWTs SHALL contain issuer, subject, expiry, audience,
 scopes, and only the configured authorization claims. They SHALL not contain
-cluster identity. The authorization server SHALL expose only authorization-code
-and client-credentials grants and SHALL NOT issue refresh tokens in this
-version.
+cluster identity. The authorization server SHALL expose authorization-code
+and client-credentials grants. It SHALL support `refresh_token` only for
+explicitly opted-in public native clients with approved offline access, as
+defined in `declarative-oidc-clients`.
 
 #### Scenario: Client credentials work against either edge
 - **WHEN** a configured private client requests an allowed scope through
@@ -167,8 +168,8 @@ version.
 - **WHEN** a client requests a scope not registered for it
 - **THEN** both instances SHALL deny the request without issuing a JWT
 
-#### Scenario: Client requests a refresh token
-- **WHEN** a client requests the refresh-token grant or the `offline_access` scope
+#### Scenario: Client without refresh opt-in requests offline access or renewal
+- **WHEN** a client without refresh opt-in requests the `refresh_token` grant or the `offline_access` scope
 - **THEN** the authorization server SHALL deny the request without issuing a refresh token
 
 ### Requirement: Identity secrets remain encrypted and equivalent
