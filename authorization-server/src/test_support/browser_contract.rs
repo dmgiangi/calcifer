@@ -35,6 +35,7 @@ const PASSWORD: &str = "fixture-password";
 const APP: &str = "fixture-app";
 const APP_SECRET: &str = "fixture-app-secret";
 const APP_CALLBACK: &str = "https://app.example.test/callback";
+const GRAFANA_CALLBACK: &str = "https://grafana.example.test/login/generic_oauth";
 const GOOGLE_START: &str = "/oauth2/authorization/google";
 const GOOGLE_ID: &str = "fixture-google";
 const GOOGLE_SECRET: &str = "fixture-google-secret";
@@ -87,14 +88,19 @@ fn catalog() -> String {
 }
 
 async fn setup(google_online: bool) -> (Server, GoogleStub) {
+    setup_with_catalog(google_online, &catalog()).await
+}
+
+async fn setup_with_catalog(google_online: bool, catalog: &str) -> (Server, GoogleStub) {
     let listener = listen().await;
     let origin = base(&listener);
     let provider = GoogleStub::start(format!("{origin}{GOOGLE_CALLBACK}"), google_online).await;
     let hash = bcrypt::hash(PASSWORD, 4).unwrap();
     let config = fixture(
-        &catalog(),
+        catalog,
         &[
             ("AUTH_ISSUER", &origin),
+            ("GRAFANA_OIDC_REDIRECT_URI", GRAFANA_CALLBACK),
             ("AUTH_LOCAL_LOGIN_ENABLED", "true"),
             ("AUTH_LOCAL_LOGIN_PASSWORD_HASH", &hash),
             ("GOOGLE_CLIENT_ID", GOOGLE_ID),
@@ -785,6 +791,82 @@ async fn per_user_password_flow_binds_credentials_claims_and_client_policy() {
     {
         assert_eq!(profile["groups"], json!(["guest"]));
         assert_eq!(profile["email_verified"], true);
+    }
+}
+
+#[tokio::test]
+async fn google_only_hibi_member_cannot_authorize_admin_clients_or_use_local_login() {
+    const MEMBER: &str = "member@example.test";
+    const CALLBACK: &str = "https://hibi.example.test/oauth2/callback";
+    const ZIGBEE_CALLBACK: &str = "https://zigbee.example.test/oauth2/callback";
+    let mut catalog: Value = serde_json::from_str(&catalog()).unwrap();
+    let identity = &mut catalog["identity"];
+    identity["groups"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("hibi-users"));
+    identity["users"]["member"] = json!({
+        "email": MEMBER, "canonical-subject": "user:fixture-hibi-member",
+        "groups": ["hibi-users"], "authentication-methods": ["google"],
+    });
+    let clients = &mut identity["clients"];
+    clients["hibi"] = json!({
+        "id": "hibi-android", "redirect-uris": [CALLBACK], "scopes": ["openid", "hibi.time.read"],
+        "grant-types": ["authorization_code"], "authentication-methods": ["none"],
+        "require-proof-key": true, "audience": "hibi-api", "allowed-groups": ["hibi-users"],
+    });
+    let mut zigbee = clients["app"].clone();
+    zigbee["id"] = json!("zigbee2mqtt");
+    zigbee["redirect-uris"] = json!([ZIGBEE_CALLBACK]);
+    zigbee["authentication-methods"] = json!(["client_secret_basic"]);
+    clients["zigbee2mqtt"] = zigbee;
+
+    let (server, provider) = setup_with_catalog(true, &catalog.to_string()).await;
+    let base = &server.base;
+    let (challenge, _) = PkceCodeChallenge::new_random_sha256();
+    let request = Authorization {
+        client: "hibi-android",
+        callback: CALLBACK,
+        scope: "openid hibi.time.read",
+        ..Authorization::app(&challenge)
+    };
+    let browser = Browser::new();
+    redirect(request.request(&browser, base).await, base, "/login");
+    redirect(
+        log_in_as(&browser, base, MEMBER, PASSWORD).await,
+        base,
+        "/login?error",
+    );
+    redirect(browser.get(base, "/session").await, base, "/login");
+    complete_google(
+        &provider,
+        &browser,
+        base,
+        json!({"email": MEMBER}),
+        &request.path(),
+    )
+    .await;
+    request.code(&browser, base).await;
+
+    for (client, callback) in PROFILES
+        .map(|(id, callback, _)| (id, callback))
+        .into_iter()
+        .chain([
+            ("zigbee2mqtt", ZIGBEE_CALLBACK),
+            ("grafana", GRAFANA_CALLBACK),
+        ])
+    {
+        assert_denied(
+            Authorization {
+                client,
+                callback,
+                scope: "openid",
+                ..request
+            },
+            &browser,
+            base,
+        )
+        .await;
     }
 }
 
