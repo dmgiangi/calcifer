@@ -31,6 +31,7 @@ Runs refer to the ignored local `app/hibi-android/build/hibi-authenticated/` rep
 - APK source `c7bb1c3e8ac7c8aa2237bbb81e6db22ba6728163` disables debugging for the owner variant. `assemblePhoneTest` and `lintPhoneTest` passed with the production HTTPS endpoints. The signed `io.calcifer.hibi.demo.phone` APK version `0.1.2` (version code `2`) has SHA-256 `09016e9349f43332109f612b50a5a60680a4baca7c0d144d31cc295f76cddccc`. Its signing certificate matched both the installed v1 APK and the published Digital Asset Links statement.
 - Installed v2 in place on the authorized Samsung SM-A546B (Android 16) without uninstalling or clearing app data. The installed APK hash matched. Android re-verified `hibi.calcifer.tech` and the bare HTTPS callback resolved to `HibiCallbackActivity` with normal default-handler resolution; no verification or user setting override was applied.
 
-## Pending owner smoke and rollback
+## Owner smoke and rollback
 
-The owner verifies one sign-in with offline approval, protected time, process termination and reopening with no browser, and protected time again. No authenticated production smoke has been performed by automation; record only the owner's outcome. For rollback, disable the Hibi opt-in before or with restoring the prior compatible issuer and use the owner-signed higher-version app build only if the APK also needs rollback. No membership, API, App Link, or shared Redis reset is in scope.
+- **Passed (owner-reported):** one sign-in with offline approval, protected time, process termination, reopening without browser sign-in, and protected time again. The owner requested a visual update to the consent page; no functional issue was reported.
+- For rollback, disable the Hibi opt-in before or with restoring the prior compatible issuer and use the owner-signed higher-version app build only if the APK also needs rollback. No membership, API, App Link, or shared Redis reset is in scope.

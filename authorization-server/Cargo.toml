@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 argon2 = "0.6.0"
+askama = { version = "0.16.1", default-features = false, features = ["config", "derive", "std"] }
 axum = "0.8.9"
 base64 = "0.23.1"
 bcrypt = "0.19.3"

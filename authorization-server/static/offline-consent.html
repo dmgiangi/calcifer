@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Approve offline access · calcifer</title>
+  <link rel="stylesheet" href="./login.css">
+</head>
+<body>
+<main class="login-shell">
+  <section class="login-card consent-card" aria-labelledby="consent-title">
+    <div class="wordmark">calcifer</div>
+    <h1 id="consent-title">Approve offline access</h1>
+    <p>Allow <strong>{{ client_id }}</strong> to stay signed in and renew access without asking you to sign in again?</p>
+    <h2 id="permissions-title">Requested permissions</h2>
+    <ul class="consent-permissions" role="list" aria-labelledby="permissions-title">
+      {% for permission in permissions %}
+      <li>
+        <details>
+          <summary><strong>{{ permission.scope }}</strong></summary>
+          <span>{{ permission.description }}</span>
+        </details>
+      </li>
+      {% endfor %}
+    </ul>
+    <form class="consent-actions" action="/oauth2/authorize" method="post">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="ticket" value="{{ ticket }}">
+      <button class="password-button" type="submit" name="decision" value="allow">Allow offline access</button>
+      <button class="password-button consent-deny" type="submit" name="decision" value="deny">Deny</button>
+    </form>
+    <p class="security-note">Access is protected by Calcifer Authorization Server.</p>
+  </section>
+</main>
+</body>
+</html>

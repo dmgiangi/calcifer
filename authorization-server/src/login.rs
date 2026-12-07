@@ -8,6 +8,7 @@ use crate::{
     state::{Route, StateStore, unavailable, valid_id},
 };
 use argon2::PasswordVerifier;
+use askama::Template;
 use axum::{
     Extension, Form, Json, Router,
     extract::{
@@ -31,6 +32,20 @@ const STATIC_CSS: &str = include_str!("../static/login.css");
 const STATIC_LOGIN_JS: &str = include_str!("../static/login.js");
 const STATIC_SESSION_JS: &str = include_str!("../static/session.js");
 const STATIC_GOOGLE_LOGO: &str = include_str!("../static/google-mark.svg");
+
+#[derive(Template)]
+#[template(path = "offline-consent.html")]
+struct OfflineConsent<'a> {
+    client_id: &'a str,
+    permissions: &'a [ConsentPermission<'a>],
+    csrf: &'a str,
+    ticket: &'a str,
+}
+
+struct ConsentPermission<'a> {
+    scope: String,
+    description: &'a str,
+}
 
 struct Browser {
     config: Arc<Config>,
@@ -75,10 +90,8 @@ pub fn browser_router(
         .route("/userinfo", get(userinfo).post(userinfo))
         .route_layer(middleware::from_fn_with_state(store, bind_route))
         .route("/login/config", get(login_config))
-        .route(
-            "/login.css",
-            get(|| async { resource("text/css; charset=utf-8", STATIC_CSS) }),
-        )
+        .route("/login.css", get(login_css))
+        .route("/oauth2/login.css", get(login_css))
         .route(
             "/login.js",
             get(|| async { resource("text/javascript; charset=utf-8", STATIC_LOGIN_JS) }),
@@ -158,6 +171,10 @@ fn no_store(mut response: Response) -> Response {
         HeaderValue::from_static("no-referrer"),
     );
     response
+}
+
+async fn login_css() -> Response {
+    resource("text/css; charset=utf-8", STATIC_CSS)
 }
 
 fn resource(content_type: &'static str, content: &'static str) -> Response {
@@ -539,8 +556,20 @@ async fn authorize(
             return reply("error", "invalid_request");
         }
         let id = id.ok_or(LoginError::Forbidden)?;
-        let client_id = html_text(&grant.client_id);
-        let scopes = html_text(&grant.scopes.iter().cloned().collect::<Vec<_>>().join(" "));
+        // offline_access is a consent permission, not an access token scope.
+        let permissions = grant
+            .scopes
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once("offline_access"))
+            .map(|scope| ConsentPermission {
+                scope: scope.to_owned(),
+                description: client
+                    .scope_descriptions
+                    .get(scope)
+                    .map_or("No description provided.", String::as_str),
+            })
+            .collect::<Vec<_>>();
         let (csrf, ticket) = sessions
             .begin_consent(
                 id,
@@ -551,20 +580,14 @@ async fn authorize(
             )
             .await?
             .ok_or(LoginError::Forbidden)?;
-        let body = format!(
-            r#"<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Approve offline access</title>
-<h1>Approve offline access</h1>
-<p>Allow <strong>{client_id}</strong> to stay signed in and renew access without asking you to sign in again?</p>
-<p>Requested permissions: {scopes}</p>
-<form action="/oauth2/authorize" method="post">
-<input type="hidden" name="_csrf" value="{csrf}">
-<input type="hidden" name="ticket" value="{ticket}">
-<button type="submit" name="decision" value="deny">Deny</button>
-<button type="submit" name="decision" value="allow">Allow offline access</button>
-</form></html>"#
-        );
+        let body = OfflineConsent {
+            client_id: &client.id,
+            permissions: &permissions,
+            csrf: &csrf,
+            ticket: &ticket,
+        }
+        .render()
+        .map_err(|_| LoginError::Unavailable)?;
         // Chromium also applies form-action to the POST response's redirect.
         // Permit the App Link's origin or its registered private URI scheme;
         // authorization_reply still uses only the exact registered callback.
@@ -574,7 +597,9 @@ async fn authorize(
             format!("{}:", destination.scheme())
         };
         let policy = HeaderValue::from_str(&format!(
-            "default-src 'none'; form-action 'self' {callback_source}; frame-ancestors 'none'; base-uri 'none'"
+            "default-src 'none'; style-src 'self' https://fonts.googleapis.com; \
+             font-src https://fonts.gstatic.com; form-action 'self' {callback_source}; \
+             frame-ancestors 'none'; base-uri 'none'"
         ))
         .map_err(|_| LoginError::BadRequest)?;
         return Ok(no_store(
@@ -586,13 +611,6 @@ async fn authorize(
         .await
         .map_err(|_| LoginError::Unavailable)?;
     reply("code", &code)
-}
-
-fn html_text(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }
 
 fn authorization_reply(
@@ -714,6 +732,26 @@ async fn logout(
 mod tests {
     use super::*;
     use crate::config::tests::{CATALOG, fixture, fixture_argon_hash};
+
+    #[test]
+    fn offline_consent_escapes_text_and_form_values() {
+        let body = OfflineConsent {
+            client_id: "Dev & Test <client>",
+            permissions: &[ConsentPermission {
+                scope: "one<two>".into(),
+                description: "Describe <two> & three",
+            }],
+            csrf: "a\"b",
+            ticket: "ticket&1",
+        }
+        .render()
+        .unwrap();
+        assert!(body.contains("<strong>Dev &#38; Test &#60;client&#62;</strong>"));
+        assert!(body.contains("<strong>one&#60;two&#62;</strong>"));
+        assert!(body.contains("Describe &#60;two&#62; &#38; three"));
+        assert!(body.contains(r#"name="_csrf" value="a&#34;b""#));
+        assert!(body.contains(r#"name="ticket" value="ticket&#38;1""#));
+    }
 
     #[test]
     fn verifies_existing_bcrypt_and_argon2id_hash_formats() {

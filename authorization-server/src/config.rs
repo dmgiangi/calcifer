@@ -74,6 +74,8 @@ pub struct Client {
     #[serde(default)]
     pub redirect_uris: BTreeSet<String>,
     pub scopes: BTreeSet<String>,
+    #[serde(default)]
+    pub(crate) scope_descriptions: BTreeMap<String, String>,
     pub grant_types: BTreeSet<String>,
     #[serde(default)]
     pub authentication_methods: BTreeSet<String>,
@@ -554,6 +556,12 @@ fn validate_client(
             .scopes
             .iter()
             .any(|scope| scope.trim().is_empty() || scope.chars().any(char::is_whitespace))
+        || client
+            .scope_descriptions
+            .iter()
+            .any(|(scope, description)| {
+                !client.scopes.contains(scope) || description.trim().is_empty()
+            })
         || !client.authentication_methods.iter().all(|method| {
             matches!(
                 method.as_str(),
@@ -653,6 +661,7 @@ fn grafana_client(
         secret: Some(secret),
         redirect_uris,
         scopes,
+        scope_descriptions: BTreeMap::new(),
         grant_types,
         audience: Some(audience),
         allowed_groups,
@@ -846,6 +855,28 @@ identity:
         assert!(config.clients["grafana-api"].scopes.contains("grafana.api"));
         assert!(config.state.redis.is_none());
         assert!(config.local_login.is_none());
+    }
+
+    #[test]
+    fn scope_descriptions_are_optional_and_only_describe_registered_scopes() {
+        let without_descriptions = fixture(CATALOG, &[]).unwrap();
+        assert!(
+            without_descriptions.clients["app"]
+                .scope_descriptions
+                .is_empty()
+        );
+        let catalog = CATALOG.replace(
+            "      scopes: [openid, email]",
+            "      scopes: [openid, email]\n      scope-descriptions:\n        openid: Identify your account.",
+        );
+        let config = fixture(&catalog, &[]).unwrap();
+        assert_eq!(
+            config.clients["app"].scope_descriptions["openid"],
+            "Identify your account."
+        );
+        let unknown_scope = catalog.replace("openid: Identify", "profile: Identify");
+        assert!(fixture(&unknown_scope, &[]).is_err());
+        assert!(fixture(&catalog.replace("Identify your account.", "'  '"), &[]).is_err());
     }
 
     #[test]

@@ -664,7 +664,13 @@ impl AuthFixture {
                 client["scopes"]
                     .as_array_mut()
                     .unwrap()
-                    .push(json!("offline_access"));
+                    .extend([json!("offline_access"), json!("hibi.unrequested")]);
+                client["scope-descriptions"] = json!({
+                    "openid": "Identify your account.",
+                    "hibi.time.read": "Read Hibi server time.",
+                    "offline_access": "Renew access after closing the app.",
+                    "hibi.unrequested": "Do not display this permission."
+                });
                 identity["clients"]["other"] = client.clone();
                 identity["clients"]["other"]["id"] = json!("other-native");
             }
@@ -1384,10 +1390,51 @@ async fn check_refresh(
 
     let page = browser.get(&cloud.base, &offline_path).await;
     assert_eq!(page.header("cache-control"), "no-store");
-    assert!(
-        page.header("content-security-policy")
-            .contains("frame-ancestors 'none'")
-    );
+    let details: Vec<_> = page
+        .body
+        .split("<details>")
+        .skip(1)
+        .map(|item| item.split_once("</details>").unwrap().0)
+        .collect();
+    assert_eq!(details.len(), 3, "all permissions start collapsed");
+    for (scope, description) in [
+        ("openid", "Identify your account."),
+        ("hibi.time.read", "Read Hibi server time."),
+        ("offline_access", "Renew access after closing the app."),
+    ] {
+        assert!(details.iter().any(|item| {
+            item.contains(&format!("<summary><strong>{scope}</strong></summary>"))
+                && item.contains(&format!("<span>{description}</span>"))
+        }));
+    }
+    assert!(!page.body.contains("hibi.unrequested"));
+    assert!(!page.body.contains("Do not display this permission."));
+    assert!(page.body.contains(r#"href="./login.css""#));
+    let css_url = Url::parse(&cloud.base)
+        .unwrap()
+        .join(&offline_path)
+        .unwrap()
+        .join("./login.css")
+        .unwrap();
+    let css = browser.get(&cloud.base, css_url.path()).await;
+    assert_eq!(css.status, 200);
+    assert_eq!(css.header("content-type"), "text/css; charset=utf-8");
+    assert_eq!(css.body, browser.get(&cloud.base, "/login.css").await.body);
+    let directives: Vec<_> = page
+        .header("content-security-policy")
+        .split(';')
+        .map(str::trim)
+        .collect();
+    for directive in [
+        "default-src 'none'",
+        "style-src 'self' https://fonts.googleapis.com",
+        "font-src https://fonts.gstatic.com",
+        "form-action 'self' https://hibi.example.test",
+        "frame-ancestors 'none'",
+    ] {
+        assert!(directives.contains(&directive), "missing CSP: {directive}");
+    }
+    assert!(!directives.iter().any(|part| part.starts_with("script-src")));
     assert_eq!(
         Browser::new()
             .post(

@@ -64,6 +64,15 @@ valid authorization-server session and receives a fresh authorization code
 without another credential prompt. Isolation epochs and Redis-generation
 recovery deliberately invalidate that session and require a fresh login.
 
+Client registrations can set `scope-descriptions` in `base/clients.yaml` to
+explain permissions on the offline consent page. Each key must be listed in
+that client's `scopes`; descriptions are plain text and don't grant access.
+The page only displays requested permissions, including `offline_access`.
+Missing descriptions fall back to the scope name with a note that no description
+was provided. Deploy an issuer that supports `scope-descriptions` to both
+clusters before applying a catalog with this field. Remove the field before
+rolling back to an older issuer that rejects it.
+
 Both overlays enable resilient state with the same `auth-rust` Redis namespace and
 five-minute access-token lifetime. Cloud fails closed when Redis is unavailable;
 Home keeps local password login available after the configured failure threshold

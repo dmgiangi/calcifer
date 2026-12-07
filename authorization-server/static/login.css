@@ -160,6 +160,81 @@ input:focus {
     transform: translateY(-1px);
 }
 
+.consent-card {
+    overflow-wrap: anywhere;
+}
+
+.consent-card h1 {
+    font-size: 1.25rem;
+}
+
+.consent-card p {
+    line-height: 1.5;
+}
+
+.consent-card h2 {
+    margin: 24px 0 8px;
+}
+
+.consent-permissions {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    text-align: start;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.consent-permissions li + li {
+    margin-top: 8px;
+}
+
+.consent-permissions details {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+
+.consent-permissions summary {
+    min-height: 44px;
+    padding: 12px;
+    cursor: pointer;
+}
+
+.consent-permissions summary::marker {
+    color: var(--accent-hover);
+}
+
+.consent-permissions summary:focus-visible {
+    outline: 2px solid var(--accent-hover);
+    outline-offset: 2px;
+}
+
+.consent-permissions span {
+    display: block;
+    padding: 0 12px 12px;
+    color: var(--muted);
+}
+
+.consent-actions {
+    display: grid;
+    gap: 10px;
+    margin-top: 22px;
+}
+
+.consent-actions .password-button {
+    margin: 0;
+}
+
+.consent-actions .consent-deny {
+    color: var(--text);
+    background: transparent;
+    border: 1px solid var(--border);
+}
+
+.consent-actions .consent-deny:hover {
+    background: var(--input);
+}
+
 .form-error {
     margin: 12px 0 0;
     color: #fda4af;
