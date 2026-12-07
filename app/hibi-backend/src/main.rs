@@ -1,5 +1,6 @@
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
@@ -11,13 +12,78 @@ use jsonwebtoken::{
     jwk::{AlgorithmParameters, JwkSet, KeyAlgorithm, PublicKeyUse},
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{collections::HashMap, env, ffi::OsStr, fs::File, io::Read, net::Ipv4Addr, sync::Arc};
 
 const AUDIENCE: &str = "hibi-api";
 const CLIENT: &str = "hibi-android";
 const SCOPE: &str = "hibi.time.read";
 const PATH: &str = "/api/v1/time";
+const ASSETLINKS_PATH: &str = "/.well-known/assetlinks.json";
+const ASSETLINKS_LIMIT: usize = 65_536;
+
+fn is_android_app_link(statement: &Value) -> bool {
+    let target = &statement["target"];
+    statement
+        .as_object()
+        .is_some_and(|fields| fields.len() == 2)
+        && matches!(
+            statement["relation"].as_array().map(Vec::as_slice),
+            Some([relation]) if relation == "delegate_permission/common.handle_all_urls"
+        )
+        && target.as_object().is_some_and(|fields| fields.len() == 3)
+        && target["namespace"] == "android_app"
+        && target["package_name"].as_str().is_some_and(|package| {
+            package.contains('.')
+                && package.split('.').all(|segment| {
+                    let mut bytes = segment.bytes();
+                    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+                        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                })
+        })
+        && target["sha256_cert_fingerprints"]
+            .as_array()
+            .is_some_and(|fingerprints| {
+                !fingerprints.is_empty()
+                    && fingerprints.iter().all(|fingerprint| {
+                        fingerprint.as_str().is_some_and(|value| {
+                            value.len() == 95
+                                && value.split(':').all(|pair| {
+                                    pair.len() == 2 && pair.bytes().all(|b| b.is_ascii_hexdigit())
+                                })
+                        })
+                    })
+            })
+}
+
+fn read_assetlinks(input: impl Read) -> Result<Bytes, &'static str> {
+    let mut bytes = Vec::new();
+    input
+        .take(ASSETLINKS_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "could not read HIBI_ASSETLINKS_FILE")?;
+    if bytes.len() > ASSETLINKS_LIMIT {
+        return Err("HIBI_ASSETLINKS_FILE exceeds size limit");
+    }
+    let statements: Vec<Value> =
+        serde_json::from_slice(&bytes).map_err(|_| "invalid HIBI_ASSETLINKS_FILE document")?;
+    if statements.is_empty() || !statements.iter().all(is_android_app_link) {
+        return Err("HIBI_ASSETLINKS_FILE must contain Android App Link statements");
+    }
+    // Serve the validated JSON, not the original bytes (which may contain duplicate keys).
+    serde_json::to_vec(&statements)
+        .map(Bytes::from)
+        .map_err(|_| "could not serialize HIBI_ASSETLINKS_FILE document")
+}
+
+fn load_assetlinks(configured: Option<&OsStr>) -> Result<Option<Bytes>, &'static str> {
+    configured
+        .map(|path| {
+            let file = File::open(path).map_err(|_| "could not open HIBI_ASSETLINKS_FILE")?;
+            read_assetlinks(file)
+        })
+        .transpose()
+}
 
 struct Trust {
     keys: HashMap<String, DecodingKey>,
@@ -126,12 +192,26 @@ async fn time(State(trust): State<Arc<Trust>>, headers: HeaderMap) -> Response {
     response
 }
 
-fn app(trust: Trust) -> Router {
-    Router::new()
+fn app(trust: Trust, assetlinks: Option<Bytes>) -> Router {
+    let mut router = Router::new()
         .route(PATH, get(time))
-        // For local probes only; the public ingress forwards the time route alone.
-        .route("/healthz", get(|| async { StatusCode::NO_CONTENT }))
-        .with_state(Arc::new(trust))
+        // For local probes only; do not expose this route through public ingress.
+        .route("/healthz", get(|| async { StatusCode::NO_CONTENT }));
+    if let Some(document) = assetlinks {
+        router = router.route(
+            ASSETLINKS_PATH,
+            get(move || async move {
+                (
+                    [
+                        (header::CONTENT_TYPE, "application/json"),
+                        (header::CACHE_CONTROL, "public, max-age=300"),
+                    ],
+                    document,
+                )
+            }),
+        );
+    }
+    router.with_state(Arc::new(trust))
 }
 
 fn bind_addr(configured: Option<&OsStr>) -> Result<Ipv4Addr, &'static str> {
@@ -163,7 +243,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port: u16 = env::var("HIBI_PORT")
         .unwrap_or_else(|_| "8081".into())
         .parse()?;
-    let router = app(Trust::new(&issuer, jwks)?);
+    // Mount a trusted public statement list; read it only at startup.
+    let assetlinks = load_assetlinks(env::var_os("HIBI_ASSETLINKS_FILE").as_deref())?;
+    let router = app(Trust::new(&issuer, jwks)?, assetlinks);
     let bind = bind_addr(env::var_os("HIBI_BIND_ADDR").as_deref())?;
     let listener = tokio::net::TcpListener::bind((bind, port)).await?;
     axum::serve(listener, router).await?;
@@ -178,11 +260,34 @@ mod tests {
         http::Request,
     };
     use jsonwebtoken::{EncodingKey, Header, encode, jwk::Jwk};
-    use serde_json::Value;
     use std::process::Command;
     use tower::ServiceExt;
 
     const ISSUER: &str = "https://issuer.example.test";
+
+    fn smoke_trust() -> Trust {
+        let jwks = serde_json::from_str(include_str!("../smoke-jwks.json")).unwrap();
+        Trust::new(ISSUER, jwks).unwrap()
+    }
+
+    fn assetlinks_fixture() -> Value {
+        json!([{
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": "io.calcifer.hibi.demo",
+                "sha256_cert_fingerprints": [vec!["AB"; 32].join(":")],
+            },
+        }])
+    }
+
+    async fn get_path(router: &Router, path: &str) -> Response {
+        router
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
 
     fn key() -> EncodingKey {
         let result = Command::new("openssl")
@@ -231,12 +336,96 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn health_is_empty_and_does_not_require_a_token() {
-        let jwks = serde_json::from_str(include_str!("../smoke-jwks.json")).unwrap();
-        let response = app(Trust::new(ISSUER, jwks).unwrap())
-            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
+    async fn assetlinks_route_is_absent_without_configuration() {
+        let router = app(smoke_trust(), load_assetlinks(None).unwrap());
+        assert_eq!(
+            get_path(&router, ASSETLINKS_PATH).await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn assetlinks_serves_validated_json_only_at_the_exact_path() {
+        let fixture = assetlinks_fixture();
+        let input = serde_json::to_vec_pretty(&fixture).unwrap();
+        let router = app(
+            smoke_trust(),
+            Some(read_assetlinks(input.as_slice()).unwrap()),
+        );
+        for path in [
+            ASSETLINKS_PATH,
+            "/.well-known/assetlinks.json?package_name=not.reflected",
+        ] {
+            let response = get_path(&router, path).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+            assert_eq!(
+                response.headers()[header::CACHE_CONTROL],
+                "public, max-age=300"
+            );
+            let body = to_bytes(response.into_body(), ASSETLINKS_LIMIT)
+                .await
+                .unwrap();
+            assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), fixture);
+        }
+        for path in ["/.well-known/assetlinks.json/", "/oauth2/callback"] {
+            assert_eq!(
+                get_path(&router, path).await.status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        request(&router, None, StatusCode::UNAUTHORIZED).await;
+        assert_health(&router).await;
+    }
+
+    #[test]
+    fn assetlinks_rejects_unreadable_invalid_or_oversized_documents() {
+        let jwks = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("smoke-jwks.json");
+        assert!(load_assetlinks(Some(jwks.join("assetlinks.json").as_os_str())).is_err());
+        assert!(load_assetlinks(Some(jwks.as_os_str())).is_err());
+        for input in [b"[".as_slice(), b"[]"] {
+            assert!(read_assetlinks(input).is_err());
+        }
+
+        let fixture = assetlinks_fixture();
+        for (field, invalid) in [
+            (
+                "/0/relation",
+                json!(["delegate_permission/common.get_login_creds"]),
+            ),
+            (
+                "/0/target",
+                json!([
+                    "android_app",
+                    "io.calcifer.hibi.demo",
+                    fixture[0]["target"]["sha256_cert_fingerprints"]
+                ]),
+            ),
+            ("/0/target/namespace", json!("web")),
+            ("/0/target/package_name", json!("invalid.package-name")),
+            ("/0/target/sha256_cert_fingerprints", json!([])),
+            (
+                "/0/target/sha256_cert_fingerprints",
+                json!(["not-a-fingerprint"]),
+            ),
+        ] {
+            let mut document = fixture.clone();
+            *document.pointer_mut(field).unwrap() = invalid;
+            assert!(read_assetlinks(serde_json::to_vec(&document).unwrap().as_slice()).is_err());
+        }
+
+        let mut input = serde_json::to_vec(&fixture).unwrap();
+        input.resize(ASSETLINKS_LIMIT, b' ');
+        assert!(read_assetlinks(input.as_slice()).is_ok());
+        input.push(b' ');
+        assert_eq!(
+            read_assetlinks(input.as_slice()),
+            Err("HIBI_ASSETLINKS_FILE exceeds size limit")
+        );
+    }
+
+    async fn assert_health(router: &Router) {
+        let response = get_path(router, "/healthz").await;
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
         assert!(
             to_bytes(response.into_body(), 1024)
@@ -247,12 +436,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn health_is_empty_and_does_not_require_a_token() {
+        assert_health(&app(smoke_trust(), None)).await;
+    }
+
+    #[tokio::test]
     async fn time_requires_hibi_access_token_and_scope() {
         let signing = key();
         let other = key();
         let mut jwk = Jwk::from_encoding_key(&signing, Algorithm::RS256).unwrap();
         jwk.common.key_id = Some("fixture".into());
-        let router = app(Trust::new(ISSUER, JwkSet { keys: vec![jwk] }).unwrap());
+        let router = app(
+            Trust::new(ISSUER, JwkSet { keys: vec![jwk] }).unwrap(),
+            None,
+        );
         let mut header = Header::new(Algorithm::RS256);
         header.kid = Some("fixture".into());
         header.typ = Some("at+jwt".into());
