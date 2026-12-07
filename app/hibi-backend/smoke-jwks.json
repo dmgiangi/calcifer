@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "alg": "RS256",
+      "use": "sig",
+      "kid": "hibi-image-smoke",
+      "n": "584MLtFMgTvfgdCVROcFNrFJkjCznT4RbXpKqycp0S4QoCcLoA2rt6ZGSAc5w011CJWS7dNlfpfp3pCS-jm3-Tj5JOAkPKnXJxXnWwDHUtlUEeCECgZLudHOOLxc2WcJlz3xQwnorz9WcT6mvSrGhUJShLPTO-oSiAoA59GadIuk5Va2uHa18TT19q_1begTFESitHLX0nzbDS0OTUo3ZcHERtgvIGZBU5EDtRCfvFZrjSlqmLrraOW3EZQYJIfZjj2zFc6V_T6LqpwZ8F8GG1WrJanAZmSesHx2tczUNZ0bTmZIj2c3JsgYQIUSAAV_3Ra-Mdt_WA1daEU66t3bnQ",
+      "e": "AQAB"
+    }
+  ]
+}

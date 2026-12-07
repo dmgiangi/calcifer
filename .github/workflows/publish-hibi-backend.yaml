@@ -1,0 +1,125 @@
+name: Publish Hibi backend 0.1.0
+
+on: workflow_dispatch
+
+permissions: {}
+
+concurrency:
+  group: hibi-backend-ghcr-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'dmgiangi/calcifer' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/hibi-backend
+    env:
+      VERSION: '0.1.0'
+      TARGET: x86_64-unknown-linux-gnu
+      IMAGE_REPO: ghcr.io/dmgiangi/hibi-backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test and compile the locked linux/amd64 release
+        run: |
+          cargo metadata --locked --no-deps --format-version 1 |
+            jq -e --arg version "$VERSION" '.packages | length == 1 and .[0].name == "hibi-backend" and .[0].version == $version' >/dev/null
+          cargo test --locked --target "$TARGET"
+          cargo build --locked --release --target "$TARGET"
+      - name: Build and smoke-test the exact nonroot image
+        run: |
+          image="$IMAGE_REPO:$VERSION"
+          docker buildx build --load --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" --tag "$image" .
+          image_id=$(docker image inspect --format '{{.Id}}' "$image")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          bash smoke-image.sh "$image_id"
+
+          tested="$RUNNER_TEMP/hibi-tested"
+          mkdir "$tested"
+          [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image_id" ]]
+          docker image save --output "$tested/image.tar" "$image"
+          # The local image ID can be a manifest or index digest, not the config digest.
+          python3 - "$tested/image.tar" "$image" <<'PY' > "$tested/config-digest"
+          import hashlib
+          import json
+          import sys
+          import tarfile
+
+          with tarfile.open(sys.argv[1]) as archive:
+              (entry,) = json.load(archive.extractfile('manifest.json'))
+              if entry['RepoTags'] != [sys.argv[2]]:
+                  raise SystemExit('Saved image does not match the tested tag.')
+              config = archive.extractfile(entry['Config']).read()
+          print('sha256:' + hashlib.sha256(config).hexdigest())
+          PY
+          printf '%s\n' "$image_id" > "$tested/image-id"
+      - name: Publish and verify the tested manifest (no deploy)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          image="$IMAGE_REPO:$VERSION"
+          tested="$RUNNER_TEMP/hibi-tested"
+          image_id=$(cat "$tested/image-id")
+          expected_config=$(cat "$tested/config-digest")
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ && "$expected_config" =~ ^sha256:[0-9a-f]{64}$ ]]
+          check_tested_tag() {
+            [[ $(docker image inspect --format '{{.Id}}' "$image") == "$image_id" ]] || {
+              echo 'Local release tag is not the smoke-tested image; nothing pushed.' >&2; exit 1;
+            }
+          }
+          check_tested_tag
+
+          umask 077
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/hibi-ghcr.XXXXXX")
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null 2>&1 || {
+            echo 'GHCR login failed.' >&2; exit 1;
+          }
+          unset GITHUB_TOKEN
+          registry_error="$DOCKER_CONFIG/registry-error"
+          resolve_digest() {
+            docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}' 2>"$registry_error"
+          }
+          verify_manifest() {
+            [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]] &&
+              docker buildx imagetools inspect --raw "$IMAGE_REPO@$1" 2>"$registry_error" |
+                jq -e --arg config "$expected_config" '
+                  .schemaVersion == 2 and .config.digest == $config and
+                  (.mediaType == "application/vnd.oci.image.manifest.v1+json" or
+                   .mediaType == "application/vnd.docker.distribution.manifest.v2+json") and
+                  (.layers | type == "array" and length > 0) and (has("manifests") | not)
+                ' >/dev/null 2>&1
+          }
+
+          if published=$(resolve_digest); then
+            verify_manifest "$published" || { echo 'Existing tag is not the tested image; refusing to overwrite it.' >&2; exit 1; }
+          else
+            case $(<"$registry_error") in
+              "ERROR: $image: not found"|"ERROR: $image: manifest unknown"|"ERROR: $image: manifest unknown: manifest unknown") ;;
+              *) echo 'Could not confirm the GHCR tag is unused; nothing pushed.' >&2; exit 1 ;;
+            esac
+            check_tested_tag
+            docker image push --platform linux/amd64 "$image" >/dev/null 2>&1 || { echo 'GHCR push failed.' >&2; exit 1; }
+            published=
+            for attempt in 1 2 3; do
+              if resolved=$(resolve_digest); then published=$resolved; break; fi
+              sleep 2
+            done
+            verify_manifest "$published" || { echo 'GHCR manifest verification failed; do not activate.' >&2; exit 1; }
+          fi
+
+          printf 'Verified linux/amd64 manifest: `%s@%s`\n' "$IMAGE_REPO" "$published" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Source revision: `%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Verified GHCR manifest: %s@%s\n' "$IMAGE_REPO" "$published"
