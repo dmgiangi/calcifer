@@ -1,7 +1,7 @@
 //! Offline render rehearsal: steady-state Rust, digest-only promotion, and rollback.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
@@ -505,6 +505,7 @@ fn gitops_rehearsal() {
 
 fn check_password_profile(
     objects: &Objects,
+    administrator_groups: &BTreeSet<String>,
     admin_password: &str,
     member_password: Option<&str>,
     rollback_image: Option<&str>,
@@ -556,7 +557,7 @@ fn check_password_profile(
         .credential(FIXTURE_ADMIN)
         .expect("administrator binding is preserved");
     assert_eq!(admin.subject, "user:admin");
-    assert_eq!(config.users["administrator"].groups.len(), 1);
+    assert_eq!(&config.users["administrator"].groups, administrator_groups);
     assert!(config.users["administrator"].groups.contains("admin"));
     assert!(
         config.users["administrator"]
@@ -650,6 +651,9 @@ fn rehearse_local_password_transition(work: &Path, candidate_image: &str) {
     let member_hash = crate::config::tests::fixture_argon_hash(member_password.as_bytes());
     let catalog_path = work.join(BASE).join("clients.yaml");
     let mut catalog = parse(&read(&catalog_path));
+    let administrator_groups =
+        yaml_serde::from_value(catalog["identity"]["users"]["administrator"]["groups"].clone())
+            .expect("expected administrator groups in the original catalog");
     let baseline_email = text(&catalog["identity"]["users"]["administrator"], "email").to_owned();
     catalog["identity"]["users"]["administrator"]["email"] = string(FIXTURE_ADMIN);
     fs::write(&catalog_path, yaml_serde::to_string(&catalog).unwrap()).unwrap();
@@ -681,6 +685,7 @@ fn rehearse_local_password_transition(work: &Path, candidate_image: &str) {
     for (role, _, _) in OVERLAYS {
         check_password_profile(
             &legacy[role],
+            &administrator_groups,
             &admin_password,
             None,
             rollback_image.as_deref(),
@@ -698,7 +703,13 @@ fn rehearse_local_password_transition(work: &Path, candidate_image: &str) {
     }
     let image_only = render(work, "local-password image only");
     for (role, _, _) in OVERLAYS {
-        check_password_profile(&image_only[role], &admin_password, None, None);
+        check_password_profile(
+            &image_only[role],
+            &administrator_groups,
+            &admin_password,
+            None,
+            None,
+        );
     }
     let identity = &mut catalog["identity"];
     identity["groups"]
@@ -741,6 +752,7 @@ fn rehearse_local_password_transition(work: &Path, candidate_image: &str) {
         );
         check_password_profile(
             &per_user[role],
+            &administrator_groups,
             &admin_password,
             Some(&member_password),
             rollback_image.as_deref(),
@@ -758,6 +770,7 @@ fn rehearse_local_password_transition(work: &Path, candidate_image: &str) {
     for (role, _, _) in OVERLAYS {
         check_password_profile(
             &rolled_back[role],
+            &administrator_groups,
             &admin_password,
             None,
             rollback_image.as_deref(),
