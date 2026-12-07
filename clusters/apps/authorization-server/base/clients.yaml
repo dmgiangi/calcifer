@@ -8,6 +8,7 @@ identity:
       canonical-subject: user:admin
       groups:
         - admin
+        - hibi-users
       authentication-methods:
         - google
         - password
