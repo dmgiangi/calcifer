@@ -40,6 +40,12 @@ spec:
                   trap 'rm -f "$PGPASSFILE" /tmp/archive.list' EXIT
                   # Kubelet makes the source group-readable; libpq requires a private copy.
                   install -m 0600 /run/hibi-postgres-backup/pgpass "$PGPASSFILE" 2>/dev/null || fail 'Could not stage PostgreSQL credentials.'
+                  # Service routing on a newly created pod can take a few seconds to converge.
+                  for attempt in 1 2 3 4 5; do
+                    if psql -Xwq -c 'SELECT 1' >/dev/null 2>&1; then break; fi
+                    [ "$attempt" -lt 5 ] || fail 'PostgreSQL connection did not become ready.'
+                    sleep 3
+                  done
                   mkdir -m 0700 /staging/snapshot
                   cd /staging/snapshot
                   pg_dump --no-password --format=custom --schema=hibi --file=hibi.dump >/dev/null 2>&1 || fail 'PostgreSQL dump failed.'
