@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "alg": "RS256",
+      "e": "AQAB",
+      "kid": "calcifer-auth",
+      "kty": "RSA",
+      "n": "vpLag3A7vkLVw22lCup8Q2ckJ2OCLf0phhzE7w-URJhNI6lerYIm4pehJz3-3HnUuRFPp3NSH88aRpW0aerWT_RIF3zpp2w_sXDmZjJYnJBTRTYagu8fxu6UcdcYNm352c5Z0xihQkNlhUXc5PbJ99HK0ENUZGEkRhICPy6UOQf41FbZx48_LbmTMi-hd3gyN9Ie7z7HO4x93d3nCEikPZhMzejU1S4kEC4IQiDaU4phU0pOrtMBHlZEfN4SCMyVnuD0S2_T9jKB3WteHTmxipRPKlDzgp4SONk64ClhJgL59cGPnVQjqkxUuvGqG99IdbFEGGvgX5AWEX9lCtpGoqFcNwEKkrEWoWYFEy01Wb7hASyj0-atPhh22H8X9PfLwIB2K81slqljzrSD48saRcpqMwwU3ZgcaQHHnPuKlxgCq6uHD9cqDQ38OTLv9HO4ZXhlR8TZ468YWSp4DGrMTbDdZpG9aiQs9s7681Osmyit3bZEyclmyXVDIDGzwrCN",
+      "use": "sig"
+    }
+  ]
+}

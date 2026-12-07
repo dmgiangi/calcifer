@@ -1,0 +1,29 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hibi-backend
+  namespace: hibi
+spec:
+  secretName: hibi-backend-tls
+  dnsNames:
+    - hibi.calcifer.tech
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-production-azure
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: hibi-backend
+  namespace: hibi
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`hibi.calcifer.tech`) && Path(`/api/v1/time`) && Method(`GET`)
+      services:
+        - name: hibi-backend
+          port: 8081
+  tls:
+    secretName: hibi-backend-tls
