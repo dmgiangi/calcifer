@@ -36,6 +36,8 @@ android {
         }
         create("phoneTest") {
             initWith(getByName("debug"))
+            // The signed owner APK retains a Keystore-backed refresh credential.
+            isDebuggable = false
             applicationIdSuffix = ".phone"
             matchingFallbacks += "debug"
             val link = httpsOrigin("hibiLinkOrigin")
