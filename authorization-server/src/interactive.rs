@@ -1,11 +1,11 @@
-//! Authorization code and UserInfo support for the loopback issuer preview.
+//! Interactive authorization code, refresh and UserInfo support.
 
 use crate::{
-    browser_sessions::{Method, Principal},
+    browser_sessions::{Method, Principal, random},
     config::{Client, Config, User},
     issuer::TokenError,
     keys::token_times,
-    state::{Kind, Route},
+    state::{Kind, RefreshFamily, Route, valid_id, valid_random},
 };
 use openidconnect::{PkceCodeChallenge, PkceCodeVerifier};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,9 @@ use subtle::ConstantTimeEq;
 
 const CODE_TTL: Duration = Duration::from_secs(300);
 const ID_TOKEN_TTL: Duration = Duration::from_secs(1800);
-#[derive(Serialize, Deserialize)]
+const OFFLINE_CODE_PREFIX: &str = "o.";
+
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct CodeGrant {
     pub client_id: String,
     pub redirect: String,
@@ -23,6 +25,8 @@ pub(crate) struct CodeGrant {
     pub challenge: Option<String>,
     pub nonce: Option<String>,
     pub principal: Principal,
+    #[serde(default)]
+    pub offline_access: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -32,13 +36,28 @@ struct AccessGrant {
     scopes: BTreeSet<String>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct RefreshGrant {
+    audience: String,
+    access: AccessGrant,
+}
+
 pub(crate) struct AuthorizationStore<'a>(pub(crate) &'a Route);
 
 impl AuthorizationStore<'_> {
     pub(crate) async fn new_code(&self, grant: CodeGrant) -> Result<String, TokenError> {
+        if grant.offline_access && !self.0.supports_refresh() {
+            return Err(TokenError::Unavailable);
+        }
         let code = self.0.id()?;
         self.0.create(Kind::Code, &code, &grant, CODE_TTL).await?;
-        Ok(code)
+        // Recognize an approved offline exchange on an isolated route without
+        // having to read the connected code record. The stored bit must match.
+        Ok(if grant.offline_access {
+            format!("{OFFLINE_CODE_PREFIX}{code}")
+        } else {
+            code
+        })
     }
 
     async fn take_code(
@@ -47,13 +66,21 @@ impl AuthorizationStore<'_> {
         client: &Client,
         request: Redemption<'_>,
     ) -> Result<CodeGrant, TokenError> {
+        let stripped = request.code.strip_prefix(OFFLINE_CODE_PREFIX);
+        let offline = stripped.is_some();
+        if offline && !self.0.supports_refresh() {
+            return Err(TokenError::Unavailable);
+        }
+        let code = stripped.unwrap_or(request.code);
         let record = self
             .0
-            .get::<CodeGrant>(Kind::Code, request.code)
+            .get::<CodeGrant>(Kind::Code, code)
             .await?
             .ok_or(TokenError::InvalidGrant)?;
         let grant = &record.value;
         if grant.client_id != client.id
+            || grant.offline_access != offline
+            || (offline && (!client.enables_refresh() || !grant.scopes.contains("openid")))
             || grant.redirect != request.redirect
             || !client.redirect_uris.contains(request.redirect)
             || (client.require_proof_key && grant.challenge.is_none())
@@ -65,7 +92,7 @@ impl AuthorizationStore<'_> {
         }
         if !self
             .0
-            .replace(Kind::Code, request.code, Some(&record), None)
+            .replace(Kind::Code, code, Some(&record), None)
             .await?
         {
             return Err(TokenError::InvalidGrant);
@@ -82,6 +109,127 @@ impl AuthorizationStore<'_> {
         let grant = self.take_code(config, client, request).await?;
         let user =
             authorized_user(config, client, &grant.principal).ok_or(TokenError::InvalidGrant)?;
+        let id_token = if grant.scopes.contains("openid") {
+            let (iat, expires) = token_times(ID_TOKEN_TTL).ok_or(TokenError::ServerError)?;
+            let mut claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.id],
+                "iat": iat, "exp": expires, "azp": client.id, "auth_time": grant.principal.auth_time,
+                "groups": user.groups, "roles": effective_roles(user)});
+            add_email_claims(&mut claims, user);
+            if let Some(nonce) = grant.nonce {
+                claims["nonce"] = json!(nonce);
+            }
+            Some(
+                config
+                    .signing_key
+                    .sign(&claims)
+                    .map_err(|_| TokenError::ServerError)?,
+            )
+        } else {
+            None
+        };
+        let access = AccessGrant {
+            client_id: grant.client_id,
+            principal: grant.principal,
+            scopes: grant.scopes,
+        };
+        let mut tokens = self.access_tokens(config, client, user, &access).await?;
+        tokens.id_token = id_token;
+        if grant.offline_access {
+            let family = self.0.id()?;
+            let proof = random()?;
+            let grant = RefreshGrant {
+                audience: client.effective_audience().to_owned(),
+                access,
+            };
+            self.0
+                .create_refresh(
+                    &family,
+                    &grant,
+                    &refresh_digest(&proof),
+                    config.state.refresh_idle_ttl,
+                    config.state.refresh_absolute_ttl,
+                )
+                .await?;
+            // Report the offline grant to the client without giving the
+            // access token an offline_access resource permission.
+            tokens.scope.push_str(" offline_access");
+            tokens.refresh_token = Some(format!("{family}.0.{proof}"));
+        }
+        Ok(tokens)
+    }
+
+    pub(crate) async fn refresh(
+        &self,
+        config: &Config,
+        client: &Client,
+        token: &str,
+        scope: Option<&str>,
+    ) -> Result<CodeTokens, TokenError> {
+        if !client.enables_refresh() {
+            return Err(TokenError::UnauthorizedClient);
+        }
+        if !self.0.supports_refresh() {
+            return Err(TokenError::Unavailable);
+        }
+        let (family_id, index, proof) = parse_refresh(token).ok_or(TokenError::InvalidGrant)?;
+        let family = self
+            .0
+            .get::<RefreshFamily<RefreshGrant>>(Kind::Refresh, family_id)
+            .await?
+            .ok_or(TokenError::InvalidGrant)?;
+        let grant = &family.value.grant;
+        let access = &grant.access;
+        if access.client_id != client.id {
+            return Err(TokenError::InvalidGrant);
+        }
+        let user = authorized_user(config, client, &access.principal).filter(|_| {
+            access.scopes.is_subset(&client.scopes) && grant.audience == client.effective_audience()
+        });
+        let next_index = index.checked_add(1).ok_or(TokenError::InvalidGrant)?;
+        let scopes =
+            scope.map(|scope| scope.split(' ').map(str::to_owned).collect::<BTreeSet<_>>());
+        // A same-client replay still revokes when scope or policy denies the
+        // request. A denial must not consume the active credential.
+        let scope_allowed = scopes
+            .as_ref()
+            .is_none_or(|requested| requested.is_subset(&access.scopes));
+        let next_proof = random()?;
+        let next_verifier = (scope_allowed && user.is_some()).then(|| refresh_digest(&next_proof));
+        if !self
+            .0
+            .rotate_refresh(
+                family_id,
+                index,
+                &family,
+                &refresh_digest(proof),
+                next_verifier.as_deref(),
+                config.state.refresh_idle_ttl,
+            )
+            .await?
+        {
+            return Err(TokenError::InvalidGrant);
+        }
+        let user = user.ok_or(TokenError::InvalidGrant)?;
+        if !scope_allowed {
+            return Err(TokenError::InvalidScope);
+        }
+        let access = AccessGrant {
+            client_id: client.id.clone(),
+            principal: access.principal.clone(),
+            scopes: scopes.unwrap_or_else(|| access.scopes.clone()),
+        };
+        let mut tokens = self.access_tokens(config, client, user, &access).await?;
+        tokens.refresh_token = Some(format!("{family_id}.{next_index}.{next_proof}"));
+        Ok(tokens)
+    }
+
+    async fn access_tokens(
+        &self,
+        config: &Config,
+        client: &Client,
+        user: &User,
+        grant: &AccessGrant,
+    ) -> Result<CodeTokens, TokenError> {
         let jti = self.0.id()?;
         let ttl = client.token_ttl(config.state.access_token_ttl);
         let (iat, exp) = token_times(ttl).ok_or(TokenError::ServerError)?;
@@ -108,35 +256,16 @@ impl AuthorizationStore<'_> {
             .signing_key
             .sign_with_type(&claims, typ)
             .map_err(|_| TokenError::ServerError)?;
-        let id_token = if grant.scopes.contains("openid") {
-            let (iat, expires) = token_times(ID_TOKEN_TTL).ok_or(TokenError::ServerError)?;
-            let mut claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.id],
-                "iat": iat, "exp": expires, "azp": client.id, "auth_time": grant.principal.auth_time,
-                "groups": user.groups, "roles": effective_roles(user)});
-            add_email_claims(&mut claims, user);
-            if let Some(nonce) = grant.nonce {
-                claims["nonce"] = json!(nonce);
-            }
-            let id = config
-                .signing_key
-                .sign(&claims)
-                .map_err(|_| TokenError::ServerError)?;
-            let access = AccessGrant {
-                client_id: grant.client_id,
-                principal: grant.principal,
-                scopes: grant.scopes,
-            };
-            self.0.create(Kind::Access, &jti, &access, ttl).await?;
-            Some(id)
-        } else {
-            None
-        };
+        if grant.scopes.contains("openid") {
+            self.0.create(Kind::Access, &jti, grant, ttl).await?;
+        }
         Ok(CodeTokens {
             access_token,
             token_type: "Bearer",
             expires_in: exp - iat,
             scope,
-            id_token,
+            id_token: None,
+            refresh_token: None,
         })
     }
 
@@ -200,6 +329,8 @@ pub(crate) struct CodeTokens {
     scope: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     id_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +338,22 @@ struct UserInfoToken {
     jti: String,
     aud: Vec<String>,
     sub: String,
+}
+
+fn parse_refresh(token: &str) -> Option<(&str, u64, &str)> {
+    let (prefix, proof) = token.rsplit_once('.')?;
+    let (family, ordinal) = prefix.rsplit_once('.')?;
+    let index = ordinal.parse::<u64>().ok()?;
+    (valid_id(family) && valid_random(proof) && index.to_string() == ordinal)
+        .then_some((family, index, proof))
+}
+
+fn refresh_digest(proof: &str) -> String {
+    // The PKCE S256 primitive is base64url(SHA-256(input)), also suitable
+    // for a uniformly random 256-bit refresh secret.
+    PkceCodeChallenge::from_code_verifier_sha256(&PkceCodeVerifier::new(proof.to_owned()))
+        .as_str()
+        .to_owned()
 }
 
 fn valid_pkce(challenge: Option<&str>, verifier: Option<&str>) -> bool {
@@ -313,6 +460,7 @@ mod tests {
             redirect: CALLBACK.into(),
             scopes: BTreeSet::from(["openid".into()]),
             nonce: Some("fixture-nonce".into()),
+            offline_access: false,
             challenge: Some(
                 PkceCodeChallenge::from_code_verifier_sha256(&PkceCodeVerifier::new(
                     VERIFIER.into(),

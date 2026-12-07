@@ -34,6 +34,11 @@ internal fun HibiScreen(session: HibiAuth = HibiSession, openBrowser: (Uri) -> U
                 view.timestamp?.let { BasicText(it) }
             }
             view.pending -> HibiButton("Cancel sign-in", true, session::cancelBrowser)
+            view.restoring -> {
+                BasicText("Restoring session…")
+                HibiButton("Sign out", true, session::signOut)
+            }
+            view.clearing -> BasicText("Clearing saved session…")
             view.busy -> BasicText("Signing in…")
             else -> HibiButton("Sign in", true) { session.startBrowser(openBrowser) }
         }

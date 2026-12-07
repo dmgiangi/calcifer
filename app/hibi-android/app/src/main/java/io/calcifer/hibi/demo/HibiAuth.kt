@@ -3,15 +3,28 @@ package io.calcifer.hibi.demo
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.io.InputStream
 import java.net.URI
 import java.net.URLEncoder
 import java.security.KeyFactory
@@ -24,10 +37,11 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
-import kotlin.concurrent.thread
 
-private const val CLIENT = "hibi-android"
-private const val SCOPE = "hibi.time.read"
+internal const val HIBI_CLIENT = "hibi-android"
+private const val BASE_SCOPE = "openid hibi.time.read"
+private const val OFFLINE = "offline_access"
+private const val REFRESH_GRANT = "refresh_token"
 private const val FLOW_MS = 300_000L
 private val random = SecureRandom()
 private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -38,35 +52,48 @@ internal data class HibiEndpoints(val issuer: String, val api: String, val callb
     val configured = issuer.startsWith("https://") && api.startsWith("https://") && callback.isNotEmpty()
 }
 
-internal class PendingSignIn(val deadline: Long) {
+internal class PendingSignIn(val deadline: Long, val offline: Boolean) {
     val state = randomParameter()
     val nonce = randomParameter()
     val verifier = randomParameter()
     val challenge = encoder.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
 }
 
-internal class HibiTokens(val access: String, val lifetimeMs: Long)
+internal class HibiTokens(val access: String, val lifetimeMs: Long, val refresh: String? = null)
 
 internal interface HibiTransport {
+    fun supportsOfflineAccess(): Boolean
     fun exchange(code: String, pending: PendingSignIn): HibiTokens
+    fun refresh(credential: String): HibiTokens
     fun time(access: String): String
 }
 
 internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
+    override fun supportsOfflineAccess(): Boolean = try {
+        val discovery = json("${config.issuer}/.well-known/openid-configuration")
+        supportsHibiRefresh(discovery, config.issuer)
+    } catch (e: HibiHttpStatus) {
+        if (e.status == 404 || e.status == 410) false else throw e
+    }
+
     override fun exchange(code: String, pending: PendingSignIn): HibiTokens {
-        val form = mapOf("grant_type" to "authorization_code", "client_id" to CLIENT,
-            "code" to code, "redirect_uri" to config.callback, "code_verifier" to pending.verifier)
-            .entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
-        val tokens = json("${config.issuer}/oauth2/token", form = form)
-        require(tokens.getString("token_type").equals("Bearer", ignoreCase = true))
-        require(tokens.getString("scope").split(' ').containsAll(listOf("openid", SCOPE)))
-        val access = tokens.getString("access_token").also { require(it.isNotBlank()) }
-        val lifetime = tokens.getLong("expires_in").also { require(it in 1..86_400) }
+        val tokens = tokenRequest(mapOf("grant_type" to "authorization_code", "client_id" to HIBI_CLIENT,
+            "code" to code, "redirect_uri" to config.callback, "code_verifier" to pending.verifier))
+        val parsed = parseHibiTokens(tokens, offlineRequested = pending.offline)
         val jwks = json("${config.issuer}/oauth2/jwks")
         val now = Instant.now()
         val idExpiry = verifyIdToken(tokens.getString("id_token"), jwks, config.issuer, pending.nonce, now.epochSecond)
         val idLifetimeMs = Duration.between(now, Instant.ofEpochSecond(idExpiry)).toMillis()
-        return HibiTokens(access, minOf(lifetime * 1000, idLifetimeMs))
+        return if (parsed.refresh != null) parsed
+        else HibiTokens(parsed.access, minOf(parsed.lifetimeMs, idLifetimeMs))
+    }
+
+    override fun refresh(credential: String): HibiTokens {
+        val tokens = tokenRequest(mapOf("grant_type" to REFRESH_GRANT, "client_id" to HIBI_CLIENT,
+            REFRESH_GRANT to credential), rotating = true)
+        return parseHibiTokens(tokens, offlineRequested = true, rotating = true).also {
+            require(it.refresh != credential)
+        }
     }
 
     override fun time(access: String): String {
@@ -76,32 +103,94 @@ internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
         return value
     }
 
-    private fun json(url: String, form: String? = null, bearer: String? = null): JSONObject {
+    private fun tokenRequest(fields: Map<String, String>, rotating: Boolean = false): JSONObject {
+        val form = fields.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
+        return json("${config.issuer}/oauth2/token", form = form, rotating = rotating)
+    }
+
+    private fun json(url: String, form: String? = null, bearer: String? = null, rotating: Boolean = false): JSONObject {
         val request = URI(url).toURL().openConnection() as HttpsURLConnection
         try {
             request.connectTimeout = 8_000
             request.readTimeout = 8_000
+            request.useCaches = false
             request.instanceFollowRedirects = false
             request.setRequestProperty("Accept", "application/json")
             if (bearer != null) request.setRequestProperty("Authorization", "Bearer $bearer")
             if (form != null) {
+                val body = form.toByteArray(Charsets.UTF_8)
                 request.requestMethod = "POST"
                 request.doOutput = true
                 request.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                request.outputStream.use { it.write(form.toByteArray(Charsets.UTF_8)) }
+                // Android's HTTP client cannot replay an unbuffered, streamed request body.
+                request.setFixedLengthStreamingMode(body.size)
+                request.setRequestProperty("Connection", "close")
+                if (rotating) {
+                    try { request.connect() } catch (_: IOException) {
+                        // No refresh credential is in the URL or headers. No body was written yet.
+                        throw HibiRefreshNotSent()
+                    }
+                }
+                request.outputStream.use { it.write(body) }
             }
-            if (request.responseCode == 401 && bearer != null) throw HibiUnauthorized()
-            require(request.responseCode == 200)
-            val bytes = request.inputStream.use { it.readNBytes(65_537) }
-            require(bytes.size <= 65_536)
-            return JSONObject(String(bytes, Charsets.UTF_8))
+            val status = request.responseCode
+            if (bearer != null && status == 401) throw HibiUnauthorized()
+            if (bearer != null && status == 403) throw HibiForbidden()
+            if (rotating && status in setOf(400, 401, 403)) {
+                val error = request.errorStream?.let(::readJson)?.optString("error")
+                if (error in setOf("invalid_grant", "invalid_client", "unauthorized_client", "unsupported_grant_type",
+                        "invalid_scope", "access_denied")) throw HibiRefreshRejected()
+            }
+            if (status != 200) throw HibiHttpStatus(status)
+            return readJson(request.inputStream)
         } finally {
             request.disconnect()
         }
     }
+
+    private fun readJson(input: InputStream): JSONObject {
+        val bytes = input.use { it.readNBytes(65_537) }
+        require(bytes.size <= 65_536)
+        return JSONObject(String(bytes, Charsets.UTF_8))
+    }
 }
 
+internal fun supportsHibiRefresh(discovery: JSONObject, issuer: String): Boolean {
+    require(discovery.get("issuer") == issuer)
+    fun supports(field: String, value: String): Boolean {
+        if (!discovery.has(field)) return false
+        val array = discovery.getJSONArray(field)
+        return (0 until array.length()).any { array.get(it) == value }
+    }
+    // The issuer advertises both only when the Hibi registration opts in.
+    return supports("grant_types_supported", REFRESH_GRANT) && supports("scopes_supported", OFFLINE)
+}
+
+internal fun parseHibiTokens(tokens: JSONObject, offlineRequested: Boolean, rotating: Boolean = false): HibiTokens {
+    fun text(name: String) = (tokens.get(name) as? String)?.takeIf { it.isNotBlank() } ?: error("Invalid token response")
+    require(text("token_type").equals("Bearer", ignoreCase = true))
+    val scopes = text("scope").split(' ').toSet()
+    require(scopes.containsAll(BASE_SCOPE.split(' ')) && scopes.all { it in BASE_SCOPE.split(' ') || it == OFFLINE })
+    val access = text("access_token").also { require(it.all { ch -> ch in '!'..'~' }) }
+    val lifetime = when (val seconds = tokens.get("expires_in")) {
+        is Int -> seconds.toLong()
+        is Long -> seconds
+        else -> error("Invalid token lifetime")
+    }.also { require(it in 1..86_400) }
+    val refresh = if (tokens.has(REFRESH_GRANT)) text(REFRESH_GRANT) else null
+    if (refresh != null) {
+        require(offlineRequested && (rotating || OFFLINE in scopes))
+        require(usableRefreshCredential(refresh))
+    }
+    require(refresh != null || (!rotating && OFFLINE !in scopes))
+    return HibiTokens(access, lifetime * 1000, refresh)
+}
+
+private class HibiHttpStatus(val status: Int) : IOException()
 internal class HibiUnauthorized : Exception()
+internal class HibiForbidden : Exception()
+internal class HibiRefreshNotSent : Exception()
+internal class HibiRefreshRejected : Exception()
 
 internal fun verifyIdToken(jwt: String, jwks: JSONObject, issuer: String, nonce: String, now: Long): Long {
     val parts = jwt.split('.')
@@ -125,8 +214,8 @@ internal fun verifyIdToken(jwt: String, jwks: JSONObject, issuer: String, nonce:
     require(signature.verify(decoder.decode(parts[2])))
     val claims = decodePart(1)
     val audience = claims.get("aud")
-    require(audience == CLIENT || (audience is JSONArray && audience.length() == 1 && audience.getString(0) == CLIENT))
-    require(claims.getString("iss") == issuer && claims.optString("azp", CLIENT) == CLIENT)
+    require(audience == HIBI_CLIENT || (audience is JSONArray && audience.length() == 1 && audience.getString(0) == HIBI_CLIENT))
+    require(claims.getString("iss") == issuer && claims.optString("azp", HIBI_CLIENT) == HIBI_CLIENT)
     require(claims.getString("nonce") == nonce && claims.getString("sub").isNotBlank())
     // The phone's wall clock may lag the issuer. Tolerate small issuance
     // skew, but do not extend expiration or accept a future not-before time.
@@ -138,49 +227,120 @@ internal data class HibiView(
     val signedIn: Boolean = false,
     val pending: Boolean = false,
     val busy: Boolean = false,
+    val restoring: Boolean = false,
+    val clearing: Boolean = false,
     val timestamp: String? = null,
     val message: String? = null,
 )
+
+private const val EXPIRED = "Session expired. Sign in again."
+private const val DENIED = "Session denied. Sign in again."
+private const val UNAVAILABLE = "Network unavailable. Try again."
+private const val UNRESOLVED = "Could not confirm session renewal. Sign in again."
+private const val STORAGE = "Saved session unavailable. Sign in again."
+
+// Messages may reach the UI or instrumentation; exclude transport and parser exceptions.
+internal class HibiSessionFailure(message: String) : Exception(message)
 
 internal class HibiAuth(
     private val config: HibiEndpoints,
     private val transport: HibiTransport,
     private val clock: () -> Long,
-    private val io: (() -> Unit) -> Unit,
-    private val main: (() -> Unit) -> Unit,
-    private val after: (Long, () -> Unit) -> Unit,
+    private val store: HibiRefreshStore? = null,
+    private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val worker: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val enabled = config.configured
     var view by mutableStateOf(HibiView())
         private set
+    // Owned by the main dispatcher. The store lock also orders disk operations across sessions.
+    private val scope = CoroutineScope(SupervisorJob() + main)
+    private val storage = Mutex()
+    private var restoreStarted = false
+    private var restoring: Deferred<Unit>? = null
     private var pending: PendingSignIn? = null
     val waitingForBrowser get() = pending != null
-    private class Session(val access: String, val expiry: Long)
+    private class Access(val token: String, val expiry: Long)
+    private class Session(var refresh: String?, var access: Access? = null) {
+        var renewal: Deferred<Access>? = null
+    }
     private var session: Session? = null
-    private var generation = 0
+    private var generation = 0L
+
+    fun foreground() {
+        expire()
+        if (!enabled || restoreStarted || store == null) return
+        restoreStarted = true
+        val attempt = generation
+        view = HibiView(busy = true, restoring = true)
+        val operation = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                val credential = try {
+                    saved(attempt) { read() }
+                } catch (_: HibiSavedRotationUnresolved) {
+                    fail(attempt, UNRESOLVED)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    fail(attempt, STORAGE)
+                }
+                checkAttempt(attempt)
+                if (credential != null) {
+                    val active = Session(credential)
+                    session = active
+                    try {
+                        access(active)
+                    } catch (e: HibiSessionFailure) {
+                        if (attempt == generation) view = HibiView(signedIn = true, message = e.message)
+                        throw e
+                    }
+                }
+                view = HibiView(signedIn = credential != null)
+            } finally {
+                if (attempt == generation) restoring = null
+            }
+        }
+        restoring = operation
+        operation.start()
+    }
 
     fun startBrowser(open: (Uri) -> Unit) {
-        if (!enabled || view.signedIn || view.busy || pending != null) return
-        val flow = PendingSignIn(clock() + FLOW_MS)
-        pending = flow
+        if (!enabled || view.signedIn || view.busy || view.pending) return
+        restoreStarted = true
+        val attempt = ++generation
         view = HibiView(pending = true)
-        after(FLOW_MS) { if (pending === flow) cancelBrowser() }
-        val url = Uri.parse("${config.issuer}/oauth2/authorize").buildUpon()
-            .appendQueryParameter("response_type", "code")
-            .appendQueryParameter("client_id", CLIENT)
-            .appendQueryParameter("redirect_uri", config.callback)
-            .appendQueryParameter("scope", "openid $SCOPE")
-            .appendQueryParameter("state", flow.state)
-            .appendQueryParameter("nonce", flow.nonce)
-            .appendQueryParameter("code_challenge", flow.challenge)
-            .appendQueryParameter("code_challenge_method", "S256").build()
-        try { open(url) } catch (_: android.content.ActivityNotFoundException) {
-            reset("No browser available")
+        scope.launch {
+            val offline = try {
+                withContext(worker) { transport.supportsOfflineAccess() }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (attempt == generation) reset(UNAVAILABLE)
+                return@launch
+            }
+            if (attempt != generation) return@launch
+            val flow = PendingSignIn(clock() + FLOW_MS, offline)
+            pending = flow
+            scope.launch {
+                delay(FLOW_MS)
+                if (pending === flow) cancelBrowser()
+            }
+            val url = Uri.parse("${config.issuer}/oauth2/authorize").buildUpon()
+                .appendQueryParameter("response_type", "code")
+                .appendQueryParameter("client_id", HIBI_CLIENT)
+                .appendQueryParameter("redirect_uri", config.callback)
+                .appendQueryParameter("scope", if (offline) "$BASE_SCOPE $OFFLINE" else BASE_SCOPE)
+                .apply { if (offline) appendQueryParameter("prompt", "consent") }
+                .appendQueryParameter("state", flow.state)
+                .appendQueryParameter("nonce", flow.nonce)
+                .appendQueryParameter("code_challenge", flow.challenge)
+                .appendQueryParameter("code_challenge_method", "S256").build()
+            try { open(url) } catch (_: android.content.ActivityNotFoundException) {
+                reset("No browser available")
+            }
         }
     }
 
     fun cancelBrowser() {
-        if (pending != null) reset("Sign-in canceled")
+        if (view.pending) reset("Sign-in canceled")
     }
 
     fun callback(uri: Uri?): Boolean {
@@ -209,62 +369,201 @@ internal class HibiAuth(
         val attempt = ++generation
         val started = clock()
         view = HibiView(busy = true)
-        io {
-            val result = runCatching { transport.exchange(code, flow) }.getOrNull()
-            main {
-                if (attempt == generation) {
-                    if (result == null || started + result.lifetimeMs <= clock()) reset("Sign-in failed")
-                    else {
-                        val active = Session(result.access, started + result.lifetimeMs)
-                        session = active
-                        view = HibiView(signedIn = true)
-                        after(active.expiry - clock()) { if (session === active) expire() }
-                    }
+        scope.launch {
+            val result = try {
+                withContext(worker) { transport.exchange(code, flow) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (attempt == generation) reset("Sign-in failed")
+                return@launch
+            }
+            if (attempt != generation) return@launch
+            val activeAccess = Access(result.access, started + result.lifetimeMs)
+            if (activeAccess.expiry <= clock()) {
+                reset("Sign-in failed")
+                return@launch
+            }
+            if (result.refresh != null) {
+                try {
+                    saved(attempt) { save(result.refresh) }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    if (attempt == generation) reset(STORAGE, clear = true)
+                    return@launch
                 }
+            }
+            if (attempt != generation) return@launch
+            val active = Session(result.refresh, activeAccess)
+            session = active
+            view = HibiView(signedIn = true)
+            if (result.refresh == null) {
+                delay((activeAccess.expiry - clock()).coerceAtLeast(0))
+                if (session === active) expire()
             }
         }
         return true
     }
 
-    fun expire() {
-        if (session?.let { clock() >= it.expiry } == true) reset("Session expired. Sign in again.")
+    private fun expire() {
+        val active = session ?: return
+        if (active.refresh == null && active.access?.let { clock() >= it.expiry } == true) reset(EXPIRED)
     }
 
     fun loadTime() {
-        expire()
-        val active = session ?: return
-        if (view.busy) return
+        if (view.busy || !view.signedIn) return
+        val attempt = generation
         view = HibiView(signedIn = true, busy = true)
-        io {
-            val result = runCatching { transport.time(active.access) }
-            main {
-                expire()
-                if (active === session) {
-                    when {
-                        result.exceptionOrNull() is HibiUnauthorized -> reset("Session expired. Sign in again.")
-                        result.isSuccess -> view = HibiView(signedIn = true, timestamp = result.getOrThrow())
-                        else -> view = HibiView(signedIn = true, message = "Server time unavailable")
-                    }
-                }
+        scope.launch {
+            try {
+                val timestamp = loadProtectedTime()
+                if (attempt == generation) view = HibiView(signedIn = true, timestamp = timestamp)
+            } catch (e: HibiSessionFailure) {
+                if (attempt == generation) view = HibiView(signedIn = true, message = e.message)
             }
         }
     }
 
-    fun signOut() = reset(null)
+    /** Production protected request path, independent of the screen's single-button busy state. */
+    internal suspend fun loadProtectedTime(): String = withContext(main) {
+        restoring?.await()
+        val active = session ?: throw HibiSessionFailure(EXPIRED)
+        val first = access(active)
+        try {
+            requestTime(active, first)
+        } catch (_: HibiUnauthorized) {
+            checkActive(active)
+            val retry = access(active, rejected = first)
+            try {
+                requestTime(active, retry)
+            } catch (_: HibiUnauthorized) {
+                if (session === active && active.access === retry && active.renewal == null) {
+                    reset(DENIED, clear = active.refresh != null)
+                }
+                throw HibiSessionFailure(DENIED)
+            }
+        }
+    }
 
-    private fun reset(message: String?) {
-        generation++
+    private suspend fun requestTime(active: Session, access: Access): String = try {
+        checkActive(active)
+        withContext(worker) { transport.time(access.token) }.also { checkActive(active) }
+    } catch (e: Exception) {
+        if (e is CancellationException || e is HibiUnauthorized || e is HibiSessionFailure) throw e
+        checkActive(active)
+        throw HibiSessionFailure(if (e is HibiForbidden) "Access denied" else "Server time unavailable")
+    }
+
+    private suspend fun access(active: Session, rejected: Access? = null): Access {
+        checkActive(active)
+        // Join an existing rotation before considering access rejected by a different caller.
+        val current = active.renewal?.await() ?: active.access?.takeIf { it !== rejected && it.expiry > clock() } ?: run {
+            val credential = active.refresh ?: fail(generation, EXPIRED, clear = false)
+            val attempt = generation
+            val rotation = scope.async(start = CoroutineStart.LAZY) {
+                try { rotate(active, attempt, credential) } finally { active.renewal = null }
+            }
+            active.renewal = rotation
+            rotation.start()
+            rotation.await()
+        }
+        checkActive(active)
+        if (current.expiry <= clock()) throw HibiSessionFailure("Session access expired. Try again.")
+        return current
+    }
+
+    private suspend fun rotate(active: Session, attempt: Long, credential: String): Access {
+        try {
+            saved(attempt) { markUnresolved() }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            fail(attempt, STORAGE)
+        }
+        checkAttempt(attempt)
+        active.access = null
+        val started = clock()
+        val result = try {
+            withContext(worker) { transport.refresh(credential) }
+        } catch (_: HibiRefreshNotSent) {
+            // The transport proves the form body never left the phone. Restore the unused credential.
+            saveReplacement(attempt, credential)
+            throw HibiSessionFailure(UNAVAILABLE)
+        } catch (_: HibiRefreshRejected) {
+            fail(attempt, DENIED)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            fail(attempt, UNRESOLVED)
+        }
+        val next = result.refresh?.takeIf { it != credential } ?: fail(attempt, UNRESOLVED)
+        saveReplacement(attempt, next)
+        active.refresh = next
+        return Access(result.access, started + result.lifetimeMs).also { active.access = it }
+    }
+
+    private suspend fun saveReplacement(attempt: Long, credential: String) {
+        try {
+            saved(attempt) { save(credential) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            fail(attempt, UNRESOLVED)
+        }
+        checkAttempt(attempt)
+    }
+
+    fun signOut() = reset(null, clear = true)
+
+    private fun checkAttempt(attempt: Long) {
+        if (attempt != generation) throw HibiSessionFailure(EXPIRED)
+    }
+
+    private fun checkActive(active: Session) {
+        if (session !== active) throw HibiSessionFailure(EXPIRED)
+    }
+
+    private suspend fun <T> saved(attempt: Long, action: HibiRefreshStore.() -> T): T = storage.withLock {
+        checkAttempt(attempt)
+        withContext(worker) { requireNotNull(store).action() }
+    }
+
+    private fun fail(attempt: Long, message: String, clear: Boolean = true): Nothing {
+        checkAttempt(attempt)
+        reset(message, clear)
+        throw HibiSessionFailure(message)
+    }
+
+    private fun reset(message: String?, clear: Boolean = false) {
+        val attempt = ++generation
         pending = null
+        restoring = null
         session = null
-        view = HibiView(message = message)
+        if (!clear || store == null) {
+            view = HibiView(message = message)
+            return
+        }
+        // Invalidate immediately, and serialize the wipe behind any already-dispatched write.
+        view = HibiView(busy = true, clearing = true, message = message)
+        scope.launch {
+            val cleared = try {
+                saved(attempt) { clear() }
+                true
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                false
+            }
+            if (attempt == generation) view = HibiView(message = if (cleared) message else "Could not clear saved session")
+        }
     }
 }
 
-internal val HibiSession: HibiAuth by lazy {
-    val config = HibiEndpoints(BuildConfig.HIBI_ISSUER, BuildConfig.HIBI_API, BuildConfig.HIBI_CALLBACK)
-    val handler = Handler(Looper.getMainLooper())
-    HibiAuth(config, HibiClient(config), SystemClock::elapsedRealtime, { block -> thread { block() } },
-        { block -> handler.post { block() } }, { delay, block -> handler.postDelayed({ block() }, delay) })
+private lateinit var processSession: HibiAuth
+internal val HibiSession: HibiAuth get() = processSession
+
+class HibiApplication : android.app.Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val config = HibiEndpoints(BuildConfig.HIBI_ISSUER, BuildConfig.HIBI_API, BuildConfig.HIBI_CALLBACK)
+        val store = if (config.configured) KeystoreHibiRefreshStore(this, config) else null
+        processSession = HibiAuth(config, HibiClient(config), SystemClock::elapsedRealtime, store)
+    }
 }
 
 class HibiCallbackActivity : ComponentActivity() {

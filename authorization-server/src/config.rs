@@ -93,6 +93,10 @@ impl Client {
         self.authentication_methods.contains("none")
     }
 
+    pub(crate) fn enables_refresh(&self) -> bool {
+        self.is_public() && self.grant_types.contains("refresh_token")
+    }
+
     pub(crate) fn effective_audience(&self) -> &str {
         self.audience
             .as_deref()
@@ -154,6 +158,8 @@ pub struct StateConfig {
     pub drain: Duration,
     pub cleanup_batch_size: u8,
     pub access_token_ttl: Duration,
+    pub refresh_idle_ttl: Duration,
+    pub refresh_absolute_ttl: Duration,
 }
 
 pub struct RedisConfig {
@@ -522,21 +528,27 @@ fn validate_client(
             .insert("client_secret_basic".into());
     }
     let public = client.is_public();
+    let refresh = client.grant_types.contains("refresh_token");
     let invalid_auth = if public {
         client.secret.is_some()
             || client.authentication_methods.len() != 1
-            || client.grant_types != entries(&["authorization_code"])
+            || !interactive
+            || client.grant_types.contains("client_credentials")
             || !client.require_proof_key
     } else {
-        client.secret.is_none()
+        client.secret.is_none() || refresh
     };
     if client.id.trim().is_empty()
         || invalid_auth
         || client.grant_types.is_empty()
-        || !client
-            .grant_types
-            .iter()
-            .all(|grant| matches!(grant.as_str(), "authorization_code" | "client_credentials"))
+        || !client.grant_types.iter().all(|grant| {
+            matches!(
+                grant.as_str(),
+                "authorization_code" | "client_credentials" | "refresh_token"
+            )
+        })
+        || refresh != client.scopes.contains("offline_access")
+        || (refresh && !client.scopes.contains("openid"))
         || client.scopes.is_empty()
         || client
             .scopes
@@ -731,7 +743,15 @@ fn load_state(env: &impl Fn(&str) -> Option<String>) -> Result<StateConfig, Conf
         gate_ttl: read_duration("AUTH_STATE_GATE_TTL", "20s")?,
         drain: read_duration("AUTH_STATE_DRAIN", "3s")?,
         access_token_ttl: read_duration("AUTH_STATE_ACCESS_TOKEN_TTL", "5m")?,
+        refresh_idle_ttl: read_duration("AUTH_STATE_REFRESH_IDLE_TTL", "168h")?,
+        refresh_absolute_ttl: read_duration("AUTH_STATE_REFRESH_ABSOLUTE_TTL", "720h")?,
     };
+    if state.refresh_idle_ttl.is_zero()
+        || state.refresh_idle_ttl > state.refresh_absolute_ttl
+        || state.refresh_absolute_ttl > Duration::from_secs(90 * 24 * 60 * 60)
+    {
+        return Err(ConfigError("invalid refresh session timings"));
+    }
     if [
         state.probe_interval,
         state.minimum_isolation,
@@ -829,7 +849,7 @@ identity:
     }
 
     #[test]
-    fn public_native_registration_is_explicit_and_code_only() {
+    fn public_native_registration_requires_explicit_refresh_and_offline_scope() {
         let native = r#"
     native:
       id: fixture-native
@@ -843,6 +863,46 @@ identity:
 "#;
         let config = fixture(&format!("{CATALOG}{native}"), &[]).unwrap();
         assert!(config.clients["fixture-native"].is_public());
+        assert!(!config.clients["fixture-native"].enables_refresh());
+        let enabled = native
+            .replace(
+                "[authorization_code]",
+                "[authorization_code, refresh_token]",
+            )
+            .replace(
+                "[openid, sample.read]",
+                "[openid, sample.read, offline_access]",
+            );
+        let config = fixture(&format!("{CATALOG}{enabled}"), &[]).unwrap();
+        assert!(config.clients["fixture-native"].enables_refresh());
+        assert!(
+            fixture(
+                &format!("{CATALOG}{}", enabled.replace("openid, ", "")),
+                &[]
+            )
+            .is_err()
+        );
+        assert!(
+            fixture(
+                &format!("{CATALOG}{}", enabled.replace(", refresh_token", "")),
+                &[]
+            )
+            .is_err()
+        );
+        assert!(
+            fixture(
+                &format!("{CATALOG}{}", enabled.replace(", offline_access", "")),
+                &[]
+            )
+            .is_err()
+        );
+        let confidential = CATALOG
+            .replace(
+                "[authorization_code]",
+                "[authorization_code, refresh_token]",
+            )
+            .replace("[openid, email]", "[openid, email, offline_access]");
+        assert!(fixture(&confidential, &[]).is_err());
         for (original, replacement) in [
             (
                 "id: fixture-native",
@@ -874,6 +934,25 @@ identity:
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn refresh_lifetimes_are_configurable_and_bounded() {
+        let load = |idle, absolute| {
+            fixture(
+                CATALOG,
+                &[
+                    ("AUTH_STATE_REFRESH_IDLE_TTL", idle),
+                    ("AUTH_STATE_REFRESH_ABSOLUTE_TTL", absolute),
+                ],
+            )
+        };
+        let state = load("1h", "1d").unwrap().state;
+        assert_eq!(state.refresh_idle_ttl, Duration::from_secs(3_600));
+        assert_eq!(state.refresh_absolute_ttl, Duration::from_secs(86_400));
+        assert!(load("0s", "1d").is_err());
+        assert!(load("2d", "1d").is_err());
+        assert!(load("1h", "100d").is_err());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Central login and logout routes.
 
 use crate::{
-    browser_sessions::{BrowserSessions, Method, Principal, SessionUnavailable},
+    browser_sessions::{BrowserSessions, Method, PendingConsent, Principal, SessionUnavailable},
     config::Config,
     google::{CALLBACK, Google, GoogleError},
     interactive::{AuthorizationStore, CodeGrant, authorized_user, catalog_user, requires_google},
@@ -16,7 +16,7 @@ use axum::{
     },
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
 use serde::Deserialize;
@@ -66,7 +66,12 @@ pub fn browser_router(
         )
         .route("/oauth2/authorization/google", get(google_start))
         .route(CALLBACK, get(google_callback))
-        .route("/oauth2/authorize", get(authorize))
+        .route(
+            "/oauth2/authorize",
+            get(authorize)
+                .post(approve_offline_access)
+                .layer(DefaultBodyLimit::max(4096)),
+        )
         .route("/userinfo", get(userinfo).post(userinfo))
         .route_layer(middleware::from_fn_with_state(store, bind_route))
         .route("/login/config", get(login_config))
@@ -431,14 +436,8 @@ async fn authorize(
         .ok_or(LoginError::BadRequest)?;
     let destination = openidconnect::url::Url::parse(&request.redirect_uri)
         .map_err(|_| LoginError::BadRequest)?;
-    let reply = |key: &str, value: &str| {
-        let mut target = destination.clone();
-        target.query_pairs_mut().append_pair(key, value);
-        if let Some(state) = &request.state {
-            target.query_pairs_mut().append_pair("state", state);
-        }
-        redirect(target.as_str())
-    };
+    let reply =
+        |key, value| authorization_reply(destination.clone(), request.state.as_deref(), key, value);
     if request.response_type != "code" {
         return reply("error", "unsupported_response_type");
     }
@@ -452,11 +451,11 @@ async fn authorize(
         || request
             .prompt
             .as_deref()
-            .is_some_and(|prompt| prompt != "none")
+            .is_some_and(|prompt| !matches!(prompt, "none" | "consent"))
     {
         return reply("error", "invalid_request");
     }
-    let scopes: BTreeSet<String> = request
+    let mut scopes: BTreeSet<String> = request
         .scope
         .as_deref()
         .unwrap_or_default()
@@ -465,6 +464,21 @@ async fn authorize(
         .collect();
     if !scopes.is_subset(&client.scopes) {
         return reply("error", "invalid_scope");
+    }
+    let offline = scopes.remove("offline_access");
+    // Offline scope is an authorization opt-in, not a resource permission.
+    // A non-interactive request may never silently approve it.
+    if offline && (!client.enables_refresh() || !scopes.contains("openid")) {
+        return reply("error", "invalid_scope");
+    }
+    if offline && request.prompt.as_deref() != Some("consent") {
+        return reply("error", "consent_required");
+    }
+    if !offline && request.prompt.as_deref() == Some("consent") {
+        return reply("error", "invalid_request");
+    }
+    if offline && !route.supports_refresh() {
+        return Err(LoginError::Unavailable);
     }
     let challenge_valid = match (
         request.code_challenge.as_deref(),
@@ -518,7 +532,129 @@ async fn authorize(
         challenge: request.code_challenge,
         nonce: request.nonce,
         principal,
+        offline_access: false,
     };
+    if offline {
+        if uri.to_string().len() > 8192 {
+            return reply("error", "invalid_request");
+        }
+        let id = id.ok_or(LoginError::Forbidden)?;
+        let client_id = html_text(&grant.client_id);
+        let scopes = html_text(&grant.scopes.iter().cloned().collect::<Vec<_>>().join(" "));
+        let (csrf, ticket) = sessions
+            .begin_consent(
+                id,
+                PendingConsent {
+                    grant,
+                    state: request.state,
+                },
+            )
+            .await?
+            .ok_or(LoginError::Forbidden)?;
+        let body = format!(
+            r#"<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approve offline access</title>
+<h1>Approve offline access</h1>
+<p>Allow <strong>{client_id}</strong> to stay signed in and renew access without asking you to sign in again?</p>
+<p>Requested permissions: {scopes}</p>
+<form action="/oauth2/authorize" method="post">
+<input type="hidden" name="_csrf" value="{csrf}">
+<input type="hidden" name="ticket" value="{ticket}">
+<button type="submit" name="decision" value="deny">Deny</button>
+<button type="submit" name="decision" value="allow">Allow offline access</button>
+</form></html>"#
+        );
+        // Chromium also applies form-action to the POST response's redirect.
+        // Permit the App Link's origin or its registered private URI scheme;
+        // authorization_reply still uses only the exact registered callback.
+        let callback_source = if destination.scheme() == "https" {
+            destination.origin().ascii_serialization()
+        } else {
+            format!("{}:", destination.scheme())
+        };
+        let policy = HeaderValue::from_str(&format!(
+            "default-src 'none'; form-action 'self' {callback_source}; frame-ancestors 'none'; base-uri 'none'"
+        ))
+        .map_err(|_| LoginError::BadRequest)?;
+        return Ok(no_store(
+            ([(header::CONTENT_SECURITY_POLICY, policy)], Html(body)).into_response(),
+        ));
+    }
+    let code = AuthorizationStore(&route)
+        .new_code(grant)
+        .await
+        .map_err(|_| LoginError::Unavailable)?;
+    reply("code", &code)
+}
+
+fn html_text(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn authorization_reply(
+    mut target: openidconnect::url::Url,
+    state: Option<&str>,
+    key: &str,
+    value: &str,
+) -> LoginResponse {
+    target.query_pairs_mut().append_pair(key, value);
+    if let Some(state) = state {
+        target.query_pairs_mut().append_pair("state", state);
+    }
+    redirect(target.as_str())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ConsentDecision {
+    Allow,
+    Deny,
+}
+
+#[derive(Deserialize)]
+struct ConsentForm {
+    #[serde(rename = "_csrf")]
+    csrf: String,
+    ticket: String,
+    decision: ConsentDecision,
+}
+
+async fn approve_offline_access(
+    State(browser): State<Arc<Browser>>,
+    Extension(route): Extension<Arc<Route>>,
+    headers: HeaderMap,
+    form: Result<Form<ConsentForm>, FormRejection>,
+) -> LoginResponse {
+    if !route.supports_refresh() {
+        return Err(LoginError::Unavailable);
+    }
+    let Form(form) = form.map_err(|_| LoginError::BadRequest)?;
+    let id = session_id(&headers).ok_or(LoginError::Forbidden)?;
+    let PendingConsent { mut grant, state } = BrowserSessions(&route)
+        .take_consent(id, &form.csrf, &form.ticket)
+        .await?
+        .ok_or(LoginError::Forbidden)?;
+    let client = browser
+        .config
+        .clients
+        .get(&grant.client_id)
+        .filter(|client| client.redirect_uris.contains(&grant.redirect))
+        .ok_or(LoginError::BadRequest)?;
+    let destination =
+        openidconnect::url::Url::parse(&grant.redirect).map_err(|_| LoginError::BadRequest)?;
+    let reply = |key, value| authorization_reply(destination.clone(), state.as_deref(), key, value);
+    if matches!(form.decision, ConsentDecision::Deny)
+        || !client.enables_refresh()
+        || !grant.scopes.is_subset(&client.scopes)
+        || authorized_user(&browser.config, client, &grant.principal).is_none()
+    {
+        return reply("error", "access_denied");
+    }
+    grant.offline_access = true;
     let code = AuthorizationStore(&route)
         .new_code(grant)
         .await

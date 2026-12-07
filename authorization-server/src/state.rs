@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 mod recovery;
@@ -49,6 +49,33 @@ if ARGV[3] ~= '' then
     redis.call('SET', KEYS[3], ARGV[3], 'PX', ARGV[4])
 end
 if ARGV[3] == '' or KEYS[2] ~= KEYS[3] then redis.call('DEL', KEYS[2]) end
+return 1";
+
+const CREATE_REFRESH: &str = "
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return redis.error_reply('STALE_ROUTE') end
+if redis.call('SET', KEYS[2], ARGV[2], 'PXAT', ARGV[3], 'NX') then return 1 end
+return 0";
+// A retained successor is also the spent marker for its predecessor. All
+// entries expire at the family's absolute deadline; the verifier and idle
+// deadline are checked before inserting a successor or revoking the family.
+// Each path writes at most once (a Redis script error does not roll back writes).
+const ROTATE_REFRESH: &str = "
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return redis.error_reply('STALE_ROUTE') end
+if redis.call('GET', KEYS[2]) ~= ARGV[2] then return 0 end
+local current = ARGV[3]
+if KEYS[2] ~= KEYS[3] then current = redis.call('GET', KEYS[3]) end
+if not current or #current <= 43 then return 0 end
+local difference = 0
+for i = 1, 43 do
+    difference = bit.bor(difference, bit.bxor(string.byte(current, i), string.byte(ARGV[4], i)))
+end
+if difference ~= 0 then return 0 end
+if redis.call('EXISTS', KEYS[4]) ~= 0 then
+    redis.call('DEL', KEYS[2])
+    return 0
+end
+if tonumber(string.sub(current, 44)) <= tonumber(ARGV[5]) then return 0 end
+if ARGV[6] ~= '' then redis.call('SET', KEYS[4], ARGV[6], 'PXAT', ARGV[7]) end
 return 1";
 
 #[derive(Clone, Copy, Debug)]
@@ -131,6 +158,7 @@ pub(crate) enum Kind {
     Session,
     Code,
     Access,
+    Refresh,
 }
 
 impl Kind {
@@ -139,6 +167,7 @@ impl Kind {
             Self::Session => "session",
             Self::Code => "code",
             Self::Access => "access",
+            Self::Refresh => "refresh",
         }
     }
 }
@@ -146,6 +175,13 @@ impl Kind {
 pub(crate) struct Record<T> {
     pub(crate) value: T,
     encoded: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct RefreshFamily<T> {
+    absolute_until: u64,
+    initial: String,
+    pub(crate) grant: T,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -352,6 +388,10 @@ impl Route {
     pub(crate) fn is_isolated(&self) -> bool {
         matches!(self.backend, Backend::Local { isolated: true, .. })
     }
+    pub(crate) fn supports_refresh(&self) -> bool {
+        matches!(self.backend, Backend::Redis { .. })
+    }
+
     pub(crate) fn id(&self) -> Result<String, Unavailable> {
         Ok(format!("{}{}", self.prefix, random()?))
     }
@@ -485,6 +525,103 @@ impl Route {
         }
     }
 
+    pub(crate) async fn create_refresh<T: Serialize>(
+        &self,
+        id: &str,
+        grant: &T,
+        verifier: &str,
+        idle_ttl: Duration,
+        absolute_ttl: Duration,
+    ) -> Result<(), Unavailable> {
+        let Backend::Redis {
+            state,
+            generation,
+            connection,
+        } = &self.backend
+        else {
+            return Err(Unavailable);
+        };
+        let key = self.key(Kind::Refresh, id).ok_or(Unavailable)?;
+        let now = epoch_millis()?;
+        let absolute_until = deadline(now, absolute_ttl)?;
+        let idle_until = deadline(now, idle_ttl)?.min(absolute_until);
+        let data = RefreshFamily {
+            absolute_until,
+            initial: format!("{verifier}{idle_until}"),
+            grant,
+        };
+        let encoded =
+            serde_json::to_vec(&Envelope { version: 1, data }).map_err(|_| Unavailable)?;
+        if encoded.len() > MAX_RECORD {
+            return Err(Unavailable);
+        }
+        let mut command = redis::cmd("EVAL");
+        command
+            .arg(CREATE_REFRESH)
+            .arg(2)
+            .arg(control(&state.namespace, "generation"))
+            .arg(key)
+            .arg(generation)
+            .arg(encoded)
+            .arg(absolute_until);
+        state
+            .query::<bool>(&mut connection.clone(), &command)
+            .await?
+            .then_some(())
+            .ok_or(Unavailable)
+    }
+
+    pub(crate) async fn rotate_refresh<T>(
+        &self,
+        id: &str,
+        index: u64,
+        family: &Record<RefreshFamily<T>>,
+        verifier: &str,
+        next_verifier: Option<&str>,
+        idle_ttl: Duration,
+    ) -> Result<bool, Unavailable> {
+        let Backend::Redis {
+            state,
+            generation,
+            connection,
+        } = &self.backend
+        else {
+            return Err(Unavailable);
+        };
+        let key = self.key(Kind::Refresh, id).ok_or(Unavailable)?;
+        let Some(next_index) = index.checked_add(1) else {
+            return Ok(false);
+        };
+        let now = epoch_millis()?;
+        let absolute_until = family.value.absolute_until;
+        if absolute_until <= now {
+            return Ok(false);
+        }
+        let idle_until = deadline(now, idle_ttl)?.min(absolute_until);
+        let current = if index == 0 {
+            key.clone()
+        } else {
+            format!("{key}:{index}")
+        };
+        let next = format!("{key}:{next_index}");
+        let mut command = redis::cmd("EVAL");
+        command
+            .arg(ROTATE_REFRESH)
+            .arg(4)
+            .arg(control(&state.namespace, "generation"))
+            .arg(key)
+            .arg(current)
+            .arg(next)
+            .arg(generation)
+            .arg(&family.encoded)
+            .arg(&family.value.initial)
+            .arg(verifier)
+            .arg(now)
+            .arg(next_verifier.map_or_else(String::new, |proof| format!("{proof}{idle_until}")))
+            .arg(absolute_until);
+        state.query(&mut connection.clone(), &command).await
+    }
+
     pub(crate) async fn create<T: Serialize>(
         &self,
         kind: Kind,
@@ -499,6 +636,20 @@ impl Route {
     }
 }
 
+fn epoch_millis() -> Result<u64, Unavailable> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Unavailable)?
+        .as_millis()
+        .try_into()
+        .map_err(|_| Unavailable)
+}
+
+fn deadline(now: u64, ttl: Duration) -> Result<u64, Unavailable> {
+    now.checked_add(ttl.as_millis().try_into().map_err(|_| Unavailable)?)
+        .ok_or(Unavailable)
+}
+
 fn live<'a>(records: &'a LocalRecords, key: &str, now: Instant) -> Option<&'a [u8]> {
     records
         .get(key)
@@ -510,7 +661,7 @@ fn control(namespace: &str, name: &str) -> String {
     format!("{namespace}:control:{name}")
 }
 
-fn valid_random(value: &str) -> bool {
+pub(crate) fn valid_random(value: &str) -> bool {
     value.len() == 43
         && value
             .bytes()

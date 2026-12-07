@@ -45,6 +45,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (leftForBrowser) HibiSession.cancelBrowser()
         leftForBrowser = false
-        HibiSession.expire()
+        HibiSession.foreground()
     }
 }

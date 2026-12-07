@@ -20,6 +20,13 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -37,15 +44,83 @@ class HibiBrowserTest {
     @Test fun member() = flow(true)
     @Test fun nonMember() = flow(false)
 
-    private fun flow(allowed: Boolean) {
+    @Test fun restoreAndRenewConcurrently() = renewal("concurrent") { status ->
+        stage = "restoring after process death"
+        launchHibi()
+        observeProtectedTime(status)
+        stage = "waiting for access expiry"
+        val lifetime = checkNotNull(InstrumentationRegistry.getArguments().getString("hibiAccessSeconds")).toLong()
+        check(lifetime in 1..20)
+        SystemClock.sleep((lifetime + 1) * 1_000)
+        stage = "running concurrent protected requests"
+        // Start both while the main loop is in the same turn, before it can
+        // process a refresh completion and publish a replacement token.
+        val results = runBlocking {
+            withTimeout(15_000) {
+                withContext(Dispatchers.Main.immediate) {
+                    List(2) { async(start = CoroutineStart.UNDISPATCHED) { HibiSession.loadProtectedTime() } }.awaitAll()
+                }
+            }
+        }
+        results.forEachIndexed { index, value ->
+            check(utc.matcher(value).matches())
+            status.putString("hibiObservedUtc${index + 1}", value)
+        }
+    }
+
+    @Test fun restoreAgain() = renewal("restored") { status ->
+        stage = "restoring the replacement credential"
+        launchHibi()
+        observeProtectedTime(status)
+    }
+
+    @Test fun restoreRejected() = renewal("reauthenticate") {
+        stage = "requiring sign in after renewal denial"
+        launchHibi()
+        appText("Session denied. Sign in again.", 15_000)
+        appText("Sign in")
+        check(device.currentPackageName == app)
+        check(!device.hasObject(By.pkg(app).text("Get server time")))
+        check(!device.hasObject(By.pkg(app).text(utc)))
+    }
+
+    private fun fixtureOnly() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("hibiIsolatedFixture") == "true")
         check(app == "io.calcifer.hibi.demo.fixture")
+    }
+
+    private fun renewal(result: String, checkOutcome: (Bundle) -> Unit) {
+        fixtureOnly()
+        try {
+            val status = Bundle()
+            checkOutcome(status)
+            status.putString("hibiResult", result)
+            instrumentation.sendStatus(Activity.RESULT_OK, status)
+        } catch (_: Exception) {
+            fail("Hibi browser flow failed at: $stage")
+        }
+    }
+
+    private fun launchHibi() {
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun observeProtectedTime(status: Bundle) {
+        appText("Signed in", 15_000)
+        appText("Get server time").click()
+        val value = checkNotNull(device.wait(Until.findObject(By.pkg(app).text(utc)), 15_000)).text
+        check(utc.matcher(value).matches() && device.currentPackageName == app)
+        status.putString("hibiObservedUtc", value)
+    }
+
+    private fun flow(allowed: Boolean) {
+        fixtureOnly()
         try {
             val input = File(context.filesDir, "hibi-login")
             val fields = try { input.readLines() } finally { input.delete() }
             check(fields.size == 2)
             stage = "opening Hibi"
-            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            launchHibi()
             appText("Sign in").click()
             stage = "waiting for issuer login in Chrome"
             val edits = loginFields()
@@ -58,9 +133,7 @@ class HibiBrowserTest {
             checkNotNull(device.wait(Until.findObject(By.pkg(CHROME).text("Sign in").clazz("android.widget.Button")), 8_000)).click()
             stage = "waiting for Hibi callback"
             val terminal = if (allowed) "Signed in" else "Access denied"
-            val result = checkNotNull(device.wait(Until.findObject(By.pkg(app).text(Pattern.compile(
-                "Signed in|Access denied|Sign-in failed|Sign-in canceled|Invalid sign-in response",
-            ))), 20_000)).text
+            val result = waitForCallback()
             stage = when (result) {
                 "Sign-in failed" -> "exchanging or validating the returned tokens"
                 "Sign-in canceled" -> "returning from the browser without a callback"
@@ -71,10 +144,7 @@ class HibiBrowserTest {
             val status = Bundle()
             if (allowed) {
                 stage = "reading protected time"
-                appText("Get server time").click()
-                val value = checkNotNull(device.wait(Until.findObject(By.pkg(app).text(utc)), 15_000)).text
-                check(utc.matcher(value).matches())
-                status.putString("hibiObservedUtc", value)
+                observeProtectedTime(status)
             } else {
                 check(!device.hasObject(By.pkg(app).text("Signed in")))
                 check(!device.hasObject(By.pkg(app).text("Get server time")))
@@ -89,6 +159,31 @@ class HibiBrowserTest {
             // Never include UI dumps, response bodies, exceptions or credential input in output.
             fail("Hibi browser flow failed at: $stage")
         }
+    }
+
+    private fun waitForCallback(): String {
+        val result = By.pkg(app).text(Pattern.compile(
+            "Signed in|Access denied|Sign-in failed|Sign-in canceled|Invalid sign-in response",
+        ))
+        val heading = By.pkg(CHROME).text("Approve offline access")
+        val allowText = By.pkg(CHROME).text("Allow offline access")
+        val allowDescription = By.pkg(CHROME).desc("Allow offline access")
+        val deadline = SystemClock.elapsedRealtime() + 25_000
+        var approved = false
+        while (SystemClock.elapsedRealtime() < deadline) {
+            device.findObject(result)?.let { return it.text }
+            if (!approved) {
+                if (device.hasObject(heading)) stage = "waiting for offline approval button"
+                (device.findObject(allowText) ?: device.findObject(allowDescription))?.let {
+                    stage = "approving offline access"
+                    it.click()
+                    approved = true
+                    stage = "waiting for Hibi callback after offline approval"
+                }
+            }
+            SystemClock.sleep(150)
+        }
+        error("issuer did not return to Hibi")
     }
 
     private fun captureHibiWindow() {

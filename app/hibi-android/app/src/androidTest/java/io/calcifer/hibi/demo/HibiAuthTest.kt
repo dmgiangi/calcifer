@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,10 +28,17 @@ class HibiAuthTest {
     private var exchanges = 0
     private var requests = 0
     private var failTime = false
+    private var offline = false
+    private var failDiscovery = false
     private var browser: Uri? = null
     private val config = HibiEndpoints("https://issuer.example.test", "https://api.example.test",
         "io.calcifer.hibi.fixture:/oauth2/callback")
     private val auth = HibiAuth(config, object : HibiTransport {
+        override fun supportsOfflineAccess(): Boolean {
+            check(!failDiscovery)
+            return offline
+        }
+        override fun refresh(credential: String): HibiTokens = error("Legacy sessions never refresh")
         override fun exchange(code: String, pending: PendingSignIn): HibiTokens {
             assertEquals("test-code", code)
             assertTrue(pending.verifier.isNotBlank())
@@ -43,7 +51,7 @@ class HibiAuthTest {
             check(!failTime)
             return "2025-01-02T03:04:05.123Z"
         }
-    }, { now }, { it() }, { it() }, { _, _ -> })
+    }, { now }, worker = Dispatchers.Unconfined)
 
     private fun start(): Uri {
         compose.onNodeWithText("Sign in").performClick()
@@ -59,6 +67,8 @@ class HibiAuthTest {
         val initial = start()
         assertEquals("S256", initial.getQueryParameter("code_challenge_method"))
         assertEquals(config.callback, initial.getQueryParameter("redirect_uri"))
+        assertEquals("openid hibi.time.read", initial.getQueryParameter("scope"))
+        assertFalse(initial.queryParameterNames.contains("prompt"))
         assertFalse(initial.queryParameterNames.contains("client_secret"))
         compose.onNodeWithText("Cancel sign-in").performClick()
         compose.onNodeWithText("Sign-in canceled").assertIsDisplayed()
@@ -77,6 +87,22 @@ class HibiAuthTest {
             compose.onNodeWithText("Signed in").assertDoesNotExist()
         }
         assertEquals(0, exchanges)
+    }
+
+    @Test fun offlineAccessRequiresDiscoveryAndConsent() {
+        showScreen()
+        compose.runOnIdle { failDiscovery = true }
+        compose.onNodeWithText("Sign in").performClick()
+        compose.onNodeWithText("Network unavailable. Try again.").assertIsDisplayed()
+        assertTrue(browser == null)
+        compose.runOnIdle {
+            failDiscovery = false
+            offline = true
+        }
+        val url = start()
+        assertEquals("openid hibi.time.read offline_access", url.getQueryParameter("scope"))
+        assertEquals("consent", url.getQueryParameter("prompt"))
+        assertEquals("S256", url.getQueryParameter("code_challenge_method"))
     }
 
     @Test fun verifiesSignedIdTokenAndAllowableIssuanceSkew() {

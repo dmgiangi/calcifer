@@ -1,7 +1,10 @@
 //! Browser sessions scoped to the request's authorization-state route.
 
 pub(crate) use crate::state::Unavailable as SessionUnavailable;
-use crate::state::{Kind, Record, Route};
+use crate::{
+    interactive::CodeGrant,
+    state::{Kind, Record, Route},
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -47,6 +50,21 @@ struct Session {
     principal: Option<Principal>,
     google: Option<(GooglePending, u64)>,
     return_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    consent: Option<Consent>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct PendingConsent {
+    pub grant: CodeGrant,
+    pub state: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Consent {
+    pending: PendingConsent,
+    ticket: String,
+    expires: u64,
 }
 
 pub(crate) struct BrowserSessions<'a>(pub(crate) &'a Route);
@@ -74,6 +92,7 @@ impl Session {
             principal,
             google: None,
             return_to: None,
+            consent: None,
         })
     }
 
@@ -220,6 +239,70 @@ impl BrowserSessions<'_> {
                 .await?
             {
                 return Ok(Some(pending));
+            }
+        }
+        Err(SessionUnavailable)
+    }
+
+    pub(crate) async fn begin_consent(
+        &self,
+        id: &str,
+        pending: PendingConsent,
+    ) -> Result<Option<(String, String)>, SessionUnavailable> {
+        let ticket = random()?;
+        for _ in 0..MAX_CONFLICTS {
+            let Some(record) = self.current(id).await? else {
+                return Ok(None);
+            };
+            let mut session = record.value.clone();
+            let ttl = session.ttl();
+            if session.principal.is_none() || ttl.is_zero() {
+                return Ok(None);
+            }
+            session.consent = Some(Consent {
+                pending: pending.clone(),
+                ticket: ticket.clone(),
+                expires: now() + 300,
+            });
+            if self
+                .0
+                .replace(Kind::Session, id, Some(&record), Some((id, &session, ttl)))
+                .await?
+            {
+                return Ok(Some((session.csrf, ticket)));
+            }
+        }
+        Err(SessionUnavailable)
+    }
+
+    pub(crate) async fn take_consent(
+        &self,
+        id: &str,
+        csrf: &str,
+        ticket: &str,
+    ) -> Result<Option<PendingConsent>, SessionUnavailable> {
+        for _ in 0..MAX_CONFLICTS {
+            let Some(record) = self.current(id).await? else {
+                return Ok(None);
+            };
+            let mut session = record.value.clone();
+            let Some(consent) = session.consent.take() else {
+                return Ok(None);
+            };
+            let ttl = session.ttl();
+            if ttl.is_zero()
+                || consent.expires <= now()
+                || !matches(&session.csrf, csrf)
+                || !matches(&consent.ticket, ticket)
+            {
+                return Ok(None);
+            }
+            if self
+                .0
+                .replace(Kind::Session, id, Some(&record), Some((id, &session, ttl)))
+                .await?
+            {
+                return Ok(Some(consent.pending));
             }
         }
         Err(SessionUnavailable)

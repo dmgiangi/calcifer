@@ -87,6 +87,7 @@ struct TokenRequest {
     code: Option<String>,
     redirect_uri: Option<String>,
     code_verifier: Option<String>,
+    refresh_token: Option<String>,
 }
 
 async fn token_endpoint(
@@ -166,6 +167,19 @@ async fn token_endpoint(
                     .await
                     .map(oauth_success)
             }
+        }
+        ("refresh_token", Some(route)) if config.clients.values().any(Client::enables_refresh) => {
+            let Some(token) = form
+                .refresh_token
+                .as_deref()
+                .filter(|value| !value.is_empty())
+            else {
+                return invalid_request();
+            };
+            AuthorizationStore(route)
+                .refresh(config, client, token, form.scope.as_deref())
+                .await
+                .map(oauth_success)
         }
         _ => return oauth_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", false),
     };

@@ -29,6 +29,9 @@ PORT = 18443
 ORIGIN = f"https://localhost:{PORT}"
 TIME_PATH = "/api/v1/time"
 ISSUER_JWKS = "/oauth2/jwks"
+REDIS_IMAGE = "redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483"
+REDIS_NAMESPACE = "hibi-android-fixture"
+ACCESS_SECONDS = 8
 PROFILES = {
     "emulator-5560": ("hibi-api36", "36", "BE2A.250530.026.F3", "13894323"),
     "emulator-5562": ("hibi-api37", "37", "CE2A.260420.051.A3", "16571990"),
@@ -118,8 +121,12 @@ class Proxy(BaseHTTPRequestHandler):
             if len(data) > 262_144:
                 self.send_error(502)
                 return
+            if path == "/oauth2/authorize":
+                self.server.authorizations.append((self.command, response.status, b"Allow offline access" in data))
             if path == "/oauth2/token":
-                self.server.exchanges.append(response.status)
+                counts = (self.server.refreshes if b"grant_type=refresh_token" in (body or b"").split(b"&")
+                          else self.server.exchanges)
+                counts.append(response.status)
             if path == TIME_PATH and response.status == 200:
                 stamp = json.loads(data)["timestamp"]
                 if not re.fullmatch(UTC, stamp):
@@ -145,8 +152,61 @@ class Listener(ThreadingHTTPServer):
         pass
 
 
+def redis_integer(port_number, credential, *command):
+    def resp(parts):
+        return f"*{len(parts)}\r\n".encode() + b"".join(
+            f"${len(part)}\r\n{part}\r\n".encode() for part in parts)
+
+    with socket.create_connection(("127.0.0.1", port_number), timeout=1) as connection:
+        with connection.makefile("rb") as replies:
+            connection.sendall(resp(("AUTH", "hibi-fixture", credential)))
+            if replies.readline(128) != b"+OK\r\n":
+                raise RuntimeError("Redis fixture authentication failed")
+            connection.sendall(resp(command))
+            value = replies.readline(128)
+            if not re.fullmatch(rb":[0-9]+\r\n", value):
+                raise RuntimeError("unexpected Redis fixture response")
+            return int(value[1:])
+
+
 @contextmanager
-def services(directory):
+def redis_fixture(directory):
+    # Use the same cached Redis image as the issuer contract suite; never pull an image.
+    docker = ["docker", "--host", "unix:///var/run/docker.sock"]
+    credential = secrets.token_hex(24)
+    acl = directory / "redis.acl"
+    acl.write_text(f"user default off\nuser hibi-fixture on >{credential} ~* +@all\n")
+    try:
+        container = run([*docker, "run", "--pull=never", "--rm", "--detach",
+                         "--user", f"{os.getuid()}:{os.getgid()}", "--publish", "127.0.0.1::6379",
+                         "--mount", f"type=bind,source={acl},target=/fixture.acl,readonly", REDIS_IMAGE,
+                         "redis-server", "--aclfile", "/fixture.acl", "--protected-mode", "no",
+                         "--save", "", "--appendonly", "no", "--maxmemory-policy", "noeviction"]).decode().strip()
+    except RuntimeError as error:
+        raise RuntimeError("could not start local disposable Redis; check Docker and the cached Redis image") from error
+    if not re.fullmatch(r"[0-9a-f]{64}", container):
+        raise RuntimeError("invalid disposable Redis container ID")
+    try:
+        address = run([*docker, "port", container, "6379/tcp"]).decode().strip()
+        match = re.fullmatch(r"127\.0\.0\.1:(\d+)", address)
+        if not match:
+            raise RuntimeError("disposable Redis is not bound to loopback")
+        port_number = int(match[1])
+        for _ in range(40):
+            try:
+                redis_integer(port_number, credential, "EXISTS", f"{REDIS_NAMESPACE}:control:generation")
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("disposable Redis did not become ready")
+        yield port_number, credential
+    finally:
+        run([*docker, "stop", "--timeout", "2", container], timeout=10)
+
+
+@contextmanager
+def services(directory, redis_port, redis_credential, issuer_binary, enable_refresh, *, short_access):
     ca = tls_files(directory)
     group = {"member": "hibi-users", "nonmember": "other-users"}
     login_inputs = {name: secrets.token_hex(18) for name in group}
@@ -162,14 +222,22 @@ def services(directory):
     while api_port == issuer_port:
         api_port = port()
     catalog = directory / "catalog.json"
-    catalog.write_text(json.dumps({"identity": {"groups": ["admin", *group.values()], "users": users,
-        "clients": {"hibi": {"id": "hibi-android", "audience": "hibi-api", "allowed-groups": ["hibi-users"],
+    hibi = {"id": "hibi-android", "audience": "hibi-api", "allowed-groups": ["hibi-users"],
             "redirect-uris": ["io.calcifer.hibi.fixture:/oauth2/callback"], "scopes": ["openid", "hibi.time.read"],
-            "authentication-methods": ["none"], "grant-types": ["authorization_code"], "require-proof-key": True}}}}))
+            "authentication-methods": ["none"], "grant-types": ["authorization_code"], "require-proof-key": True}
+    if enable_refresh:
+        hibi["scopes"].append("offline_access")
+        hibi["grant-types"].append("refresh_token")
+    if short_access:
+        hibi["access-token-ttl"] = f"{ACCESS_SECONDS}s"
+    catalog.write_text(json.dumps({"identity": {"groups": ["admin", *group.values()], "users": users,
+                                                "clients": {"hibi": hibi}}}))
     # Allowlist environment instead of inheriting credentials, issuer config, or proxies.
     env = {"PATH": os.defpath, "AUTH_ISSUER": ORIGIN, "AUTH_LOCAL_LOGIN_ENABLED": "true",
-           "AUTH_STATE_ENABLED": "false", "AUTH_CLIENT_CATALOG": str(catalog),
-           "AUTH_SIGNING_KEY_LOCATION": str(directory / "issuer.key"), **hashes}
+           "AUTH_STATE_ENABLED": "true", "AUTH_STATE_ROLE": "CLOUD", "AUTH_STATE_REDIS_HOST": "127.0.0.1",
+           "AUTH_STATE_REDIS_PORT": str(redis_port), "AUTH_STATE_REDIS_NAMESPACE": REDIS_NAMESPACE,
+           "AUTH_STATE_REDIS_USERNAME": "hibi-fixture", "AUTH_STATE_REDIS_PASSWORD": redis_credential,
+           "AUTH_CLIENT_CATALOG": str(catalog), "AUTH_SIGNING_KEY_LOCATION": str(directory / "issuer.key"), **hashes}
     for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GRAFANA_OIDC_CLIENT_SECRET", "GRAFANA_API_CLIENT_SECRET"):
         env[name] = secrets.token_hex(24)  # required startup placeholders, not valid anywhere
     programs = []
@@ -185,11 +253,11 @@ def services(directory):
         tls.minimum_version = ssl.TLSVersion.TLSv1_2
         tls.load_cert_chain(directory / "tls.pem", directory / "tls.key")
         server.socket = tls.wrap_socket(server.socket, server_side=True)
-        server.api, server.issuer, server.events, server.exchanges = api_port, issuer_port, [], []
+        server.api, server.issuer = api_port, issuer_port
+        server.events, server.exchanges, server.refreshes, server.authorizations = [], [], [], []
         serving = threading.Thread(target=server.serve_forever, daemon=True)
         serving.start()
-        issuer = start(ROOT / "authorization-server/target/debug/calcifer-authorization-server",
-                       ["--serve-interactive-preview", str(issuer_port)], env)
+        issuer = start(issuer_binary, ["--serve-connected-preview", str(issuer_port)], env)
         client = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context(cafile=str(directory / "ca.pem"))))
         jwks = directory / "issuer-jwks.json"
         for _ in range(50):
@@ -215,7 +283,7 @@ def services(directory):
                 time.sleep(0.1)
         else:
             raise RuntimeError("isolated time API unavailable")
-        yield ca, login_inputs, server.events, server.exchanges
+        yield ca, login_inputs, server.events, server.exchanges, server.refreshes, server.authorizations
     finally:
         for process in programs:
             if process.poll() is None:
@@ -264,42 +332,87 @@ def clear(serial, package):
         raise RuntimeError("unable to clear isolated app/browser data")
 
 
-def scenario(serial, name, password, events, exchanges, output):
+def browser_test(serial, test, expected, *, access_seconds=None):
+    extra = [] if access_seconds is None else ["-e", "hibiAccessSeconds", str(access_seconds)]
+    raw = adb(serial, "shell", "am", "instrument", "-w", "-r", "-e", "hibiIsolatedFixture", "true",
+              *extra, "-e", "class", f"io.calcifer.hibi.demo.HibiBrowserTest#{test}", RUNNER, timeout=120).decode()
+    if "OK (1 test)" not in raw or f"INSTRUMENTATION_STATUS: hibiResult={expected}" not in raw:
+        stage = re.search(r"Hibi browser flow failed at: ([a-zA-Z ]+)", raw)
+        raise RuntimeError(stage[0] if stage else f"instrumentation failed in {test}")
+    # Return only the validated result values, not instrumentation logs.
+    return re.findall(rf"^INSTRUMENTATION_STATUS: hibiObservedUtc\d*=({UTC})\r?$", raw, re.M)
+
+
+def scenario(serial, name, password, events, exchanges, refreshes, authorizations, output, *, require_approval=False):
     clear(serial, BROWSER)
     clear(serial, APP)
     before = len(events)
-    before_exchange = len(exchanges)
+    before_exchange, before_refresh, before_auth = len(exchanges), len(refreshes), len(authorizations)
     script = shlex.quote("umask 077; mkdir -p files; cat >files/hibi-login")
     adb(serial, "shell", "-T", f"run-as {APP} sh -c {script}", data=f"{name}\n{password}\n".encode())
     allowed = name == "member"
     test = "member" if allowed else "nonMember"
-    raw = adb(serial, "shell", "am", "instrument", "-w", "-r", "-e", "hibiIsolatedFixture", "true",
-              "-e", "class", f"io.calcifer.hibi.demo.HibiBrowserTest#{test}", RUNNER, timeout=105).decode()
     expected = "authorized" if allowed else "denied"
-    if "OK (1 test)" not in raw or f"INSTRUMENTATION_STATUS: hibiResult={expected}" not in raw:
-        stage = re.search(r"Hibi browser flow failed at: ([a-zA-Z ]+)", raw)
-        reason = stage[0] if stage else "instrumentation did not report a successful scenario"
-        raise RuntimeError(f"{reason}; issuer exchange statuses: {exchanges[before_exchange:]}")
-    observed = re.findall(rf"^INSTRUMENTATION_STATUS: hibiObservedUtc=({UTC})\r?$", raw, re.M)
+    try:
+        observed = browser_test(serial, test, expected)
+    except RuntimeError as error:
+        raise RuntimeError(f"{error}; authorization statuses: {authorizations[before_auth:]}; "
+                           f"code exchange statuses: {exchanges[before_exchange:]}") from None
     calls = events[before:]
     if allowed and (len(observed) != 1 or len(calls) != 1 or calls[0]["timestamp"] != observed[0]):
         raise RuntimeError("Hibi and the real API did not report the same single UTC timestamp")
-    if exchanges[before_exchange:] != ([200] if allowed else []):
-        raise RuntimeError("unexpected issuer code exchange count or status")
-    if not allowed and (observed or calls):
-        raise RuntimeError("denied scenario produced protected time")
+    if exchanges[before_exchange:] != ([200] if allowed else []) or refreshes[before_refresh:]:
+        raise RuntimeError("unexpected issuer code exchange or refresh in initial sign-in")
+    approvals = [status for method, status, _ in authorizations[before_auth:] if method == "POST"]
+    if require_approval and approvals != [302]:
+        raise RuntimeError("refresh-enabled sign-in did not complete exactly one offline approval")
+    if not allowed and (observed or calls or approvals):
+        raise RuntimeError("denied scenario produced protected time or reached offline approval")
     png = adb(serial, "exec-out", "run-as", APP, "cat", "cache/hibi-result.png")
     if not png.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("result screenshot missing")
     (output / f"{serial}-{expected}.png").write_bytes(png)
-    return {"serial": serial, "scenario": expected, "result": "pass", "api": calls}
+    return {"serial": serial, "scenario": expected, "result": "pass", "api": calls,
+            "offlineApprovalCount": len(approvals)}
+
+
+def renewal_scenario(serial, events, exchanges, refreshes, redis_port, redis_credential):
+    before = len(events)
+    exchange_start = len(exchanges)
+
+    def phase(test, result, refresh_statuses, count):
+        adb(serial, "shell", "am", "force-stop", APP)
+        refresh_start, calls_start = len(refreshes), len(events)
+        observed = browser_test(serial, test, result, access_seconds=ACCESS_SECONDS)
+        calls = events[calls_start:]
+        if sorted(observed) != sorted(call["timestamp"] for call in calls) or len(calls) != count:
+            raise RuntimeError(f"{test}: observed time does not match the real API calls")
+        if refreshes[refresh_start:] != refresh_statuses or exchanges[exchange_start:]:
+            raise RuntimeError(f"{test}: unexpected issuer refresh or code exchange count")
+
+    # The first refresh restores the session. The only other refresh in this
+    # phase is shared by the concurrent post-expiry requests.
+    phase("restoreAndRenewConcurrently", "concurrent", [200, 200], 3)
+    phase("restoreAgain", "restored", [200], 1)
+    if redis_integer(redis_port, redis_credential, "INCR", f"{REDIS_NAMESPACE}:control:generation") < 2:
+        raise RuntimeError("expected a live issuer generation before invalidating fixture state")
+    phase("restoreRejected", "reauthenticate", [400], 0)
+    return {"serial": serial, "scenario": "renewal", "result": "pass", "refreshStatuses": [200, 200, 200, 400],
+            "api": events[before:]}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", action="append", choices=PROFILES, help="default: run both dedicated AVDs")
     parser.add_argument("--skip-build", action="store_true", help="reuse locally built fixture APK and Rust binaries")
+    parser.add_argument("--sign-in-only", action="store_true", help="skip renewal phases for compatibility rehearsals")
+    parser.add_argument("--code-only", action="store_true", help="use the legacy code-only catalog (implies --sign-in-only)")
+    parser.add_argument("--issuer-binary", type=Path, default=ROOT / "authorization-server/target/debug/calcifer-authorization-server",
+                        help="override with a locally built issuer binary for compatibility rehearsals")
+    parser.add_argument("--apk-dir", type=Path, default=ANDROID / "app/build/outputs/apk",
+                        help="override with locally built fixture APKs for compatibility rehearsals")
     args = parser.parse_args()
+    sign_in_only = args.sign_in_only or args.code_only
     os.umask(0o077)
     serials = args.serial or list(PROFILES)
     for serial in serials:
@@ -316,7 +429,10 @@ def main():
     results = []
     with tempfile.TemporaryDirectory(prefix="hibi-auth.") as temporary:
         directory = Path(temporary)
-        with services(directory) as (ca, inputs, events, exchanges):
+        with redis_fixture(directory) as (redis_port, redis_credential), services(
+                directory, redis_port, redis_credential, args.issuer_binary.resolve(), not args.code_only,
+                short_access=not sign_in_only,
+        ) as (ca, inputs, events, exchanges, refreshes, authorizations):
             for serial in serials:
                 try:
                     with emulator(serial, directory, ca), ExitStack() as cleanup:
@@ -325,21 +441,32 @@ def main():
                             (APP, "fixture/app-fixture.apk"),
                             (APP + ".test", "androidTest/fixture/app-fixture-androidTest.apk"),
                         ):
-                            adb(serial, "install", str(ANDROID / "app/build/outputs/apk" / apk))
+                            adb(serial, "install", str(args.apk_dir.resolve() / apk))
                             cleanup.callback(adb, serial, "uninstall", package)
-                        for name, password in inputs.items():
-                            expected = "authorized" if name == "member" else "denied"
+
+                        def record(label, check):
                             try:
-                                results.append(scenario(serial, name, password, events, exchanges, output))
+                                results.append(check())
                             except (RuntimeError, subprocess.TimeoutExpired) as error:
-                                results.append({"serial": serial, "scenario": expected, "result": "fail",
+                                results.append({"serial": serial, "scenario": label, "result": "fail",
                                                 "reason": str(error) if isinstance(error, RuntimeError) else "instrumentation timed out"})
                             print(json.dumps(results[-1]), flush=True)
+                            return results[-1]["result"] == "pass"
+
+                        allowed = record("authorized", lambda: scenario(
+                            serial, "member", inputs["member"], events, exchanges, refreshes, authorizations, output,
+                            require_approval=not sign_in_only))
+                        if allowed and not sign_in_only:
+                            record("renewal", lambda: renewal_scenario(
+                                serial, events, exchanges, refreshes, redis_port, redis_credential))
+                        record("denied", lambda: scenario(
+                            serial, "nonmember", inputs["nonmember"], events, exchanges, refreshes, authorizations, output))
                 except RuntimeError as error:
                     results.append({"serial": serial, "result": "fail", "reason": str(error)})
                     print(json.dumps(results[-1]), flush=True)
     (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
-    return 0 if len(results) == 2 * len(serials) and all(row["result"] == "pass" for row in results) else 1
+    count = (2 if sign_in_only else 3) * len(serials)
+    return 0 if len(results) == count and all(row["result"] == "pass" for row in results) else 1
 
 
 if __name__ == "__main__":

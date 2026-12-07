@@ -40,6 +40,10 @@ const SUBJECT: &str = "user:admin";
 const MEMBER_USERNAME: &str = "fixture-member";
 const MEMBER_SUBJECT: &str = "user:member";
 const CALLBACK: &str = "https://app.example.test/callback";
+const HIBI_CALLBACK: &str = "https://hibi.example.test/oauth2/callback";
+const HIBI: &str = "hibi-android";
+const HIBI_SCOPE: &str = "hibi.time.read openid";
+const HIBI_OFFLINE_SCOPE: &str = "openid hibi.time.read offline_access";
 const FORWARD_AUTH: &str = "/internal/traefik/forward-auth";
 const TOKEN: &str = "/oauth2/token";
 const READINESS: &str = "/actuator/health/readiness";
@@ -371,6 +375,8 @@ struct Faults {
     drop_advance: AtomicBool,
     advance_lost: AtomicBool,
     advances: AtomicUsize,
+    drop_refresh: AtomicBool,
+    refresh_mutations: AtomicUsize,
 }
 
 struct Relay {
@@ -500,6 +506,12 @@ async fn relay_connection(client: TcpStream, upstream: u16, faults: &Faults) -> 
             faults.write_lost.store(true, Ordering::SeqCst);
             return Ok(());
         }
+        if contains(b"SET', KEYS[4], ARGV[6]") || contains(b"'PXAT', ARGV[3], 'NX'") {
+            faults.refresh_mutations.fetch_add(1, Ordering::SeqCst);
+            if reply == b":1\r\n" && faults.drop_refresh.swap(false, Ordering::SeqCst) {
+                return Ok(());
+            }
+        }
         input.write_all(&reply).await?;
     }
 }
@@ -579,6 +591,16 @@ impl AuthFixture {
     }
 
     fn config(&self, port: u16, role: Role, recovery: bool) -> Config {
+        self.config_with(port, role, recovery, |_| {})
+    }
+
+    fn config_with(
+        &self,
+        port: u16,
+        role: Role,
+        recovery: bool,
+        edit: impl FnOnce(&mut Value),
+    ) -> Config {
         let port = port.to_string();
         let mut settings = self.env(&port, role, (RUST_USER, &self.rust_redis));
         settings.retain(|(key, _)| {
@@ -614,7 +636,73 @@ impl AuthFixture {
             "groups": ["member"], "authentication-methods": ["password"],
             "local-username": MEMBER_USERNAME, "password-hash-env": "FIXTURE_MEMBER_HASH"});
         identity["clients"]["app"]["allowed-groups"] = json!(["admin", "member"]);
+        edit(identity);
         fixture(&catalog.to_string(), &settings)
+    }
+
+    fn hibi_config(&self, port: u16, role: Role, member: bool, enabled: bool) -> Config {
+        self.config_with(port, role, false, |identity| {
+            identity["groups"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("hibi-users"));
+            if member {
+                identity["users"]["fixture"]["groups"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("hibi-users"));
+            }
+            let mut client = json!({"id": HIBI, "redirect-uris": [HIBI_CALLBACK],
+                "scopes": ["openid", "hibi.time.read"], "grant-types": ["authorization_code"],
+                "authentication-methods": ["none"], "require-proof-key": true,
+                "audience": "hibi-api", "allowed-groups": ["hibi-users"]});
+            if enabled {
+                client["grant-types"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("refresh_token"));
+                client["scopes"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("offline_access"));
+                identity["clients"]["other"] = client.clone();
+                identity["clients"]["other"]["id"] = json!("other-native");
+            }
+            identity["clients"][HIBI] = client;
+        })
+    }
+
+    fn hibi_authorize(&self, scope: &str, prompt: Option<&str>) -> String {
+        let challenge = PkceCodeChallenge::from_code_verifier_sha256(&self.verifier);
+        let mut params = vec![
+            ("client_id", HIBI),
+            ("redirect_uri", HIBI_CALLBACK),
+            ("response_type", "code"),
+            ("scope", scope),
+            ("state", "fixture-state"),
+            ("code_challenge_method", "S256"),
+            ("code_challenge", challenge.as_str()),
+        ];
+        if let Some(prompt) = prompt {
+            params.push(("prompt", prompt));
+        }
+        format!("/oauth2/authorize?{}", query(&params))
+    }
+
+    async fn hibi_exchange(&self, base: &str, code: &str) -> Reply {
+        Browser::new()
+            .post(
+                base,
+                TOKEN,
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("client_id", HIBI),
+                    ("redirect_uri", HIBI_CALLBACK),
+                    ("code", code),
+                    ("code_verifier", self.verifier.secret()),
+                ],
+            )
+            .await
     }
 
     async fn role(&self, listener: TcpListener, port: u16, role: Role, recovery: bool) -> Server {
@@ -1074,6 +1162,7 @@ async fn check_connected(diagnostics: &Path) {
     drop(home);
 
     recovery(&mut redis, &relay, &auth, &cloud.base, home_addr).await;
+    check_refresh(&mut redis, &relay, &auth, diagnostics).await;
     let marker = random();
     assert_eq!(
         bearer(&cloud.base, FORWARD_AUTH, &marker).await.status,
@@ -1126,6 +1215,450 @@ async fn check_connected(diagnostics: &Path) {
             "diagnostics disclose a fixture identity or authorization value"
         );
     }
+}
+
+fn authorize_value(reply: &Reply, param: &str) -> String {
+    assert_eq!(reply.status, 302, "expected an OAuth callback");
+    let url = Url::parse(reply.header("location")).expect("valid redirect URL");
+    assert!(url.as_str().starts_with(&format!("{HIBI_CALLBACK}?")));
+    let query: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
+    assert_eq!(query["state"], "fixture-state");
+    query[param].to_string()
+}
+
+fn consent_field(page: &Reply, name: &str) -> String {
+    assert_eq!(page.status, 200, "expected the offline consent page");
+    assert!(page.body.contains(">Allow offline access</button>"));
+    let pattern = format!("name=\"{name}\" value=\"");
+    page.body
+        .split_once(&pattern)
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0
+        .to_owned()
+}
+
+async fn consent_response(browser: &Browser, base: &str, page: &Reply, decision: &str) -> Reply {
+    browser
+        .post(
+            base,
+            "/oauth2/authorize",
+            &[
+                ("_csrf", &consent_field(page, "_csrf")),
+                ("ticket", &consent_field(page, "ticket")),
+                ("decision", decision),
+            ],
+        )
+        .await
+}
+
+async fn offline_code(auth: &AuthFixture, browser: &Browser, base: &str) -> String {
+    let page = browser
+        .get(
+            base,
+            &auth.hibi_authorize(HIBI_OFFLINE_SCOPE, Some("consent")),
+        )
+        .await;
+    authorize_value(
+        &consent_response(browser, base, &page, "allow").await,
+        "code",
+    )
+}
+
+async fn new_refresh(auth: &AuthFixture, browser: &Browser, issuer: &str) -> String {
+    let code = offline_code(auth, browser, issuer).await;
+    refresh_token(&auth.hibi_exchange(issuer, &code).await)
+}
+
+fn refresh_token(reply: &Reply) -> String {
+    reply.json(200)["refresh_token"]
+        .as_str()
+        .expect("expected replacement credential")
+        .to_owned()
+}
+
+async fn renew(base: &str, client: &str, token: &str, scope: Option<&str>) -> Reply {
+    let mut form = vec![
+        ("grant_type", "refresh_token"),
+        ("client_id", client),
+        ("refresh_token", token),
+    ];
+    if let Some(scope) = scope {
+        form.push(("scope", scope));
+    }
+    Browser::new().post(base, TOKEN, &form).await
+}
+
+fn refresh_key(token: &str) -> String {
+    let mut parts = token.split('.');
+    assert_eq!(parts.next(), Some("r"), "credential must be owned by Redis");
+    let generation = parts.next().unwrap();
+    let family = parts.next().unwrap();
+    format!("auth-rust:g:{generation}:refresh:r.{generation}.{family}")
+}
+
+async fn check_refresh(
+    redis: &mut RedisFixture,
+    relay: &Relay,
+    auth: &AuthFixture,
+    diagnostics: &Path,
+) {
+    let disabled = serve(
+        auth.hibi_config(redis.port, Role::Cloud, true, false),
+        listen().await,
+        Some(0),
+    )
+    .await;
+    let metadata = "/.well-known/openid-configuration";
+    let browser = Browser::new();
+    let doc = browser.get(&disabled.base, metadata).await.json(200);
+    assert!(
+        !doc["grant_types_supported"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("refresh_token"))
+    );
+    auth.sign_in(&browser, &disabled.base).await;
+    let offline_path = auth.hibi_authorize(HIBI_OFFLINE_SCOPE, Some("consent"));
+    assert_eq!(
+        authorize_value(&browser.get(&disabled.base, &offline_path).await, "error"),
+        "invalid_scope"
+    );
+
+    let cloud_listener = listen().await;
+    let cloud_addr = cloud_listener.local_addr().unwrap();
+    let cloud = serve(
+        auth.hibi_config(relay.port, Role::Cloud, true, true),
+        cloud_listener,
+        Some(0),
+    )
+    .await;
+    let home = serve(
+        auth.hibi_config(relay.port, Role::Home, true, true),
+        listen().await,
+        Some(0),
+    )
+    .await;
+    let doc = browser.get(&cloud.base, metadata).await.json(200);
+    assert!(
+        doc["grant_types_supported"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("refresh_token"))
+    );
+    assert!(
+        doc["scopes_supported"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("offline_access"))
+    );
+    let old_code = authorize_value(
+        &browser
+            .get(&cloud.base, &auth.hibi_authorize(HIBI_SCOPE, None))
+            .await,
+        "code",
+    );
+    let old_response = auth.hibi_exchange(&cloud.base, &old_code).await.json(200);
+    assert!(old_response.get("refresh_token").is_none());
+    assert!(old_response["id_token"].is_string());
+    let noninteractive = browser
+        .get(
+            &cloud.base,
+            &auth.hibi_authorize(HIBI_OFFLINE_SCOPE, Some("none")),
+        )
+        .await;
+    assert_eq!(
+        authorize_value(&noninteractive, "error"),
+        "consent_required"
+    );
+    let without_s256 =
+        offline_path.replace("code_challenge_method=S256", "code_challenge_method=plain");
+    assert_eq!(
+        authorize_value(&browser.get(&cloud.base, &without_s256).await, "error"),
+        "invalid_request"
+    );
+    let wrong_callback = offline_path.replace("%2Fcallback", "%2Funexpected");
+    assert_eq!(browser.get(&cloud.base, &wrong_callback).await.status, 400);
+
+    let page = browser.get(&cloud.base, &offline_path).await;
+    assert_eq!(page.header("cache-control"), "no-store");
+    assert!(
+        page.header("content-security-policy")
+            .contains("frame-ancestors 'none'")
+    );
+    assert_eq!(
+        Browser::new()
+            .post(
+                &cloud.base,
+                "/oauth2/authorize",
+                &[
+                    ("_csrf", &consent_field(&page, "_csrf")),
+                    ("ticket", &consent_field(&page, "ticket")),
+                    ("decision", "allow")
+                ]
+            )
+            .await
+            .status,
+        403
+    );
+    let denied = consent_response(&browser, &home.base, &page, "deny").await;
+    assert_eq!(authorize_value(&denied, "error"), "access_denied");
+    assert_eq!(
+        consent_response(&browser, &cloud.base, &page, "allow")
+            .await
+            .status,
+        403
+    );
+    let unprivileged = serve(
+        auth.hibi_config(redis.port, Role::Cloud, false, true),
+        listen().await,
+        Some(0),
+    )
+    .await;
+    assert_eq!(
+        authorize_value(
+            &browser.get(&unprivileged.base, &offline_path).await,
+            "error"
+        ),
+        "access_denied"
+    );
+
+    let code = offline_code(auth, &browser, &cloud.base).await;
+    let code_only_alias = code.strip_prefix("o.").unwrap();
+    invalid_grant(&auth.hibi_exchange(&home.base, code_only_alias).await);
+    let initial = auth.hibi_exchange(&home.base, &code).await;
+    let original = refresh_token(&initial);
+    let initial_jwt = access_token(&initial);
+    let initial_body = initial.json(200);
+    assert!(initial_body["id_token"].is_string());
+    assert_eq!(
+        initial_body["scope"]
+            .as_str()
+            .unwrap()
+            .split(' ')
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from(["openid", "hibi.time.read", "offline_access"])
+    );
+    invalid_grant(&auth.hibi_exchange(&cloud.base, &code).await);
+    invalid_grant(&renew(&cloud.base, HIBI, &initial_jwt, None).await);
+    invalid_grant(
+        &renew(
+            &cloud.base,
+            HIBI,
+            initial.json(200)["id_token"].as_str().unwrap(),
+            None,
+        )
+        .await,
+    );
+    invalid_grant(&renew(&unprivileged.base, HIBI, &original, None).await);
+    let widening = renew(&cloud.base, HIBI, &original, Some("openid email")).await;
+    assert_eq!(widening.json(400)["error"], "invalid_scope");
+
+    let family_key = refresh_key(&original);
+    let deadline: u64 = redis.run(&["PEXPIRETIME", &family_key]).await;
+    let previous_record: String = redis.run(&["GET", &family_key]).await;
+    assert!(!previous_record.contains(original.rsplit('.').next().unwrap()));
+    let narrowed = renew(&cloud.base, HIBI, &original, Some("hibi.time.read")).await;
+    assert_eq!(narrowed.json(200)["scope"], "hibi.time.read");
+    let successor = refresh_token(&narrowed);
+    invalid_grant(&renew(&home.base, "other-native", &original, None).await);
+    let unknown = format!("{}.{}", original.rsplit_once('.').unwrap().0, random());
+    invalid_grant(&renew(&home.base, HIBI, &unknown, None).await);
+
+    drop(cloud);
+    let cloud = serve(
+        auth.hibi_config(relay.port, Role::Cloud, true, true),
+        rebind(cloud_addr).await,
+        Some(0),
+    )
+    .await;
+    let resumed = renew(&cloud.base, HIBI, &successor, None).await;
+    let latest = refresh_token(&resumed);
+    let jwt = access_token(&resumed);
+    let body = resumed.json(200);
+    assert_eq!(body["token_type"], "Bearer");
+    assert_eq!(body["expires_in"], 300);
+    assert_eq!(body["scope"], HIBI_SCOPE);
+    assert!(body.get("id_token").is_none());
+    assert_eq!(resumed.header("cache-control"), "no-store");
+    let keys = auth
+        .hibi_config(relay.port, Role::Cloud, true, true)
+        .signing_key;
+    for access in [&initial_jwt, &jwt] {
+        let claims = keys
+            .verify_audiences::<Value>(access, &auth.issuer, &["hibi-api"])
+            .unwrap();
+        assert_eq!(
+            jsonwebtoken::decode_header(access).unwrap().typ.as_deref(),
+            Some("at+jwt")
+        );
+        assert_eq!(claims["aud"], json!(["hibi-api"]));
+        assert_eq!(claims["client_id"], HIBI);
+        assert_eq!(claims["scope"], HIBI_SCOPE);
+        assert_eq!(claims["sub"], SUBJECT);
+    }
+    assert!(jwt != initial_jwt, "rotation must issue a distinct JWT");
+    assert_eq!(
+        bearer(&home.base, "/userinfo", &jwt).await.json(200)["sub"],
+        SUBJECT
+    );
+    assert!(redis.run::<String>(&["GET", &family_key]).await == previous_record);
+    for index in 1..=2 {
+        let key = format!("{family_key}:{index}");
+        assert_eq!(redis.run::<u64>(&["PEXPIRETIME", &key]).await, deadline);
+        assert!(redis.run::<u64>(&["STRLEN", &key]).await < 64);
+    }
+
+    let unrelated = new_refresh(auth, &browser, &cloud.base).await;
+    let (first, second) = tokio::join!(
+        renew(&cloud.base, HIBI, &unrelated, None),
+        renew(&home.base, HIBI, &unrelated, None)
+    );
+    let (winner, replay) = if first.status == 200 {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    invalid_grant(&replay);
+    invalid_grant(&renew(&cloud.base, HIBI, &refresh_token(&winner), None).await);
+    let surviving = new_refresh(auth, &browser, &home.base).await;
+    invalid_grant(&renew(&home.base, HIBI, &original, Some("email")).await);
+    invalid_grant(&renew(&cloud.base, HIBI, &latest, None).await);
+    assert_eq!(bearer(&home.base, "/userinfo", &jwt).await.status, 200);
+    let surviving = refresh_token(&renew(&cloud.base, HIBI, &surviving, None).await);
+    check_refresh_expiry(redis, auth, &browser).await;
+    check_refresh_outage(redis, relay, auth, &cloud, &home, &browser, &surviving).await;
+    let log = fs::read_to_string(diagnostics).expect("read private diagnostic capture");
+    for sensitive in [
+        &original,
+        &successor,
+        &latest,
+        &surviving,
+        &initial_jwt,
+        &jwt,
+        &code,
+    ] {
+        assert!(
+            !log.contains(sensitive),
+            "diagnostics disclose a refresh authorization value"
+        );
+    }
+}
+
+async fn check_refresh_expiry(redis: &mut RedisFixture, auth: &AuthFixture, browser: &Browser) {
+    let mut config = auth.hibi_config(redis.port, Role::Cloud, true, true);
+    config.state.refresh_idle_ttl = Duration::from_secs(1);
+    config.state.refresh_absolute_ttl = Duration::from_secs(2);
+    let server = serve(config, listen().await, Some(0)).await;
+    let idle = new_refresh(auth, browser, &server.base).await;
+    let idle_key = refresh_key(&idle);
+    let end: i64 = redis.run(&["PEXPIRETIME", &idle_key]).await;
+    wait(
+        WAIT,
+        "refresh idle deadline elapses before absolute expiry",
+        async || {
+            let remaining: i64 = redis.run(&["PTTL", &idle_key]).await;
+            (0 < remaining && remaining < 900).then_some(())
+        },
+    )
+    .await;
+    invalid_grant(&renew(&server.base, HIBI, &idle, None).await);
+    assert_eq!(redis.run::<i64>(&["PEXPIRETIME", &idle_key]).await, end);
+    let absolute = new_refresh(auth, browser, &server.base).await;
+    let current = refresh_token(&renew(&server.base, HIBI, &absolute, None).await);
+    let absolute_key = refresh_key(&absolute);
+    let marker = format!("{absolute_key}:1");
+    wait(
+        WAIT,
+        "refresh family and marker expire together",
+        async || (redis.run::<u64>(&["EXISTS", &absolute_key, &marker]).await == 0).then_some(()),
+    )
+    .await;
+    invalid_grant(&renew(&server.base, HIBI, &current, None).await);
+}
+
+async fn check_refresh_outage(
+    redis: &mut RedisFixture,
+    relay: &Relay,
+    auth: &AuthFixture,
+    cloud: &Server,
+    home: &Server,
+    browser: &Browser,
+    surviving: &str,
+) {
+    let code = offline_code(auth, browser, &cloud.base).await;
+    let before = redis.keys("auth-rust:g:*:refresh:*").await;
+    let mutations = || relay.faults.refresh_mutations.load(Ordering::SeqCst);
+    let start = mutations();
+    relay.faults.drop_refresh.store(true, Ordering::SeqCst);
+    unavailable_without_cookie(&auth.hibi_exchange(&cloud.base, &code).await);
+    assert_eq!(
+        mutations(),
+        start + 1,
+        "no retry after unconfirmed family creation"
+    );
+    let after = redis.keys("auth-rust:g:*:refresh:*").await;
+    assert!(before.is_subset(&after) && after.len() == before.len() + 1);
+    invalid_grant(&auth.hibi_exchange(&home.base, &code).await);
+
+    let existing = new_refresh(auth, browser, &cloud.base).await;
+    let family = refresh_key(&existing);
+    let start = mutations();
+    relay.faults.drop_refresh.store(true, Ordering::SeqCst);
+    unavailable_without_cookie(&renew(&home.base, HIBI, &existing, None).await);
+    assert_eq!(
+        mutations(),
+        start + 1,
+        "no retry after unconfirmed rotation"
+    );
+    assert_eq!(
+        redis.run::<u64>(&["EXISTS", &format!("{family}:1")]).await,
+        1
+    );
+    invalid_grant(&renew(&cloud.base, HIBI, &existing, None).await);
+    assert_eq!(redis.run::<u64>(&["EXISTS", &family]).await, 0);
+
+    let code = offline_code(auth, browser, &cloud.base).await;
+    let before = redis.keys("auth-rust:g:*:refresh:*").await;
+    relay.partition(true);
+    for end in [&cloud.base, &home.base, &home.base, &home.base] {
+        unavailable_without_cookie(&renew(end, HIBI, surviving, None).await);
+    }
+    assert_eq!(health(&home.base).await.1["mode"], "ISOLATED");
+    unavailable_without_cookie(&auth.hibi_exchange(&home.base, &code).await);
+    let local = Browser::new();
+    auth.sign_in(&local, &home.base).await;
+    unavailable_without_cookie(
+        &local
+            .get(
+                &home.base,
+                &auth.hibi_authorize(HIBI_OFFLINE_SCOPE, Some("consent")),
+            )
+            .await,
+    );
+    let code_only = authorize_value(
+        &local
+            .get(&home.base, &auth.hibi_authorize(HIBI_SCOPE, None))
+            .await,
+        "code",
+    );
+    assert!(
+        auth.hibi_exchange(&home.base, &code_only)
+            .await
+            .json(200)
+            .get("refresh_token")
+            .is_none()
+    );
+    assert!(redis.keys("auth-rust:g:*:refresh:*").await == before);
+    relay.partition(false);
+    redis.run::<u64>(&["INCR", GENERATION]).await;
+    invalid_grant(&renew(&cloud.base, HIBI, surviving, None).await);
+    assert_eq!(
+        redis.run::<u64>(&["EXISTS", &refresh_key(surviving)]).await,
+        1
+    );
 }
 
 fn access_token(reply: &Reply) -> String {
