@@ -271,15 +271,23 @@ fn google_callback(code: &str, state: &str) -> String {
     )
 }
 
-async fn password_login(browser: &Browser, base: &str) -> Reply {
+async fn log_in_as(browser: &Browser, base: &str, username: &str, password: &str) -> Reply {
     let (name, token) = csrf(browser, base).await;
     browser
         .post(
             base,
             "/login",
-            &[("username", EMAIL), ("password", PASSWORD), (&name, &token)],
+            &[
+                ("username", username),
+                ("password", password),
+                (&name, &token),
+            ],
         )
         .await
+}
+
+async fn password_login(browser: &Browser, base: &str) -> Reply {
+    log_in_as(browser, base, EMAIL, PASSWORD).await
 }
 
 #[tokio::test]
@@ -348,6 +356,11 @@ async fn google_requires_verified_catalog_email_nonce_and_bound_one_time_state()
     for (case, claims, expected) in [
         ("verified catalog user", json!({}), 302),
         ("unverified email", json!({"email_verified": false}), 403),
+        (
+            "no verified-email evidence",
+            json!({"email_verified": null}),
+            403,
+        ),
         (
             "unknown catalog email",
             json!({"email": "not-in-catalog@example.test"}),
@@ -594,6 +607,232 @@ async fn token_with_basic(
 fn verified_email(profile: &Value) {
     assert_eq!(profile["email"], EMAIL);
     assert_eq!(profile["email_verified"], true);
+}
+
+#[tokio::test]
+async fn per_user_password_flow_binds_credentials_claims_and_client_policy() {
+    use crate::config::tests::fixture_argon_hash;
+
+    let mut catalog: Value = serde_json::from_str(&catalog()).unwrap();
+    let users = &mut catalog["identity"]["users"];
+    users["admin"]["local-username"] = json!(EMAIL);
+    users["admin"]["password-hash-env"] = json!("FIXTURE_ADMIN_HASH");
+    users["google-viewer"] = json!({"canonical-subject": "user:google-viewer",
+        "email": "viewer@example.test", "groups": ["guest"], "authentication-methods": ["google"]});
+    for (name, reference, group) in [
+        ("Local-Alpha", "FIXTURE_ALPHA_HASH", "alpha"),
+        ("Local-Beta", "FIXTURE_BETA_HASH", "beta"),
+    ] {
+        users[group] = json!({"canonical-subject": format!("user:{group}"), "groups": [group],
+            "authentication-methods": ["password"], "local-username": name, "password-hash-env": reference});
+    }
+    catalog["identity"]["groups"] = json!(["admin", "guest", "alpha", "beta"]);
+    let clients = &mut catalog["identity"]["clients"];
+    for (id, group, google) in [
+        ("fixture-alpha", "alpha", false),
+        ("fixture-beta", "beta", false),
+        ("fixture-alpha-google", "alpha", true),
+        ("fixture-viewer", "guest", true),
+    ] {
+        let mut client = clients["app"].clone();
+        client["id"] = json!(id);
+        client["allowed-groups"] = json!([group]);
+        if google {
+            client["required-authentication-method"] = json!("google");
+        }
+        clients[id] = client;
+    }
+    let password = || random().unwrap();
+    let (alpha, beta, admin, wrong) = (password(), password(), password(), password());
+    let alpha_hash = fixture_argon_hash(alpha.as_bytes());
+    let beta_hash = fixture_argon_hash(beta.as_bytes());
+    let admin_hash = bcrypt::hash(&admin, 4).unwrap();
+    let listener = listen().await;
+    let origin = base(&listener);
+    let provider = GoogleStub::start(format!("{origin}{GOOGLE_CALLBACK}"), false).await;
+    let config = fixture(
+        &catalog.to_string(),
+        &[
+            ("AUTH_ISSUER", &origin),
+            ("AUTH_LOCAL_LOGIN_ENABLED", "true"),
+            ("FIXTURE_ADMIN_HASH", &admin_hash),
+            ("FIXTURE_ALPHA_HASH", &alpha_hash),
+            ("FIXTURE_BETA_HASH", &beta_hash),
+            ("GOOGLE_CLIENT_ID", GOOGLE_ID),
+            ("GOOGLE_CLIENT_SECRET", GOOGLE_SECRET),
+        ],
+    );
+    let server = serve(config, listener, Some(provider.port)).await;
+    let base = &server.base;
+    let browser = Browser::new();
+    assert_eq!(browser.get(base, GOOGLE_START).await.status, 503);
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let alpha_request = Authorization {
+        client: "fixture-alpha",
+        ..Authorization::app(&challenge)
+    };
+    redirect(alpha_request.request(&browser, base).await, base, "/login");
+    for (name, candidate) in [
+        ("local-alpha", &wrong),
+        ("local-alpha", &beta),
+        ("local-beta", &alpha),
+        ("unknown", &alpha),
+        ("viewer@example.test", &alpha),
+    ] {
+        let failure = log_in_as(&browser, base, name, candidate).await;
+        assert_eq!(failure.header("cache-control"), "no-store");
+        assert!(failure.body.is_empty() && !failure.headers.contains_key("set-cookie"));
+        redirect(failure, base, "/login?error");
+        redirect(alpha_request.request(&browser, base).await, base, "/login");
+    }
+    let key = jwk(&browser, base).await;
+    for (name, password, subject, group, client, other) in [
+        (
+            "LOCAL-ALPHA",
+            &alpha,
+            "user:alpha",
+            "alpha",
+            "fixture-alpha",
+            "fixture-beta",
+        ),
+        (
+            "local-beta",
+            &beta,
+            "user:beta",
+            "beta",
+            "fixture-beta",
+            "fixture-alpha",
+        ),
+    ] {
+        let browser = Browser::new();
+        let request = Authorization {
+            client,
+            ..alpha_request
+        };
+        redirect(request.request(&browser, base).await, base, "/login");
+        redirect(
+            log_in_as(&browser, base, name, password).await,
+            base,
+            &request.path(),
+        );
+        let profiles = flow_profiles(request, &browser, base, &key, &verifier, subject).await;
+        for profile in profiles {
+            assert_eq!(profile["groups"], json!([group]));
+            assert_eq!(profile["roles"], json!([group]));
+            assert!(profile.get("email").is_none() && profile.get("email_verified").is_none());
+        }
+        let denied = Authorization {
+            client: other,
+            ..request
+        };
+        assert_denied(denied, &browser, base).await;
+        if group == "alpha" {
+            assert_denied(
+                Authorization {
+                    client: "fixture-alpha-google",
+                    ..request
+                },
+                &browser,
+                base,
+            )
+            .await;
+        }
+    }
+    let request = Authorization::app(&challenge);
+    redirect(
+        log_in_as(&browser, base, EMAIL, &admin).await,
+        base,
+        &alpha_request.path(),
+    );
+    let local = flow_profiles(request, &browser, base, &key, &verifier, SUBJECT).await;
+    let google = Authorization {
+        client: "fixture-google-only",
+        ..request
+    };
+    redirect(google.request(&browser, base).await, base, GOOGLE_START);
+    provider.state.online.store(true, Ordering::Relaxed);
+    complete_google(&provider, &browser, base, json!({}), &google.path()).await;
+    google.code(&browser, base).await;
+    let upstream = flow_profiles(request, &browser, base, &key, &verifier, SUBJECT).await;
+    for profile in local.into_iter().chain(upstream) {
+        assert_eq!(profile["groups"], json!(["admin"]));
+        assert_eq!(profile["roles"], json!(["admin"]));
+        verified_email(&profile);
+    }
+    let viewer = Browser::new();
+    let request = Authorization {
+        client: "fixture-viewer",
+        ..request
+    };
+    redirect(request.request(&viewer, base).await, base, "/login");
+    complete_google(
+        &provider,
+        &viewer,
+        base,
+        json!({"email":"viewer@example.test"}),
+        &request.path(),
+    )
+    .await;
+    for profile in flow_profiles(
+        request,
+        &viewer,
+        base,
+        &key,
+        &verifier,
+        "user:google-viewer",
+    )
+    .await
+    {
+        assert_eq!(profile["groups"], json!(["guest"]));
+        assert_eq!(profile["email_verified"], true);
+    }
+}
+
+async fn assert_denied(request: Authorization<'_>, browser: &Browser, base: &str) {
+    let params = redirect_params(request.request(browser, base).await, request.callback);
+    assert_eq!(params["error"], "access_denied");
+    assert!(!params.contains_key("code"));
+}
+
+async fn complete_google(
+    provider: &GoogleStub,
+    browser: &Browser,
+    base: &str,
+    claims: Value,
+    target: &str,
+) {
+    let fields = provider.begin(browser, base).await;
+    let code = provider.mint_code(&fields, claims);
+    redirect(
+        browser
+            .get(base, &google_callback(&code, &fields["state"]))
+            .await,
+        base,
+        target,
+    );
+}
+
+async fn flow_profiles(
+    request: Authorization<'_>,
+    browser: &Browser,
+    base: &str,
+    key: &Value,
+    verifier: &PkceCodeVerifier,
+    subject: &str,
+) -> [Value; 3] {
+    let code = request.code(browser, base).await;
+    let tokens = request
+        .exchange(browser, base, &code, verifier, "client_secret_post")
+        .await
+        .json(200);
+    let access = &tokens["access_token"];
+    let info = bearer(browser, base, "/userinfo", access).await.json(200);
+    assert_eq!(info["sub"], subject);
+    [
+        claims(key, access, base, "fixture-resource", subject),
+        claims(key, &tokens["id_token"], base, request.client, subject),
+        info,
+    ]
 }
 
 #[tokio::test]

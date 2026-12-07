@@ -65,10 +65,101 @@ path remains available on Home. Recovery gates stateful requests, advances the
 Redis generation once, discards Home-local state, and requires affected users
 to authenticate again.
 
+## Local password accounts
+
+Declare users, groups and memberships once in `clusters/apps/authorization-server/base/clients.yaml`.
+Application `allowed-groups` and `required-authentication-method` still apply after successful
+password authentication. Keep `canonical-subject` stable: changing a login name or password does
+not change the identity that applications receive.
+
+Example catalog fragment (placeholders only; merge into the existing catalog and preserve its
+other client and administrator settings):
+
+```yaml
+identity:
+  groups: [admin, example-group]
+  users:
+    administrator:
+      email: ADMIN_EMAIL@example.invalid
+      canonical-subject: user:admin
+      authentication-methods: [google, password]
+      groups: [admin]
+      local-username: ADMIN_USERNAME
+      password-hash-env: AUTH_PASSWORD_HASH_ADMIN
+    example-user:
+      canonical-subject: user:EXAMPLE_SUBJECT
+      authentication-methods: [password]
+      groups: [example-group]
+      local-username: EXAMPLE_USERNAME
+      password-hash-env: AUTH_PASSWORD_HASH_EXAMPLE
+```
+
+- Usernames are nonempty printable ASCII with no spaces. Matching ignores ASCII case and does
+  not trim. Each password user needs a distinct username, environment key and independently
+  salted hash. Google-only users use `[google]`, require an email, and have no local fields.
+  Password-only users can omit email. Without one, the issuer omits both email claims; a
+  local-only email, if set, is unverified. An existing Google-bound email retains its trusted
+  claim after password login, but that password session cannot satisfy a Google-required client.
+- Each cluster's SOPS-managed `authorization/authorization-server-secrets` Secret must supply a
+  key with the exact name from `password-hash-env`, for example `AUTH_PASSWORD_HASH_EXAMPLE`.
+  The Deployment imports it as an environment variable. Do not put real hashes in the catalog,
+  a ConfigMap, shell arguments, terminal output or plaintext Git. Use an approved hashing tool
+  with private input and the secure SOPS editing workflow for each overlay. Prefer Argon2id v19
+  (for example 19 MiB, two passes, one lane); the server caps it at 64 MiB, four passes and four
+  lanes. Legacy bcrypt (`2a`, `2b`, `2y`, costs 4–14) is accepted; passwords of 72 bytes or more
+  do not work with bcrypt. Sanity-check the selected hash parameters before a rollout.
+- `AUTH_LOCAL_LOGIN_ENABLED` still controls password login. In per-user mode, **unset** both
+  `AUTH_LOCAL_LOGIN_USERNAME` and `AUTH_LOCAL_LOGIN_PASSWORD_HASH` (do not set them to empty).
+  Every declared password binding is validated even when local login is globally disabled.
+  Legacy mode works with the existing single selected administrator and no per-user fields.
+- Rotate by securely generating a new salt and hash for the new password, updating the SOPS
+  entry in both overlays, and bumping the Deployment's `calcifer.tech/authorization-secrets-revision`
+  pod-template annotation to reload both processes.
+  The old password must then fail on both edges. Rotation does not end existing sessions. To
+  disable one dual-method account's password access, remove `password` and both local fields
+  before removing its Secret key; for a local-only account, remove the user and any client
+  subject references. Disable all local login with the global switch. After convergence,
+  removed/disabled password access cannot start a new session or use a restored password session
+  to authorize, redeem a pending code, or call UserInfo. It does **not** revoke a signed JWT
+  that a downstream service validates offline; it can remain usable until expiry.
+
+### Isolated verification and paired rollout rehearsal
+
+From `authorization-server/`, use the offline Rust suite; the browser contract generates
+passwords and salts in memory, uses a loopback Google fixture (including unavailable mode), and
+exercises code, PKCE, token and UserInfo requests. In a Linux user/network namespace with
+`unshare` and `ip`, run `unshare --user --map-root-user --net sh -ec 'ip link set lo up; cargo test --locked --offline'`
+for a loopback-only check. The Redis contract uses a separate disposable Docker Redis instance;
+only run it with an already cached `linux/amd64` digest in `REDIS_IMAGE`, with no image pull:
+
+```sh
+cargo test --locked --offline --lib test_support::redis_contract::redis_contract -- --ignored --exact
+cargo test --locked --offline --lib test_support::gitops::gitops_rehearsal -- --ignored --exact
+```
+
+The second command renders scratch Cloud and Home overlays with synthetic Secret inputs,
+not the checked-out SOPS files. It checks the legacy pair, the candidate with the legacy catalog,
+the per-user pair (same administrator credential and identity), and exact restoration of the
+legacy render. To validate the rollback image as well as the render, set `AUTH_LOCAL_ROLLBACK_IMAGE`
+to the exact image reference pinned in both overlays and preload its `linux/amd64` image. The
+rehearsal rejects a different digest and runs `--check-config` without network access: the pinned
+image must reject the per-user catalog and accept both restored legacy profiles. Without this
+setting, the rehearsal tests the renders and the working build, not the rollback image.
+
+**Live rollout requires separate operator approval after the completed Rust cutover.** First
+promote the reviewed compatible Rust image to both edges with the unchanged legacy inputs and
+verify the administrator. Then switch both profiles: preserve administrator username, hash,
+subject, group and Google binding; rename the hash Secret key without changing the value;
+remove the legacy environment inputs; and bump the Secret revision. Keep the feature image
+with legacy inputs as a recovery option. If rolling back the image, restore its matching
+legacy catalog, ConfigMap and Secret keys as a pair; do not put the per-user catalog on the
+old image. Reverify both edges before relying on new accounts. This rollout does not reopen
+Java rollback, change Redis configuration, or authorize live user provisioning.
+
 ## Operational rules
 
 - Never trust a cluster name or an incoming identity header as authorization.
-- Keep client secrets, signing material, and the password hash in SOPS.
+- Keep client secrets, signing material, and password hashes in SOPS.
 - Keep Redis ACL credentials in the dedicated `authorization/redis-auth` Secret;
   provision that Secret out of band or through the repository's approved SOPS
   workflow before enabling the stateful release. No credential belongs in Git
@@ -91,8 +182,8 @@ reviewed commit and an unused SemVer version (for example `0.2.0-rc.1`; no
 Redis contracts, renders both overlays without applying them, then builds and
 smokes one `linux/amd64` image. It never publishes to GHCR or writes a GitOps
 commit. The Java source and native build/release workflow have been retired;
-this does not change the image currently pinned by Flux. The prior published
-Java image remains the rollback target, with its original Redis settings.
+this does not change the image currently pinned by Flux. The Java rollback
+window is closed; use a compatible Rust image and its matching settings.
 
 CI caches Cargo downloads separately from compiled dependencies. The pull
 request and candidate checks use the same debug cache key; the optimized
@@ -142,5 +233,5 @@ grants this repository write access.
 
 Publication alone does not authorize cutover. With explicit operator approval,
 pin the same verified manifest digest and matching Rust state configuration in
-both overlays in one reversible commit. Retain the Java digest and its matching
-Redis wiring for rollback. Flux reconciles the two clusters independently.
+both overlays in one reversible commit. Retain the prior Rust digest and its
+matching configuration for rollback. Flux reconciles the two clusters independently.

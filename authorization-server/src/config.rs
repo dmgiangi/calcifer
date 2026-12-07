@@ -56,7 +56,9 @@ struct Catalog {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct User {
-    pub email: String,
+    pub email: Option<String>,
+    local_username: Option<String>,
+    password_hash_env: Option<String>,
     pub canonical_subject: String,
     pub groups: BTreeSet<String>,
     pub authentication_methods: BTreeSet<String>,
@@ -102,9 +104,32 @@ impl Client {
     }
 }
 
-pub struct LocalLogin {
-    pub username: String,
+pub struct LocalLogin(BTreeMap<String, LocalCredential>);
+
+pub(crate) struct LocalCredential {
+    pub subject: String,
     pub password_hash: String,
+}
+
+impl LocalLogin {
+    pub(crate) fn credential(&self, username: &str) -> Option<&LocalCredential> {
+        self.0.get(&normalize_username(username)?)
+    }
+
+    pub(crate) fn allows_subject(&self, subject: &str) -> bool {
+        self.0.values().any(|entry| entry.subject == subject)
+    }
+
+    // Use a configured work factor for unmatched names, without testing a
+    // submitted password against any other user's credential.
+    pub(crate) fn dummy_hash(&self) -> &str {
+        &self
+            .0
+            .values()
+            .next()
+            .expect("nonempty local login catalog")
+            .password_hash
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,9 +180,12 @@ impl Config {
         let catalog_path = value(&env, "AUTH_CLIENT_CATALOG", CATALOG_PATH);
         let catalog_bytes = read(Path::new(&catalog_path))
             .map_err(|_| ConfigError("cannot read identity catalog"))?;
+        // YAML mappings reject duplicate keys; deserializing directly into a
+        // BTreeMap would silently replace a previous user or client entry.
         let CatalogFile {
             identity: mut catalog,
-        } = yaml_serde::from_slice(&catalog_bytes)
+        } = yaml_serde::from_slice::<yaml_serde::Value>(&catalog_bytes)
+            .and_then(yaml_serde::from_value)
             .map_err(|_| ConfigError("invalid identity catalog YAML"))?;
         let subjects = validate_users(&catalog)?;
         let local_login = local_login(&env, &catalog.users)?;
@@ -246,6 +274,18 @@ fn auth_method(method: &str) -> bool {
     matches!(method, "google" | "password")
 }
 
+fn normalize_username(name: &str) -> Option<String> {
+    (!name.is_empty() && name.bytes().all(|b| b.is_ascii_graphic()))
+        .then(|| name.to_ascii_lowercase())
+}
+
+fn valid_email(email: &str) -> bool {
+    !email.chars().any(char::is_whitespace)
+        && email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+        })
+}
+
 fn validate_users(catalog: &Catalog) -> Result<BTreeSet<String>, ConfigError> {
     let mut subjects = BTreeSet::new();
     let mut emails = BTreeSet::new();
@@ -258,12 +298,12 @@ fn validate_users(catalog: &Catalog) -> Result<BTreeSet<String>, ConfigError> {
         ));
     }
     for (name, user) in &catalog.users {
+        let google = user.authentication_methods.contains("google");
         if name.trim().is_empty()
-            || user.email.chars().any(char::is_whitespace)
-            || !user.email.split_once('@').is_some_and(|(local, domain)| {
-                !local.is_empty() && !domain.is_empty() && !domain.contains('@')
+            || (google && user.email.is_none())
+            || user.email.as_deref().is_some_and(|email| {
+                !valid_email(email) || (google && !emails.insert(email.to_ascii_lowercase()))
             })
-            || !emails.insert(user.email.to_ascii_lowercase())
             || user.canonical_subject.trim().is_empty()
             || !subjects.insert(user.canonical_subject.clone())
             || user.groups.is_empty()
@@ -281,78 +321,160 @@ fn validate_users(catalog: &Catalog) -> Result<BTreeSet<String>, ConfigError> {
     Ok(subjects)
 }
 
+const LEGACY_USERNAME: &str = "AUTH_LOCAL_LOGIN_USERNAME";
+const LEGACY_HASH: &str = "AUTH_LOCAL_LOGIN_PASSWORD_HASH";
+const UNSUPPORTED_HASH: ConfigError =
+    ConfigError("local password hash must use supported bcrypt or Argon2id parameters");
+
 fn local_login(
     env: &impl Fn(&str) -> Option<String>,
     users: &BTreeMap<String, User>,
 ) -> Result<Option<LocalLogin>, ConfigError> {
-    if !flag(env, "AUTH_LOCAL_LOGIN_ENABLED")? {
+    let enabled = flag(env, "AUTH_LOCAL_LOGIN_ENABLED")?;
+    let requested_user = env(LEGACY_USERNAME);
+    let per_user = users
+        .values()
+        .any(|user| user.local_username.is_some() || user.password_hash_env.is_some());
+    if per_user {
+        if requested_user.is_some() || env(LEGACY_HASH).is_some() {
+            return Err(ConfigError(
+                "cannot mix legacy and per-user local password configuration",
+            ));
+        }
+        let mut accounts = BTreeMap::new();
+        let mut references = BTreeSet::new();
+        for user in users.values() {
+            if !user.authentication_methods.contains("password") {
+                if user.local_username.is_some() || user.password_hash_env.is_some() {
+                    return Err(ConfigError(
+                        "local password binding requires the password method",
+                    ));
+                }
+                continue;
+            }
+            let username = user
+                .local_username
+                .as_deref()
+                .and_then(normalize_username)
+                .ok_or(ConfigError("password user requires a valid local-username"))?;
+            let reference = user
+                .password_hash_env
+                .as_deref()
+                .filter(|name| {
+                    name.bytes()
+                        .next()
+                        .is_some_and(|b| b.is_ascii_uppercase() || b == b'_')
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                })
+                .ok_or(ConfigError(
+                    "password user requires a valid password-hash-env reference",
+                ))?;
+            if accounts.contains_key(&username) || !references.insert(reference) {
+                return Err(ConfigError(
+                    "duplicate local username or password hash reference",
+                ));
+            }
+            let value = env(reference)
+                .filter(|value| !value.trim().is_empty())
+                .ok_or(ConfigError("missing per-user local password hash"))?;
+            accounts.insert(
+                username,
+                LocalCredential {
+                    subject: user.canonical_subject.clone(),
+                    password_hash: validated_password_hash(&value).ok_or(UNSUPPORTED_HASH)?,
+                },
+            );
+        }
+        let mut hashes = BTreeSet::new();
+        if !accounts
+            .values()
+            .all(|entry| hashes.insert(&entry.password_hash))
+        {
+            return Err(ConfigError("duplicate per-user local password hash"));
+        }
+        return Ok(enabled.then_some(LocalLogin(accounts)));
+    }
+    if users
+        .values()
+        .any(|user| user.authentication_methods.contains("password") && user.email.is_none())
+    {
+        return Err(ConfigError(
+            "password user without an email requires a per-user binding",
+        ));
+    }
+    if !enabled {
         return Ok(None);
     }
-    let requested_user = env("AUTH_LOCAL_LOGIN_USERNAME");
-    let mut candidates = users.values().filter(|user| {
-        user.authentication_methods.contains("password")
-            && requested_user
+    let requested_user = requested_user
+        .as_deref()
+        .map(|name| {
+            normalize_username(name).ok_or(ConfigError("invalid AUTH_LOCAL_LOGIN_USERNAME"))
+        })
+        .transpose()?;
+    let mut candidates = users
+        .values()
+        .filter(|user| user.authentication_methods.contains("password"))
+        .filter_map(|user| Some((normalize_username(user.email.as_deref()?)?, user)))
+        .filter(|(name, _)| {
+            requested_user
                 .as_ref()
-                .is_none_or(|name| user.email.eq_ignore_ascii_case(name))
-    });
+                .is_none_or(|requested| name == requested)
+        });
     // Legacy Cloud config omits the username and declares a single password user.
-    let user = candidates
+    let (username, user) = candidates
         .next()
         .filter(|_| candidates.next().is_none())
         .ok_or(ConfigError(
             "local login requires a single configured password user or AUTH_LOCAL_LOGIN_USERNAME",
         ))?;
-    let password_hash = required(env, "AUTH_LOCAL_LOGIN_PASSWORD_HASH")?;
-    if !supported_password_hash(&password_hash) {
-        return Err(ConfigError(
-            "AUTH_LOCAL_LOGIN_PASSWORD_HASH must use bcrypt or Argon2id",
-        ));
-    }
-    Ok(Some(LocalLogin {
-        username: user.email.clone(),
-        password_hash,
-    }))
+    let value = required(env, LEGACY_HASH)?;
+    let password_hash = validated_password_hash(&value).ok_or(UNSUPPORTED_HASH)?;
+    Ok(Some(LocalLogin(BTreeMap::from([(
+        username,
+        LocalCredential {
+            subject: user.canonical_subject.clone(),
+            password_hash,
+        },
+    )]))))
 }
 
-fn supported_password_hash(value: &str) -> bool {
+fn validated_password_hash(value: &str) -> Option<String> {
     let (encoding, hash) = value.split_once('}').unwrap_or(("", value));
-    let mut parts = hash.split('$');
-    match (encoding, parts.next(), parts.next()) {
-        ("" | "{bcrypt", Some(""), Some("2a" | "2b" | "2y")) => {
-            let cost = parts
-                .next()
-                .filter(|p| p.len() == 2)
-                .and_then(|p| p.parse::<u8>().ok());
-            cost.is_some_and(|cost| (4..=31).contains(&cost))
-                && parts.next().is_some_and(|p| {
-                    p.len() == 53
-                        && p.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'/'))
-                })
-                && parts.next().is_none()
-        }
-        ("" | "{argon2" | "{argon2@SpringSecurity_v5_8", Some(""), Some("argon2id")) => {
-            let base64 = |p: &str| {
-                !p.is_empty()
-                    && p.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
-            };
-            parts.next() == Some("v=19")
-                && parts.next().is_some_and(|params| {
-                    let mut params = params.split(',');
-                    ["m=", "t=", "p="].iter().all(|prefix| {
-                        params
-                            .next()
-                            .and_then(|p| p.strip_prefix(prefix))
-                            .is_some_and(|p| p.parse::<u32>().is_ok_and(|v| v > 0))
-                    }) && params.next().is_none()
-                })
-                && parts.next().is_some_and(base64)
-                && parts.next().is_some_and(base64)
-                && parts.next().is_none()
-        }
-        _ => false,
+    if matches!(encoding, "" | "{bcrypt")
+        && ["$2a$", "$2b$", "$2y$"]
+            .iter()
+            .any(|prefix| hash.starts_with(prefix))
+    {
+        let parts = hash.parse::<bcrypt::HashParts>().ok()?;
+        return (4..=14)
+            .contains(&parts.get_cost())
+            .then(|| parts.format_for_version(bcrypt::Version::TwoB));
     }
+    if !matches!(encoding, "" | "{argon2" | "{argon2@SpringSecurity_v5_8") || hash.len() > 256 {
+        return None;
+    }
+    let mut parsed = argon2::PasswordHash::new(hash).ok()?;
+    let params = argon2::Params::try_from(&parsed).ok()?;
+    if parsed.algorithm.as_str() != "argon2id"
+        || parsed.version != Some(19)
+        || parsed.hash.is_none()
+        || parsed
+            .salt
+            .is_none_or(|salt| salt.as_ref().len() < argon2::MIN_SALT_LEN)
+        || parsed.params.iter().count() != 3
+        || ["m", "t", "p"]
+            .iter()
+            .any(|key| parsed.params.get_decimal(*key).is_none())
+        || params.m_cost() > 64 * 1024
+        || params.t_cost() > 4
+        || params.p_cost() > 4
+    {
+        return None;
+    }
+    parsed.params = (&params).try_into().ok()?;
+    Some(parsed.to_string())
 }
 
 fn resolve_secret(
@@ -701,9 +823,17 @@ identity:
 
     #[test]
     fn password_fallback_requires_catalog_user_and_supported_hash_encoding() {
-        let bcrypt = format!("{{bcrypt}}$2y$10${}", "A".repeat(53));
-        let argon = "{argon2@SpringSecurity_v5_8}$argon2id$v=19$m=16384,t=2,p=1$YWJj$YWJj";
-        for hash in [&bcrypt, argon] {
+        let bcrypt = format!(
+            "{{bcrypt}}{}",
+            bcrypt::hash("dummy input", 4)
+                .unwrap()
+                .replacen("$2b$", "$2y$", 1)
+        );
+        let argon = format!(
+            "{{argon2@SpringSecurity_v5_8}}{}",
+            fixture_argon_hash(b"dummy input")
+        );
+        for hash in [&bcrypt, &argon] {
             let env = [
                 ("AUTH_LOCAL_LOGIN_ENABLED", "true"),
                 ("AUTH_LOCAL_LOGIN_PASSWORD_HASH", hash),
@@ -713,8 +843,10 @@ identity:
                     .unwrap()
                     .local_login
                     .unwrap()
-                    .username,
-                "owner@example.test"
+                    .credential("OWNER@example.test")
+                    .unwrap()
+                    .subject,
+                "user:owner"
             );
             let google_only = CATALOG.replace("[password, google]", "[google]");
             assert!(fixture(&google_only, &env).is_err());
@@ -729,6 +861,128 @@ identity:
             )
             .is_err()
         );
+    }
+
+    pub(crate) fn fixture_argon_hash(password: &[u8]) -> String {
+        use argon2::PasswordHasher;
+        let mut salt = [0; 16];
+        getrandom::fill(&mut salt).unwrap();
+        let params = argon2::Params::new(512, 2, 1, None).unwrap();
+        argon2::Argon2::from(params)
+            .hash_password_with_salt(password, &salt)
+            .unwrap()
+            .to_string()
+    }
+
+    fn multi_catalog() -> String {
+        CATALOG.replace(
+            "  clients:",
+            r#"      local-username: Owner
+      password-hash-env: OWNER_HASH
+    guest:
+      canonical-subject: user:guest
+      groups: [guest]
+      authentication-methods: [password]
+      local-username: Guest
+      password-hash-env: GUEST_HASH
+    viewer:
+      email: viewer@example.test
+      canonical-subject: user:viewer
+      groups: [guest]
+      authentication-methods: [google]
+  clients:"#,
+        )
+    }
+
+    #[test]
+    fn per_user_identity_preserves_subject_and_groups_and_rejects_ambiguity() {
+        let catalog = multi_catalog();
+        let owner_hash = bcrypt::hash("dummy owner input", 4).unwrap();
+        let guest_hash = fixture_argon_hash(b"dummy guest input");
+        let env = [
+            ("AUTH_LOCAL_LOGIN_ENABLED", "true"),
+            ("OWNER_HASH", &owner_hash),
+            ("GUEST_HASH", &guest_hash),
+        ];
+        let config = fixture(&catalog, &env).unwrap();
+        assert!(config.users["guest"].email.is_none());
+        assert_eq!(config.users["guest"].groups, entries(&["guest"]));
+        let local = config.local_login.unwrap();
+        assert_eq!(local.credential("gUeST").unwrap().subject, "user:guest");
+        assert_eq!(local.credential("OWNER").unwrap().subject, "user:owner");
+        assert!(local.credential("viewer@example.test").is_none());
+        assert!(local.credential(" Guest").is_none());
+        let duplicate_user_key = catalog.replace("    viewer:", "    guest:");
+        assert_eq!(
+            fixture(&duplicate_user_key, &env).err(),
+            Some(ConfigError("invalid identity catalog YAML"))
+        );
+        for (from, to) in [
+            ("groups: [guest]", "groups: [missing]"),
+            ("user:guest", "user:owner"),
+            ("local-username: Guest", "local-username: oWnEr"),
+            ("local-username: Guest", "local-username: üser"),
+            ("viewer@example.test", "OWNER@example.test"),
+            ("email: viewer@example.test", "# missing Google email"),
+            (
+                "authentication-methods: [google]",
+                "authentication-methods: [external]",
+            ),
+            (
+                "authentication-methods: [google]",
+                "authentication-methods: [google]\n      local-username: viewer",
+            ),
+        ] {
+            assert!(
+                fixture(&catalog.replace(from, to), &env).is_err(),
+                "accepted invalid catalog: {from}"
+            );
+        }
+    }
+
+    #[test]
+    fn per_user_bindings_fail_closed_and_global_switch_disables_login() {
+        let catalog = multi_catalog();
+        let owner_hash = bcrypt::hash("dummy owner input", 4).unwrap();
+        let guest_hash = fixture_argon_hash(b"dummy guest input");
+        let mut env = vec![
+            ("AUTH_LOCAL_LOGIN_ENABLED", "false"),
+            ("OWNER_HASH", owner_hash.as_str()),
+            ("GUEST_HASH", guest_hash.as_str()),
+        ];
+        assert!(fixture(&catalog, &env).unwrap().local_login.is_none());
+        assert!(fixture(&catalog, &env[..2]).is_err());
+        for (name, value) in [(LEGACY_USERNAME, ""), (LEGACY_HASH, &owner_hash)] {
+            env.push((name, value));
+            assert_eq!(
+                fixture(&catalog, &env).err(),
+                Some(ConfigError(
+                    "cannot mix legacy and per-user local password configuration"
+                ))
+            );
+            env.pop();
+        }
+        env[0].1 = "true";
+        assert!(fixture(&catalog.replace("GUEST_HASH", "OWNER_HASH"), &env).is_err());
+        assert!(
+            fixture(
+                &catalog.replace("password-hash-env: GUEST_HASH", "# missing binding"),
+                &env
+            )
+            .is_err()
+        );
+        let excessive_argon = guest_hash.replace("m=512", "m=131072");
+        let excessive_bcrypt = owner_hash.replacen("$04$", "$31$", 1);
+        for invalid in [
+            "",
+            "not-a-hash",
+            &owner_hash,
+            &excessive_argon,
+            &excessive_bcrypt,
+        ] {
+            env[2].1 = invalid;
+            assert!(fixture(&catalog, &env).is_err());
+        }
     }
 
     #[test]
@@ -754,9 +1008,16 @@ identity:
         )
         .err()
         .unwrap();
+        assert_eq!(hash_error, UNSUPPORTED_HASH);
+        let per_user_error = fixture(
+            &multi_catalog().replace("OWNER_HASH", "SYNTHETIC_PRIVATE_IDENTIFIER"),
+            &[],
+        )
+        .err()
+        .unwrap();
         assert_eq!(
-            hash_error.to_string(),
-            "AUTH_LOCAL_LOGIN_PASSWORD_HASH must use bcrypt or Argon2id"
+            per_user_error.to_string(),
+            "missing per-user local password hash"
         );
     }
 }

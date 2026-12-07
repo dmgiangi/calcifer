@@ -3,6 +3,7 @@
 use std::{
     collections::BTreeMap,
     env, fs,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -30,6 +31,11 @@ const IDENTITY: &str = "authorization-server-secrets";
 const RUST: &str = "redis-auth-rust";
 const OPERATIONS: &str = "redis-operations-auth";
 const IDENTITY_KEYS: &[&str] = &["jwt-private-key.pem"];
+const LEGACY_USERNAME: &str = "AUTH_LOCAL_LOGIN_USERNAME";
+const LEGACY_HASH: &str = "AUTH_LOCAL_LOGIN_PASSWORD_HASH";
+const ADMIN_HASH: &str = "AUTH_PASSWORD_HASH_ADMIN";
+const MEMBER_HASH: &str = "AUTH_PASSWORD_HASH_MEMBER";
+const FIXTURE_ADMIN: &str = "admin@example.test";
 const PROBE_KEY: &str = "PROBE_PASSWORD";
 const EXPORTER_KEY: &str = "EXPORTER_PASSWORD";
 const OPERATIONS_KEYS: &[&str] = &[PROBE_KEY, EXPORTER_KEY];
@@ -494,4 +500,267 @@ fn gitops_rehearsal() {
         render(&work, "reverted") == baseline,
         "revert must restore the complete steady-state render"
     );
+    rehearse_local_password_transition(&work, &candidate_image);
+}
+
+fn check_password_profile(
+    objects: &Objects,
+    admin_password: &str,
+    member_password: Option<&str>,
+    rollback_image: Option<&str>,
+) {
+    let deployment = workload(&objects[&key("Deployment", "authorization-server")]);
+    let config_ref = &deployment["envFrom"][0]["configMapRef"];
+    let secret_ref = &deployment["envFrom"][1]["secretRef"];
+    let settings = &objects[&key("ConfigMap", text(config_ref, "name"))]["data"];
+    let hashes = &objects[&key("Secret", text(secret_ref, "name"))]["stringData"];
+    let mount =
+        &objects[&key("Deployment", "authorization-server")]["spec"]["template"]["spec"]["volumes"];
+    let catalog_ref = mount
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find_map(|volume| {
+            volume["configMap"]["name"]
+                .as_str()
+                .filter(|name| name.starts_with("authorization-server-clients-"))
+        })
+        .expect("expected a generated identity mount");
+    let catalog = text(
+        &objects[&key("ConfigMap", catalog_ref)]["data"],
+        "clients.yaml",
+    );
+    let mut env: Vec<_> = settings
+        .as_mapping()
+        .unwrap()
+        .iter()
+        .chain(hashes.as_mapping().unwrap())
+        .filter_map(|(key, value)| Some((key.as_str()?, value.as_str()?)))
+        .collect();
+    env.extend([
+        ("HOME_ASSISTANT_OIDC_CLIENT_SECRET", "fixture-client"),
+        ("HOMEPAGE_OIDC_CLIENT_SECRET", "fixture-client"),
+        ("ZIGBEE2MQTT_OIDC_CLIENT_SECRET", "fixture-client"),
+        ("AUTH_STATE_REDIS_USERNAME", "fixture-redis-user"),
+        ("AUTH_STATE_REDIS_PASSWORD", "fixture-redis-value"),
+    ]);
+    if let Some(image) = rollback_image {
+        check_rollback_image(image, catalog, &env, member_password.is_none());
+    }
+    let config = super::fixture(catalog, &env);
+    let local = config
+        .local_login
+        .as_ref()
+        .expect("local login remains enabled");
+    let admin = local
+        .credential(FIXTURE_ADMIN)
+        .expect("administrator binding is preserved");
+    assert_eq!(admin.subject, "user:admin");
+    assert_eq!(config.users["administrator"].groups.len(), 1);
+    assert!(config.users["administrator"].groups.contains("admin"));
+    assert!(
+        config.users["administrator"]
+            .authentication_methods
+            .contains("google")
+    );
+    assert_eq!(
+        config.users["administrator"].email.as_deref(),
+        Some(FIXTURE_ADMIN)
+    );
+    assert!(crate::login::verify_password(
+        &admin.password_hash,
+        admin_password
+    ));
+    if let Some(password) = member_password {
+        assert!(settings.get(LEGACY_USERNAME).is_none() && hashes.get(LEGACY_HASH).is_none());
+        let member = local
+            .credential("fixture-member")
+            .expect("member binding is present");
+        assert_eq!(member.subject, "user:member");
+        assert!(crate::login::verify_password(
+            &member.password_hash,
+            password
+        ));
+    } else {
+        assert!(local.credential("fixture-member").is_none() && hashes.get(ADMIN_HASH).is_none());
+    }
+}
+
+fn check_rollback_image(image: &str, catalog: &str, env: &[(&str, &str)], legacy: bool) {
+    use std::io::Write;
+
+    let digest = image
+        .strip_prefix(IMAGE)
+        .and_then(|rest| rest.strip_prefix('@'));
+    assert!(
+        digest.is_some_and(valid_digest),
+        "use a preloaded immutable Rust image for AUTH_LOCAL_ROLLBACK_IMAGE"
+    );
+    let scratch = TempDir::new();
+    let catalog_path = scratch.path().join("catalog.yaml");
+    let signing_key = scratch.path().join("fixture.pem");
+    fs::write(&catalog_path, catalog).unwrap();
+    fs::write(&signing_key, crate::keys::fixture_pem()).unwrap();
+    for file in [&catalog_path, &signing_key] {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    let env_path = scratch.path().join("env");
+    let mut inputs = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&env_path)
+        .unwrap();
+    for (key, value) in env.iter().copied().chain([
+        ("GOOGLE_CLIENT_ID", "fixture-google"),
+        ("GOOGLE_CLIENT_SECRET", "fixture-google-value"),
+        ("GRAFANA_OIDC_CLIENT_SECRET", "fixture-grafana-value"),
+        ("GRAFANA_API_CLIENT_SECRET", "fixture-machine-value"),
+    ]) {
+        writeln!(inputs, "{key}={value}").unwrap();
+    }
+    drop(inputs);
+    let status = Command::new("timeout")
+        .args(["--kill-after=2s", "20s", "docker", "--host", "unix:///var/run/docker.sock", "run", "--rm",
+            "--pull=never", "--platform=linux/amd64", "--network=none", "--log-driver=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+            "--entrypoint=/usr/local/bin/calcifer-authorization-server"])
+        .env_remove("DOCKER_CONTEXT")
+        .arg("--env-file").arg(env_path)
+        .arg("--mount").arg(format!("type=bind,src={},dst=/etc/calcifer/identity/clients.yaml,readonly", catalog_path.display()))
+        .arg("--mount").arg(format!("type=bind,src={},dst=/var/run/secrets/authorization-server/jwt-private-key.pem,readonly", signing_key.display()))
+        .args([image, "--check-config"])
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
+        .expect("could not run offline rollback image check");
+    assert_eq!(
+        status.code(),
+        Some(if legacy { 0 } else { 1 }),
+        "rollback image must accept legacy config and reject the per-user catalog"
+    );
+}
+
+fn rehearse_local_password_transition(work: &Path, candidate_image: &str) {
+    let rollback_image = match env::var("AUTH_LOCAL_ROLLBACK_IMAGE") {
+        Ok(image) => Some(image),
+        Err(env::VarError::NotPresent) => None,
+        Err(env::VarError::NotUnicode(_)) => panic!("AUTH_LOCAL_ROLLBACK_IMAGE must be valid text"),
+    };
+    let admin_password = crate::browser_sessions::random().unwrap();
+    let member_password = crate::browser_sessions::random().unwrap();
+    let admin_hash = bcrypt::hash(&admin_password, 4).unwrap();
+    let member_hash = crate::config::tests::fixture_argon_hash(member_password.as_bytes());
+    let catalog_path = work.join(BASE).join("clients.yaml");
+    let mut catalog = parse(&read(&catalog_path));
+    let baseline_email = text(&catalog["identity"]["users"]["administrator"], "email").to_owned();
+    catalog["identity"]["users"]["administrator"]["email"] = string(FIXTURE_ADMIN);
+    fs::write(&catalog_path, yaml_serde::to_string(&catalog).unwrap()).unwrap();
+    for (_, dir, _) in OVERLAYS {
+        let path = work.join(dir).join(CONFIG_PATCH);
+        let mut patch = parse(&read(&path));
+        if let Some(name) = patch["data"][LEGACY_USERNAME].as_str() {
+            assert!(
+                name.eq_ignore_ascii_case(&baseline_email),
+                "legacy profile must select the administrator"
+            );
+            patch["data"][LEGACY_USERNAME] = string(FIXTURE_ADMIN);
+        }
+        save(&path, &[patch]);
+        let mut secret = stub(IDENTITY, IDENTITY_KEYS);
+        secret["stringData"][LEGACY_HASH] = string(&admin_hash);
+        save(&work.join(dir).join(IDENTITY_FILE), &[secret]);
+    }
+    let legacy = render(work, "local-password legacy");
+    if let Some(image) = rollback_image.as_deref() {
+        for (role, _, _) in OVERLAYS {
+            let app = workload(&legacy[role][&key("Deployment", "authorization-server")]);
+            assert!(
+                image == text(app, "image"),
+                "AUTH_LOCAL_ROLLBACK_IMAGE must match the exact pinned {role} baseline"
+            );
+        }
+    }
+    for (role, _, _) in OVERLAYS {
+        check_password_profile(
+            &legacy[role],
+            &admin_password,
+            None,
+            rollback_image.as_deref(),
+        );
+    }
+    let legacy_catalog = read(&catalog_path);
+    let mut restore = Vec::new();
+    for (_, dir, _) in OVERLAYS {
+        let path = work.join(dir).join(IMAGE_PATCH);
+        let original = read(&path);
+        let mut patch = parse(&original);
+        workload_mut(&mut patch)["image"] = string(candidate_image);
+        save(&path, &[patch]);
+        restore.push((path, original));
+    }
+    let image_only = render(work, "local-password image only");
+    for (role, _, _) in OVERLAYS {
+        check_password_profile(&image_only[role], &admin_password, None, None);
+    }
+    let identity = &mut catalog["identity"];
+    identity["groups"]
+        .as_sequence_mut()
+        .unwrap()
+        .push(string("member"));
+    identity["users"]["administrator"]["local-username"] = string(FIXTURE_ADMIN);
+    identity["users"]["administrator"]["password-hash-env"] = string(ADMIN_HASH);
+    identity["users"]["member"] = yaml(
+        json!({"canonical-subject": "user:member", "groups": ["member"],
+        "local-username": "fixture-member", "authentication-methods": ["password"], "password-hash-env": MEMBER_HASH}),
+    );
+    fs::write(&catalog_path, yaml_serde::to_string(&catalog).unwrap()).unwrap();
+    for (_, dir, _) in OVERLAYS {
+        let path = work.join(dir).join(CONFIG_PATCH);
+        let original = read(&path);
+        let mut patch = parse(&original);
+        patch["data"]
+            .as_mapping_mut()
+            .unwrap()
+            .remove(string(LEGACY_USERNAME));
+        save(&path, &[patch]);
+        restore.push((path, original));
+        let path = work.join(dir).join(IDENTITY_FILE);
+        let original = read(&path);
+        let mut secret = stub(IDENTITY, IDENTITY_KEYS);
+        secret["stringData"][ADMIN_HASH] = string(&admin_hash);
+        secret["stringData"][MEMBER_HASH] = string(&member_hash);
+        save(&path, &[secret]);
+        restore.push((path, original));
+    }
+    let per_user = render(work, "local-password per-user");
+    for (role, _, _) in OVERLAYS {
+        assert_eq!(
+            text(
+                workload(&per_user[role][&key("Deployment", "authorization-server")]),
+                "image"
+            ),
+            candidate_image
+        );
+        check_password_profile(
+            &per_user[role],
+            &admin_password,
+            Some(&member_password),
+            rollback_image.as_deref(),
+        );
+    }
+    fs::write(catalog_path, legacy_catalog).unwrap();
+    for (path, original) in restore {
+        fs::write(path, original).unwrap();
+    }
+    let rolled_back = render(work, "local-password rollback");
+    assert!(
+        rolled_back == legacy,
+        "both profiles must restore the matched legacy image, catalog and Secret inputs"
+    );
+    for (role, _, _) in OVERLAYS {
+        check_password_profile(
+            &rolled_back[role],
+            &admin_password,
+            None,
+            rollback_image.as_deref(),
+        );
+    }
 }

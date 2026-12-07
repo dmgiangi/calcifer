@@ -4,7 +4,7 @@ use crate::{
     browser_sessions::{BrowserSessions, Method, Principal, SessionUnavailable},
     config::Config,
     google::{CALLBACK, Google, GoogleError},
-    interactive::{AuthorizationStore, CodeGrant, authorized_user, requires_google},
+    interactive::{AuthorizationStore, CodeGrant, authorized_user, catalog_user, requires_google},
     state::{Route, StateStore, unavailable, valid_id},
 };
 use argon2::PasswordVerifier;
@@ -208,14 +208,7 @@ async fn logged_in(
     Ok(BrowserSessions(route)
         .get(session_id(headers))
         .await?
-        .is_some_and(|principal| {
-            state.config.users.values().any(|user| {
-                user.canonical_subject == principal.subject
-                    && user
-                        .authentication_methods
-                        .contains(principal.method.name())
-            })
-        }))
+        .is_some_and(|principal| catalog_user(&state.config, &principal).is_some()))
 }
 
 async fn root(
@@ -291,58 +284,46 @@ async fn password_login(
     if !BrowserSessions(&route).valid_csrf(id, &form.csrf).await? {
         return Err(LoginError::Forbidden);
     }
-    let local = state
-        .config
-        .local_login
-        .as_ref()
-        .ok_or(LoginError::Forbidden)?;
-    let correct_user = local.username.eq_ignore_ascii_case(&form.username);
-    let user = state
-        .config
-        .users
-        .values()
-        .find(|user| {
-            user.email.eq_ignore_ascii_case(&local.username)
-                && user
-                    .authentication_methods
-                    .contains(Method::Password.name())
-        })
-        .ok_or(LoginError::Forbidden)?;
-    let principal = Principal {
-        subject: user.canonical_subject.clone(),
-        method: Method::Password,
-        auth_time: jsonwebtoken::get_current_timestamp(),
-    };
-    let work = Arc::clone(&state);
+    if state.config.local_login.is_none() {
+        return Err(LoginError::Forbidden);
+    }
+    let config = Arc::clone(&state.config);
     let permit = Arc::clone(&state.password_budget)
         .try_acquire_owned()
         .map_err(|_| LoginError::PasswordBusy)?;
-    let result = tokio::task::spawn_blocking(move || {
+    let subject = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let local = work
-            .config
-            .local_login
-            .as_ref()
-            .ok_or(LoginError::Forbidden)?;
-        Ok::<bool, LoginError>(verify_password(&local.password_hash, &form.password))
+        let local = config.local_login.as_ref()?;
+        let Some(credential) = local.credential(&form.username) else {
+            verify_password(local.dummy_hash(), "");
+            return None;
+        };
+        verify_password(&credential.password_hash, &form.password)
+            .then(|| credential.subject.clone())
     })
     .await
-    .map_err(|_| LoginError::Unavailable)??;
-    if !result || !correct_user {
+    .map_err(|_| LoginError::Unavailable)?;
+    let Some(subject) = subject else {
         audit_login(Method::Password, false);
         return redirect("/login?error");
-    }
+    };
+    let principal = Principal {
+        subject,
+        method: Method::Password,
+        auth_time: jsonwebtoken::get_current_timestamp(),
+    };
     finish_login(&state, &route, id, principal).await
 }
 
-fn verify_password(configured_hash: &str, password: &str) -> bool {
-    let (_, hash) = configured_hash
-        .split_once('}')
-        .unwrap_or(("", configured_hash));
+pub(crate) fn verify_password(hash: &str, password: &str) -> bool {
     if hash.starts_with("$argon2id$") {
         argon2::Argon2::default()
             .verify_password(password.as_bytes(), hash)
             .is_ok()
+    } else if password.len() >= 72 {
+        // bcrypt rejects overlong passwords before hashing; still do bounded work.
+        let _ = bcrypt::non_truncating_verify("", hash);
+        false
     } else {
         bcrypt::non_truncating_verify(password, hash).unwrap_or(false)
     }
@@ -596,21 +577,34 @@ async fn logout(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use argon2::PasswordHasher;
+    use crate::config::tests::{CATALOG, fixture, fixture_argon_hash};
 
     #[test]
     fn verifies_existing_bcrypt_and_argon2id_hash_formats() {
-        let input = "synthetic password";
-        let bcrypt = bcrypt::hash_with_salt(input, 4, [7; 16])
+        let input = crate::browser_sessions::random().unwrap();
+        let bcrypt = bcrypt::hash_with_result(&input, 4)
             .unwrap()
             .format_for_version(bcrypt::Version::TwoY);
-        let argon = argon2::Argon2::default()
-            .hash_password(input.as_bytes())
+        let argon = fixture_argon_hash(input.as_bytes());
+        for hash in [
+            format!("{{bcrypt}}{bcrypt}"),
+            format!("{{argon2@SpringSecurity_v5_8}}{argon}"),
+        ] {
+            let config = fixture(
+                CATALOG,
+                &[
+                    ("AUTH_LOCAL_LOGIN_ENABLED", "true"),
+                    ("AUTH_LOCAL_LOGIN_PASSWORD_HASH", &hash),
+                ],
+            )
             .unwrap();
-        let argon = format!("{{argon2@SpringSecurity_v5_8}}{argon}");
-        assert!(verify_password(&bcrypt, input));
-        assert!(verify_password(&argon, input));
-        assert!(!verify_password(&bcrypt, "different"));
-        assert!(!verify_password(&argon, "different"));
+            let local = config.local_login.unwrap();
+            let hash = &local
+                .credential("owner@example.test")
+                .unwrap()
+                .password_hash;
+            assert!(verify_password(hash, &input));
+            assert!(!verify_password(hash, "different"));
+        }
     }
 }

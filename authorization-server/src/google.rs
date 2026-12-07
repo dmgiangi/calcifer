@@ -163,8 +163,11 @@ fn catalog_principal(
         .users
         .values()
         .find(|user| {
-            user.email.eq_ignore_ascii_case(email)
-                && user.authentication_methods.contains(Method::Google.name())
+            user.authentication_methods.contains(Method::Google.name())
+                && user
+                    .email
+                    .as_deref()
+                    .is_some_and(|bound| bound.eq_ignore_ascii_case(email))
         })
         .ok_or(GoogleError::Denied)?;
     Ok(Principal {

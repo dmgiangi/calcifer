@@ -37,6 +37,8 @@ const REDIS_IMAGE: &str =
     "redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483";
 const EMAIL: &str = "admin@example.test";
 const SUBJECT: &str = "user:admin";
+const MEMBER_USERNAME: &str = "fixture-member";
+const MEMBER_SUBJECT: &str = "user:member";
 const CALLBACK: &str = "https://app.example.test/callback";
 const FORWARD_AUTH: &str = "/internal/traefik/forward-auth";
 const TOKEN: &str = "/oauth2/token";
@@ -507,6 +509,8 @@ struct AuthFixture {
     catalog: Value,
     password: String,
     hash: String,
+    member_password: String,
+    member_hash: String,
     app_secret: String,
     grafana_oidc: String,
     machine_secret: String,
@@ -519,6 +523,7 @@ struct AuthFixture {
 impl AuthFixture {
     fn new(issuer: String) -> Self {
         let password = random();
+        let member_password = random();
         Self {
             issuer,
             catalog: json!({"identity": {
@@ -530,6 +535,8 @@ impl AuthFixture {
             }}),
             hash: bcrypt::hash(&password, 4).expect("hash fixture password"),
             password,
+            member_hash: crate::config::tests::fixture_argon_hash(member_password.as_bytes()),
+            member_password,
             app_secret: random(),
             grafana_oidc: random(),
             machine_secret: random(),
@@ -574,7 +581,15 @@ impl AuthFixture {
     fn config(&self, port: u16, role: Role, recovery: bool) -> Config {
         let port = port.to_string();
         let mut settings = self.env(&port, role, (RUST_USER, &self.rust_redis));
+        settings.retain(|(key, _)| {
+            !matches!(
+                *key,
+                "AUTH_LOCAL_LOGIN_USERNAME" | "AUTH_LOCAL_LOGIN_PASSWORD_HASH"
+            )
+        });
         settings.extend([
+            ("FIXTURE_ADMIN_HASH", self.hash.as_str()),
+            ("FIXTURE_MEMBER_HASH", self.member_hash.as_str()),
             ("AUTH_STATE_REDIS_NAMESPACE", "auth-rust"),
             ("AUTH_STATE_FAILURE_THRESHOLD", "2"),
         ]);
@@ -590,11 +605,36 @@ impl AuthFixture {
         } else {
             settings.push(("AUTH_STATE_PROBE", "1h"));
         }
-        fixture(&self.catalog.to_string(), &settings)
+        let mut catalog = self.catalog.clone();
+        let identity = &mut catalog["identity"];
+        identity["groups"] = json!(["admin", "member"]);
+        identity["users"]["fixture"]["local-username"] = json!(EMAIL);
+        identity["users"]["fixture"]["password-hash-env"] = json!("FIXTURE_ADMIN_HASH");
+        identity["users"]["member"] = json!({"canonical-subject": MEMBER_SUBJECT,
+            "groups": ["member"], "authentication-methods": ["password"],
+            "local-username": MEMBER_USERNAME, "password-hash-env": "FIXTURE_MEMBER_HASH"});
+        identity["clients"]["app"]["allowed-groups"] = json!(["admin", "member"]);
+        fixture(&catalog.to_string(), &settings)
     }
 
     async fn role(&self, listener: TcpListener, port: u16, role: Role, recovery: bool) -> Server {
-        serve(self.config(port, role, recovery), listener, None).await
+        // Even an unexpected Google request is confined to loopback.
+        serve(self.config(port, role, recovery), listener, Some(0)).await
+    }
+
+    async fn member_login(&self, browser: &Browser, base: &str, password: &str) -> Reply {
+        let (name, token) = csrf(browser, base).await;
+        browser
+            .post(
+                base,
+                "/login",
+                &[
+                    ("username", MEMBER_USERNAME),
+                    ("password", password),
+                    (&name, &token),
+                ],
+            )
+            .await
     }
 
     async fn login(&self, browser: &Browser, base: &str, name: &str, token: &str) {
@@ -806,20 +846,32 @@ async fn check_connected(diagnostics: &Path) {
     let mut redis = RedisFixture::start().await;
     let relay = Relay::start(redis.port).await;
     let cloud_listener = listen().await;
-    let home_listener = listen().await;
     let cloud_addr = cloud_listener.local_addr().unwrap();
-    let home_addr = home_listener.local_addr().unwrap();
     let auth = AuthFixture::new(base(&cloud_listener));
     redis.seed_acl(&auth).await;
     check_acl(&mut redis, &auth).await;
     let seeded: String = redis.run(&["SET", JAVA_KEY, "untouched"]).await;
     assert_eq!(seeded, "OK");
 
-    let home = auth
-        .role(home_listener, relay.port, Role::Home, false)
-        .await;
     let cloud = auth
         .role(cloud_listener, relay.port, Role::Cloud, false)
+        .await;
+    let cloud_only = Browser::new();
+    let (name, token) = csrf(&cloud_only, &cloud.base).await;
+    auth.login(&cloud_only, &cloud.base, &name, &token).await;
+    let cloud_only_code = auth.code(&cloud_only, &cloud.base, "openid email").await;
+    let cloud_only_token = access_token(&auth.exchange(&cloud.base, &cloud_only_code).await);
+    let cloud_admin = bearer(&cloud.base, "/userinfo", &cloud_only_token)
+        .await
+        .json(200);
+    assert_eq!(cloud_admin["sub"], SUBJECT);
+    assert_eq!(cloud_admin["groups"], json!(["admin"]));
+    assert_eq!(cloud_admin["roles"], json!(["admin"]));
+
+    let home_listener = listen().await;
+    let home_addr = home_listener.local_addr().unwrap();
+    let home = auth
+        .role(home_listener, relay.port, Role::Home, false)
         .await;
     let client = Browser::new();
     let (name, token) = csrf(&client, &cloud.base).await;
@@ -881,6 +933,40 @@ async fn check_connected(diagnostics: &Path) {
             "both roles read the persisted authorization"
         );
     }
+    let connected_member = Browser::new();
+    redirect(
+        &auth
+            .member_login(&connected_member, &cloud.base, &auth.password)
+            .await,
+        &cloud.base,
+        "/login?error",
+        "member must reject administrator password",
+    );
+    redirect(
+        &auth
+            .member_login(&connected_member, &cloud.base, &auth.member_password)
+            .await,
+        &cloud.base,
+        "/",
+        "member signs in on Cloud",
+    );
+    let member_code = auth
+        .code(&connected_member, &home.base, "openid email")
+        .await;
+    let member_token = access_token(&auth.exchange(&cloud.base, &member_code).await);
+    let connected_member_profile = bearer(&cloud.base, "/userinfo", &member_token)
+        .await
+        .json(200);
+    assert_eq!(
+        connected_member_profile,
+        json!({"sub": MEMBER_SUBJECT, "groups": ["member"], "roles": ["member"]})
+    );
+    assert_eq!(
+        bearer(&home.base, "/userinfo", &member_token)
+            .await
+            .json(200),
+        connected_member_profile
+    );
     let expired = auth.code(&client, &home.base, "openid email").await;
     let expired_key = format!("auth-rust:g:1:code:{expired}");
     expire(&mut redis, &expired_key).await;
@@ -939,9 +1025,29 @@ async fn check_connected(diagnostics: &Path) {
     assert_eq!(
         bearer(&home.base, "/userinfo", &local_token)
             .await
-            .json(200)["sub"],
-        SUBJECT,
-        "Home reads its local authorization"
+            .json(200),
+        cloud_admin,
+        "isolated Home issues the same administrator identity and claims as Cloud"
+    );
+    let isolated_member = Browser::new();
+    redirect(
+        &auth
+            .member_login(&isolated_member, &home.base, &auth.member_password)
+            .await,
+        &home.base,
+        "/",
+        "member signs in on isolated Home",
+    );
+    let isolated_member_code = auth
+        .code(&isolated_member, &home.base, "openid email")
+        .await;
+    let isolated_member_token =
+        access_token(&auth.exchange(&home.base, &isolated_member_code).await);
+    assert_eq!(
+        bearer(&home.base, "/userinfo", &isolated_member_token)
+            .await
+            .json(200),
+        connected_member_profile
     );
     assert!(
         redis.keys("auth-rust:g:2:*").await == connected_keys,
@@ -980,6 +1086,7 @@ async fn check_connected(diagnostics: &Path) {
         "authorization_state_transition",
         "authorization_state_recovery",
         "authentication_success",
+        "authentication_failure",
         "forward_auth_outcome",
     ] {
         assert!(
@@ -994,6 +1101,17 @@ async fn check_connected(diagnostics: &Path) {
         EMAIL,
         SUBJECT,
         &auth.password,
+        &auth.hash,
+        &cloud_only_code,
+        &cloud_only_token,
+        MEMBER_USERNAME,
+        MEMBER_SUBJECT,
+        &auth.member_password,
+        &auth.member_hash,
+        &member_code,
+        &member_token,
+        &isolated_member_code,
+        &isolated_member_token,
         &auth.app_secret,
         &auth.rust_redis,
         &auth.java_redis,

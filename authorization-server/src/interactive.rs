@@ -84,9 +84,10 @@ impl AuthorizationStore<'_> {
         let jti = self.0.id()?;
         let ttl = client.token_ttl(config.state.access_token_ttl);
         let (iat, exp) = token_times(ttl).ok_or(TokenError::ServerError)?;
-        let claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.effective_audience()],
+        let mut claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.effective_audience()],
             "iat": iat, "nbf": iat, "exp": exp, "jti": jti, "scope": grant.scopes,
-            "groups": user.groups, "roles": effective_roles(user), "email": user.email, "email_verified": true});
+            "groups": user.groups, "roles": effective_roles(user)});
+        add_email_claims(&mut claims, user);
         let access_token = config
             .signing_key
             .sign(&claims)
@@ -101,7 +102,8 @@ impl AuthorizationStore<'_> {
             let (iat, expires) = token_times(ID_TOKEN_TTL).ok_or(TokenError::ServerError)?;
             let mut claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.id],
                 "iat": iat, "exp": expires, "azp": client.id, "auth_time": grant.principal.auth_time,
-                "groups": user.groups, "roles": effective_roles(user), "email": user.email, "email_verified": true});
+                "groups": user.groups, "roles": effective_roles(user)});
+            add_email_claims(&mut claims, user);
             if let Some(nonce) = grant.nonce {
                 claims["nonce"] = json!(nonce);
             }
@@ -168,8 +170,7 @@ impl AuthorizationStore<'_> {
         }
         let mut body = json!({"sub": user.canonical_subject, "groups": user.groups, "roles": effective_roles(user)});
         if grant.scopes.contains("email") {
-            body["email"] = json!(user.email);
-            body["email_verified"] = json!(true);
+            add_email_claims(&mut body, user);
         }
         Ok(Some(body))
     }
@@ -224,7 +225,16 @@ fn effective_roles(user: &User) -> &BTreeSet<String> {
     }
 }
 
-fn catalog_user<'a>(config: &'a Config, principal: &Principal) -> Option<&'a User> {
+fn add_email_claims(claims: &mut Value, user: &User) {
+    if let Some(email) = &user.email {
+        claims["email"] = json!(email);
+        // This reflects the catalog's trusted Google binding, not the method
+        // of this session. A local-only email has no verified binding.
+        claims["email_verified"] = json!(user.authentication_methods.contains("google"));
+    }
+}
+
+pub(crate) fn catalog_user<'a>(config: &'a Config, principal: &Principal) -> Option<&'a User> {
     let user = config.users.values().find(|user| {
         user.canonical_subject == principal.subject
             && user
@@ -235,7 +245,7 @@ fn catalog_user<'a>(config: &'a Config, principal: &Principal) -> Option<&'a Use
         && !config
             .local_login
             .as_ref()
-            .is_some_and(|local| user.email.eq_ignore_ascii_case(&local.username))
+            .is_some_and(|local| local.allows_subject(&principal.subject))
     {
         return None;
     }
@@ -341,6 +351,56 @@ mod tests {
                 .filter(|ok| *ok)
                 .count(),
             1
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_password_access_rechecks_sessions_codes_and_userinfo() {
+        let hash = bcrypt::hash("dummy input", 4).unwrap();
+        let catalog = CATALOG.replace(
+            "[password, google]",
+            "[password]\n      local-username: owner\n      password-hash-env: OWNER_HASH",
+        );
+        let enabled = fixture(
+            &catalog,
+            &[("AUTH_LOCAL_LOGIN_ENABLED", "true"), ("OWNER_HASH", &hash)],
+        )
+        .unwrap();
+        let disabled = fixture(&catalog, &[("OWNER_HASH", &hash)]).unwrap();
+        let backend = StateStore::local().unwrap();
+        let route = backend.route().await.unwrap();
+        let store = AuthorizationStore(&route);
+        let password_grant = || {
+            let mut grant = grant();
+            grant.principal.method = Method::Password;
+            grant.scopes.insert("email".into());
+            grant
+        };
+        assert!(catalog_user(&disabled, &password_grant().principal).is_none());
+        let code = store.new_code(password_grant()).await.unwrap();
+        assert!(
+            store
+                .exchange(&disabled, &disabled.clients["app"], redemption(&code))
+                .await
+                .is_err()
+        );
+        let tokens = store
+            .exchange(&enabled, &enabled.clients["app"], redemption(&code))
+            .await
+            .unwrap();
+        let profile = store
+            .userinfo(&enabled, &tokens.access_token)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(profile["email"], "owner@example.test");
+        assert_eq!(profile["email_verified"], false);
+        assert!(
+            store
+                .userinfo(&disabled, &tokens.access_token)
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 
