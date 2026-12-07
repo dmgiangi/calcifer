@@ -26,6 +26,10 @@ identity:
         - openid
         - hibi.time.read
         - offline_access
+      scope-descriptions:
+        openid: Identify your account to Hibi when you sign in.
+        hibi.time.read: Read the current time from the Hibi server.
+        offline_access: Renew access without signing in again, even after closing Hibi.
       grant-types:
         - authorization_code
         - refresh_token
