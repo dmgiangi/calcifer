@@ -1,0 +1,182 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hibi-postgres-backup
+  namespace: hibi
+spec:
+  schedule: "30 3 * * *"
+  timeZone: Europe/Rome
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: hibi-postgres-backup
+        spec:
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: pg-dump
+              image: docker.io/library/postgres:16.16-bookworm@sha256:d755a91aff87574a57060f86ecc0d55f83ccb51ceec6ec6f904c1210d018d998
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  umask 077
+                  fail() { printf '%s\n' "$1" >&2; exit 1; }
+                  trap 'rm -f "$PGPASSFILE" /tmp/archive.list' EXIT
+                  # Kubelet makes the source group-readable; libpq requires a private copy.
+                  install -m 0600 /run/hibi-postgres-backup/pgpass "$PGPASSFILE" 2>/dev/null || fail 'Could not stage PostgreSQL credentials.'
+                  mkdir -m 0700 /staging/snapshot
+                  cd /staging/snapshot
+                  pg_dump --no-password --format=custom --schema=hibi --file=hibi.dump >/dev/null 2>&1 || fail 'PostgreSQL dump failed.'
+                  # Refuse a dump taken before the SQLx ledger exists.
+                  pg_restore --list hibi.dump >/tmp/archive.list 2>/dev/null &&
+                    grep -Eq '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA hibi _sqlx_migrations ' /tmp/archive.list || fail 'Archive is unreadable or missing the SQLx ledger.'
+                  sha256sum hibi.dump > SHA256SUMS
+              env:
+                - name: PGHOST
+                  value: hibi-postgres.hibi.svc.cluster.local
+                - name: PGPORT
+                  value: "5432"
+                - name: PGUSER
+                  value: hibi_backup
+                - name: PGDATABASE
+                  value: hibi
+                - name: PGSSLMODE
+                  value: verify-full
+                - name: PGGSSENCMODE
+                  value: disable
+                - name: PGSSLROOTCERT
+                  value: /etc/hibi-postgres-ca/ca.crt
+                - name: PGPASSFILE
+                  value: /tmp/pgpass
+                - name: PGCONNECT_TIMEOUT
+                  value: "10"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 64Mi
+                limits:
+                  cpu: "1"
+                  memory: 512Mi
+              volumeMounts:
+                - name: pgpass
+                  mountPath: /run/hibi-postgres-backup
+                  readOnly: true
+                - name: postgres-ca
+                  mountPath: /etc/hibi-postgres-ca
+                  readOnly: true
+                - name: postgres-tmp
+                  mountPath: /tmp
+                - name: staging
+                  mountPath: /staging
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  umask 077
+                  fail() { printf '%s\n' "$1" >&2; exit 1; }
+                  cd /staging/snapshot
+                  sha256sum -c SHA256SUMS >/dev/null 2>&1 || fail 'Staged archive checksum failed.'
+                  [ -n "$AZURE_ACCOUNT_SAS" ] && [ -n "$RESTIC_PASSWORD" ] || fail 'Required Restic credentials are empty.'
+
+                  status=0
+                  restic cat config >/dev/null 2>&1 || status=$?
+                  case "$status" in
+                    0) ;;
+                    # Restic documents 10 as repository does not exist.
+                    10) restic init >/dev/null 2>&1 || fail 'Restic repository initialization failed.' ;;
+                    *) fail 'Restic repository probe failed; initialization skipped.' ;;
+                  esac
+
+                  restic backup --json --quiet --host calcifer-cloud --tag hibi-postgres /staging/snapshot \
+                    >/tmp/backup-result 2>/dev/null || fail 'Restic backup failed.'
+                  # Only emit a validated snapshot ID, never the original Restic output.
+                  snapshot_id=$(sed -n '$s/^{"message_type":"summary",.*"snapshot_id":"\([0-9a-f]\{64\}\)".*$/\1/p' /tmp/backup-result)
+                  [ -n "$snapshot_id" ] || fail 'Restic did not report a snapshot ID.'
+                  restic forget --host calcifer-cloud --tag hibi-postgres --path /staging/snapshot --keep-daily 7 --prune \
+                    >/dev/null 2>&1 || fail 'Restic retention failed.'
+                  printf 'Restic snapshot: %s\n' "$snapshot_id"
+              env:
+                - name: HTTPS_PROXY
+                  value: http://hibi-postgres-backup-proxy.hibi.svc.cluster.local:3128
+                - name: AZURE_ACCOUNT_NAME
+                  value: stcalciferbackupitn
+                - name: RESTIC_REPOSITORY
+                  value: azure:hibi-postgres-backups:/restic
+                - name: RESTIC_CACHE_DIR
+                  value: /tmp/restic-cache
+                - name: AZURE_ACCOUNT_SAS
+                  valueFrom:
+                    secretKeyRef:
+                      name: hibi-postgres-backup
+                      key: azure-sas
+                - name: RESTIC_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: hibi-postgres-backup
+                      key: restic-password
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              volumeMounts:
+                - name: staging
+                  mountPath: /staging
+                  readOnly: true
+                - name: restic-tmp
+                  mountPath: /tmp
+          volumes:
+            - name: pgpass
+              secret:
+                secretName: hibi-postgres-backup
+                defaultMode: 0440
+                items:
+                  - key: pgpass
+                    path: pgpass
+            - name: postgres-ca
+              configMap:
+                name: hibi-postgres-ca
+                items:
+                  - key: ca.crt
+                    path: ca.crt
+            - name: staging
+              emptyDir:
+                sizeLimit: 10Gi
+            - name: postgres-tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 16Mi
+            - name: restic-tmp
+              emptyDir:
+                sizeLimit: 1Gi
