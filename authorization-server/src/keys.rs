@@ -38,8 +38,17 @@ impl SigningKey {
     }
 
     pub fn sign(&self, claims: &impl Serialize) -> jsonwebtoken::errors::Result<String> {
+        self.sign_with_type(claims, "JWT")
+    }
+
+    pub(crate) fn sign_with_type(
+        &self,
+        claims: &impl Serialize,
+        typ: &str,
+    ) -> jsonwebtoken::errors::Result<String> {
         let mut header = Header::new(Algorithm::RS256);
         header.kid = Some(KEY_ID.to_owned());
+        header.typ = Some(typ.to_owned());
         encode(&header, claims, &self.encoding)
     }
 

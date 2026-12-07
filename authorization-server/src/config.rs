@@ -70,7 +70,7 @@ pub struct User {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Client {
     pub id: String,
-    pub secret: String,
+    pub secret: Option<String>,
     #[serde(default)]
     pub redirect_uris: BTreeSet<String>,
     pub scopes: BTreeSet<String>,
@@ -89,6 +89,10 @@ pub struct Client {
 }
 
 impl Client {
+    pub fn is_public(&self) -> bool {
+        self.authentication_methods.contains("none")
+    }
+
     pub(crate) fn effective_audience(&self) -> &str {
         self.audience
             .as_deref()
@@ -197,8 +201,11 @@ impl Config {
             .into_values()
             .chain([grafana, grafana_api])
         {
-            client.secret = resolve_secret(&env, client.secret)?;
             validate_client(&mut client, &catalog.groups, &subjects)?;
+            client.secret = client
+                .secret
+                .map(|secret| resolve_secret(&env, secret))
+                .transpose()?;
             if clients.insert(client.id.clone(), client).is_some() {
                 return Err(ConfigError("duplicate OAuth client ID"));
             }
@@ -514,7 +521,17 @@ fn validate_client(
             .authentication_methods
             .insert("client_secret_basic".into());
     }
+    let public = client.is_public();
+    let invalid_auth = if public {
+        client.secret.is_some()
+            || client.authentication_methods.len() != 1
+            || client.grant_types != entries(&["authorization_code"])
+            || !client.require_proof_key
+    } else {
+        client.secret.is_none()
+    };
     if client.id.trim().is_empty()
+        || invalid_auth
         || client.grant_types.is_empty()
         || !client
             .grant_types
@@ -528,14 +545,18 @@ fn validate_client(
         || !client.authentication_methods.iter().all(|method| {
             matches!(
                 method.as_str(),
-                "client_secret_basic" | "client_secret_post"
+                "client_secret_basic" | "client_secret_post" | "none"
             )
         })
         || (interactive && client.redirect_uris.is_empty())
-        || client
-            .redirect_uris
-            .iter()
-            .any(|uri| uri.contains('*') || http_uri(uri).is_none())
+        || client.redirect_uris.iter().any(|uri| {
+            uri.contains('*')
+                || if public {
+                    !native_redirect(uri)
+                } else {
+                    http_uri(uri).is_none()
+                }
+        })
         || client
             .access_token_ttl
             .as_deref()
@@ -556,6 +577,27 @@ fn validate_client(
         ));
     }
     Ok(())
+}
+
+// A native redirect is an HTTPS App Link or a reverse-domain private
+// scheme with an absolute path. Matching uses the exact registration.
+fn native_redirect(uri: &str) -> bool {
+    use openidconnect::url::Url;
+    let Ok(url) = Url::parse(uri) else {
+        return false;
+    };
+    if url.fragment().is_some() || url.query().is_some() || url.as_str() != uri {
+        return false;
+    }
+    if url.scheme() == "https" {
+        return url.host().is_some() && url.username().is_empty() && url.password().is_none();
+    }
+    url.scheme().contains('.')
+        && url.host().is_none()
+        && !url.cannot_be_a_base()
+        && url.path().starts_with('/')
+        && !url.path().starts_with("//")
+        && url.path().len() > 1
 }
 
 fn entries(values: &[&str]) -> BTreeSet<String> {
@@ -596,7 +638,7 @@ fn grafana_client(
     }
     Ok(Client {
         id,
-        secret,
+        secret: Some(secret),
         redirect_uris,
         scopes,
         grant_types,
@@ -777,13 +819,61 @@ identity:
         assert_eq!(config.users["owner"].canonical_subject, "user:owner");
         assert_eq!(config.clients.len(), 3);
         let app = &config.clients["app"];
-        assert_eq!(app.secret, "fixture-app");
+        assert_eq!(app.secret.as_deref(), Some("fixture-app"));
         assert!(app.require_proof_key);
         assert!(app.authentication_methods.contains("client_secret_post"));
         assert!(config.clients["grafana"].allowed_groups.contains("admin"));
         assert!(config.clients["grafana-api"].scopes.contains("grafana.api"));
         assert!(config.state.redis.is_none());
         assert!(config.local_login.is_none());
+    }
+
+    #[test]
+    fn public_native_registration_is_explicit_and_code_only() {
+        let native = r#"
+    native:
+      id: fixture-native
+      redirect-uris: [test.example.native:/oauth2/callback, https://native.example.test/oauth2/callback]
+      scopes: [openid, sample.read]
+      audience: fixture-native-resource
+      grant-types: [authorization_code]
+      authentication-methods: [none]
+      require-proof-key: true
+      allowed-groups: [guest]
+"#;
+        let config = fixture(&format!("{CATALOG}{native}"), &[]).unwrap();
+        assert!(config.clients["fixture-native"].is_public());
+        for (original, replacement) in [
+            (
+                "id: fixture-native",
+                "id: fixture-native\n      secret: unused",
+            ),
+            ("[none]", "[none, client_secret_post]"),
+            ("[none]", "[client_secret_basic]"),
+            (
+                "[authorization_code]",
+                "[authorization_code, client_credentials]",
+            ),
+            ("[authorization_code]", "[refresh_token]"),
+            ("require-proof-key: true", "require-proof-key: false"),
+            (
+                "[test.example.native:/oauth2/callback, https://native.example.test/oauth2/callback]",
+                "[]",
+            ),
+            ("test.example.native:/oauth2/callback", "relative/callback"),
+            (
+                "test.example.native:/oauth2/callback",
+                "test.example.native:/oauth2/*",
+            ),
+        ] {
+            assert!(
+                fixture(
+                    &format!("{CATALOG}{}", native.replace(original, replacement)),
+                    &[]
+                )
+                .is_err()
+            );
+        }
     }
 
     #[test]

@@ -788,6 +788,199 @@ async fn per_user_password_flow_binds_credentials_claims_and_client_policy() {
     }
 }
 
+#[tokio::test]
+async fn public_native_client_binds_pkce_redirect_identity_and_access_token() {
+    const CLIENT: &str = "fixture-native";
+    const PEER: &str = "fixture-native-peer";
+    const CALLBACK: &str = "test.example.native:/oauth2/callback";
+    const OTHER_CALLBACK: &str = "test.example.native:/oauth2/alternate";
+    const AUDIENCE: &str = "fixture-native-resource";
+    const SCOPE: &str = "openid sample.read";
+    let registration = |id| {
+        json!({
+            "id": id, "redirect-uris": [CALLBACK, OTHER_CALLBACK],
+            "scopes": ["openid", "sample.read", "sample.write"],
+            "grant-types": ["authorization_code"], "authentication-methods": ["none"],
+            "require-proof-key": true, "audience": AUDIENCE, "allowed-groups": ["members"],
+        })
+    };
+    let user = |name, group, reference| {
+        json!({"canonical-subject": format!("user:{name}"), "groups": [group],
+            "authentication-methods": ["password"], "local-username": name,
+            "password-hash-env": reference})
+    };
+    let catalog = json!({"identity": {
+        "groups": ["admin", "members", "guests"],
+        "users": {
+            "member": user("member", "members", "MEMBER_HASH"),
+            "denied": user("denied", "guests", "DENIED_HASH"),
+        },
+        "clients": {"native": registration(CLIENT), "peer": registration(PEER)},
+    }});
+    let listener = listen().await;
+    let origin = base(&listener);
+    let member = random().unwrap();
+    let denied = random().unwrap();
+    let member_hash = bcrypt::hash(&member, 4).unwrap();
+    let denied_hash = bcrypt::hash(&denied, 4).unwrap();
+    let server = serve(
+        fixture(
+            &catalog.to_string(),
+            &[
+                ("AUTH_ISSUER", &origin),
+                ("AUTH_LOCAL_LOGIN_ENABLED", "true"),
+                ("MEMBER_HASH", &member_hash),
+                ("DENIED_HASH", &denied_hash),
+            ],
+        ),
+        listener,
+        None,
+    )
+    .await;
+    let base = &server.base;
+    let browser = Browser::new();
+    let discovery = browser
+        .get(base, "/.well-known/openid-configuration")
+        .await
+        .json(200);
+    assert!(
+        discovery["token_endpoint_auth_methods_supported"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("none"))
+    );
+    let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+    let request = Authorization {
+        client: CLIENT,
+        callback: CALLBACK,
+        scope: SCOPE,
+        challenge: Some(challenge.as_str()),
+        prompt: None,
+    };
+    let missing = Authorization {
+        challenge: None,
+        ..request
+    };
+    assert_eq!(
+        redirect_params(missing.request(&browser, base).await, CALLBACK)["error"],
+        "invalid_request"
+    );
+    assert_eq!(
+        redirect_params(
+            browser
+                .get(base, &request.path().replace("=S256", "=plain"))
+                .await,
+            CALLBACK
+        )["error"],
+        "invalid_request"
+    );
+    let mismatched = Authorization {
+        callback: "test.example.native:/oauth2/callback/",
+        ..request
+    };
+    assert_eq!(mismatched.request(&browser, base).await.status, 400);
+    redirect(request.request(&browser, base).await, base, "/login");
+    redirect(
+        log_in_as(&browser, base, "denied", &denied).await,
+        base,
+        &request.path(),
+    );
+    assert_denied(request, &browser, base).await;
+    let browser = Browser::new();
+    redirect(request.request(&browser, base).await, base, "/login");
+    redirect(
+        log_in_as(&browser, base, "member", &member).await,
+        base,
+        &request.path(),
+    );
+    let code = request.code(&browser, base).await;
+    let exchange = async |id: &str, callback: &str, verifier: &str| {
+        browser
+            .post(
+                base,
+                "/oauth2/token",
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("client_id", id),
+                    ("code", &code),
+                    ("redirect_uri", callback),
+                    ("code_verifier", verifier),
+                ],
+            )
+            .await
+    };
+    assert_eq!(
+        exchange(PEER, CALLBACK, verifier.secret()).await.json(400)["error"],
+        "invalid_grant",
+        "a different registered client cannot redeem the code"
+    );
+    for callback in [mismatched.callback, OTHER_CALLBACK] {
+        assert_eq!(
+            exchange(CLIENT, callback, verifier.secret())
+                .await
+                .json(400)["error"],
+            "invalid_grant",
+            "the code is bound to the exact redirect even when an alternate is registered"
+        );
+    }
+    assert_eq!(
+        exchange(CLIENT, CALLBACK, challenge.as_str())
+            .await
+            .json(400)["error"],
+        "invalid_grant"
+    );
+    assert_eq!(
+        browser
+            .post(
+                base,
+                "/oauth2/token",
+                &[("grant_type", "client_credentials"), ("client_id", CLIENT)]
+            )
+            .await
+            .json(400)["error"],
+        "unauthorized_client"
+    );
+    let tokens = exchange(CLIENT, CALLBACK, verifier.secret())
+        .await
+        .json(200);
+    assert_eq!(
+        exchange(CLIENT, CALLBACK, verifier.secret())
+            .await
+            .json(400)["error"],
+        "invalid_grant"
+    );
+    let key = jwk(&browser, base).await;
+    let access = claims(
+        &key,
+        &tokens["access_token"],
+        &origin,
+        AUDIENCE,
+        "user:member",
+    );
+    assert_eq!(access["client_id"], CLIENT);
+    assert_eq!(access["scope"], SCOPE);
+    assert_eq!(tokens["scope"], SCOPE);
+    assert!(access.get("email").is_none());
+    assert_eq!(
+        decode_header(tokens["access_token"].as_str().unwrap())
+            .unwrap()
+            .typ
+            .as_deref(),
+        Some("at+jwt")
+    );
+    let id = claims(&key, &tokens["id_token"], &origin, CLIENT, "user:member");
+    assert_eq!(id["nonce"], Authorization::NONCE);
+    assert!(id.get("client_id").is_none());
+    assert!(id.get("scope").is_none());
+    assert_eq!(
+        decode_header(tokens["id_token"].as_str().unwrap())
+            .unwrap()
+            .typ
+            .as_deref(),
+        Some("JWT")
+    );
+}
+
 async fn assert_denied(request: Authorization<'_>, browser: &Browser, base: &str) {
     let params = redirect_params(request.request(browser, base).await, request.callback);
     assert_eq!(params["error"], "access_denied");
@@ -891,6 +1084,24 @@ async fn discovery_oidc_tokens_userinfo_and_machine_forward_auth() {
     );
 
     let code = authorize.code(&browser, base).await;
+    assert_eq!(
+        browser
+            .post(
+                base,
+                "/oauth2/token",
+                &[
+                    ("grant_type", "authorization_code"),
+                    ("client_id", APP),
+                    ("code", &code),
+                    ("redirect_uri", APP_CALLBACK),
+                    ("code_verifier", verifier.secret()),
+                ],
+            )
+            .await
+            .json(401)["error"],
+        "invalid_client",
+        "the confidential browser client cannot exchange without authentication"
+    );
     let exchange =
         |code, verifier| authorize.exchange(&browser, base, code, verifier, "client_secret_post");
     let tokens = exchange(&code, &verifier).await.json(200);
@@ -950,6 +1161,22 @@ async fn discovery_oidc_tokens_userinfo_and_machine_forward_auth() {
         )
         .await
     }
+    assert_eq!(
+        browser
+            .post(
+                base,
+                "/oauth2/token",
+                &[
+                    ("grant_type", "client_credentials"),
+                    ("client_id", "grafana-api"),
+                    ("scope", "grafana.api"),
+                ],
+            )
+            .await
+            .json(401)["error"],
+        "invalid_client",
+        "the confidential machine client cannot exchange without authentication"
+    );
     let invalid_credentials = browser
         .send(
             Method::POST,

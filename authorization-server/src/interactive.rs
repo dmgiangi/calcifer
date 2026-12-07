@@ -55,6 +55,7 @@ impl AuthorizationStore<'_> {
         let grant = &record.value;
         if grant.client_id != client.id
             || grant.redirect != request.redirect
+            || !client.redirect_uris.contains(request.redirect)
             || (client.require_proof_key && grant.challenge.is_none())
             || !valid_pkce(grant.challenge.as_deref(), request.verifier)
             || !grant.scopes.is_subset(&client.scopes)
@@ -84,20 +85,29 @@ impl AuthorizationStore<'_> {
         let jti = self.0.id()?;
         let ttl = client.token_ttl(config.state.access_token_ttl);
         let (iat, exp) = token_times(ttl).ok_or(TokenError::ServerError)?;
-        let mut claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.effective_audience()],
-            "iat": iat, "nbf": iat, "exp": exp, "jti": jti, "scope": grant.scopes,
-            "groups": user.groups, "roles": effective_roles(user)});
-        add_email_claims(&mut claims, user);
-        let access_token = config
-            .signing_key
-            .sign(&claims)
-            .map_err(|_| TokenError::ServerError)?;
         let scope = grant
             .scopes
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>()
             .join(" ");
+        let mut claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.effective_audience()],
+            "iat": iat, "nbf": iat, "exp": exp, "jti": jti});
+        let typ = if client.is_public() {
+            claims["client_id"] = json!(client.id);
+            claims["scope"] = json!(scope);
+            "at+jwt"
+        } else {
+            claims["scope"] = json!(grant.scopes);
+            claims["groups"] = json!(user.groups);
+            claims["roles"] = json!(effective_roles(user));
+            add_email_claims(&mut claims, user);
+            "JWT"
+        };
+        let access_token = config
+            .signing_key
+            .sign_with_type(&claims, typ)
+            .map_err(|_| TokenError::ServerError)?;
         let id_token = if grant.scopes.contains("openid") {
             let (iat, expires) = token_times(ID_TOKEN_TTL).ok_or(TokenError::ServerError)?;
             let mut claims = json!({"iss": config.issuer, "sub": user.canonical_subject, "aud": [client.id],
@@ -401,6 +411,47 @@ mod tests {
                 .await
                 .unwrap()
                 .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn public_client_policy_is_rechecked_before_redeeming_code() {
+        let catalog = CATALOG
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("secret:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .replace("[client_secret_post]", "[none]")
+            .replace("allowed-subjects: [user:owner]", "allowed-groups: [admin]");
+        let allowed = fixture(&catalog, &[]).unwrap();
+        let backend = StateStore::local().unwrap();
+        let route = backend.route().await.unwrap();
+        let store = AuthorizationStore(&route);
+        let code = store.new_code(grant()).await.unwrap();
+        for (policy, reason) in [
+            ("allowed-groups: [guest]", "group no longer allowed"),
+            (
+                "allowed-groups: [admin]\n      required-authentication-method: password",
+                "Google provenance no longer allowed",
+            ),
+        ] {
+            let restricted =
+                fixture(&catalog.replace("allowed-groups: [admin]", policy), &[]).unwrap();
+            assert!(
+                matches!(
+                    store
+                        .exchange(&restricted, &restricted.clients["app"], redemption(&code))
+                        .await,
+                    Err(TokenError::InvalidGrant)
+                ),
+                "{reason}"
+            );
+        }
+        assert!(
+            store
+                .exchange(&allowed, &allowed.clients["app"], redemption(&code))
+                .await
+                .is_ok()
         );
     }
 

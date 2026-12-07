@@ -69,7 +69,7 @@ async fn oidc_discovery(State(state): State<Arc<IssuerState>>) -> Json<Value> {
         "scopes_supported": scopes,
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256"],
-        "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
+        "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
         "code_challenge_methods_supported": ["S256"],
     }))
 }
@@ -124,15 +124,19 @@ async fn token_endpoint(
         let Some((id, secret)) = header.to_str().ok().and_then(basic_credentials) else {
             return invalid_client();
         };
-        (id, secret, ClientAuthentication::Basic)
-    } else if let (Some(id), Some(secret)) = (form.client_id, form.client_secret) {
-        (id, secret, ClientAuthentication::Post)
+        (id, Some(secret), ClientAuthentication::Basic)
+    } else if let Some(id) = form.client_id {
+        if let Some(secret) = form.client_secret {
+            (id, Some(secret), ClientAuthentication::Post)
+        } else {
+            (id, None, ClientAuthentication::None)
+        }
     } else {
         return invalid_client();
     };
 
     let config = &state.config;
-    let authenticated = authenticate_client(config, &id, &secret, method);
+    let authenticated = authenticate_client(config, &id, secret.as_deref(), method);
     let Ok(client) = authenticated else {
         return invalid_client();
     };
@@ -283,6 +287,7 @@ struct MachineClaims<'a> {
 pub enum ClientAuthentication {
     Basic,
     Post,
+    None,
 }
 
 impl ClientAuthentication {
@@ -290,6 +295,7 @@ impl ClientAuthentication {
         match self {
             Self::Basic => "client_secret_basic",
             Self::Post => "client_secret_post",
+            Self::None => "none",
         }
     }
 }
@@ -297,16 +303,21 @@ impl ClientAuthentication {
 fn authenticate_client<'a>(
     config: &'a Config,
     client_id: &str,
-    secret: &str,
+    secret: Option<&str>,
     method: ClientAuthentication,
 ) -> Result<&'a Client, TokenError> {
     let client = config
         .clients
         .get(client_id)
         .ok_or(TokenError::InvalidClient)?;
-    if !client.authentication_methods.contains(method.metadata())
-        || !bool::from(client.secret.as_bytes().ct_eq(secret.as_bytes()))
-    {
+    let credentials_match = match (client.secret.as_deref(), secret, method) {
+        (None, None, ClientAuthentication::None) => true,
+        (Some(expected), Some(provided), _) => {
+            bool::from(expected.as_bytes().ct_eq(provided.as_bytes()))
+        }
+        _ => false,
+    };
+    if !client.authentication_methods.contains(method.metadata()) || !credentials_match {
         return Err(TokenError::InvalidClient);
     }
     Ok(client)
@@ -379,7 +390,7 @@ mod tests {
     fn issues_only_scoped_machine_tokens_for_allowed_clients() {
         let config = fixture(CATALOG, &[]).unwrap();
         let issue = |id, credential, method, scope| {
-            authenticate_client(&config, id, credential, method)
+            authenticate_client(&config, id, Some(credential), method)
                 .and_then(|client| machine_token(&config, client, scope))
         };
         let machine = issue(
