@@ -1,0 +1,43 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Reuse the active Hibi base so signing key rotations do not fork the JWKS.
+resources:
+  - ../../hibi
+patches:
+  - path: deployment-patch.yaml
+  - path: ingress-routes.yaml
+    target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: hibi-backend
+      namespace: hibi
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: hibi-backend
+      namespace: hibi
+    patch: |-
+      - op: replace
+        path: /spec/egress
+        value:
+          - to:
+              - podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: hibi-postgres
+            ports:
+              - protocol: TCP
+                port: 5432
+          - to:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: kube-system
+                podSelector:
+                  matchLabels:
+                    k8s-app: kube-dns
+            ports:
+              - protocol: UDP
+                port: 53
+              - protocol: TCP
+                port: 53

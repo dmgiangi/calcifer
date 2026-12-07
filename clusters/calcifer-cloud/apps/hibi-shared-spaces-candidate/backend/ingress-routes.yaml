@@ -1,0 +1,42 @@
+- op: add
+  path: /spec/routes/-
+  value:
+    kind: Rule
+    match: Host(`hibi.calcifer.tech`) && Path(`/api/v1/account`) && Method(`POST`)
+    services: [{name: hibi-backend, port: 8081}]
+- op: add
+  path: /spec/routes/-
+  value:
+    kind: Rule
+    match: Host(`hibi.calcifer.tech`) && Path(`/api/v1/spaces`) && (Method(`GET`) || Method(`POST`))
+    services: [{name: hibi-backend, port: 8081}]
+- op: add
+  path: /spec/routes/-
+  value:
+    kind: Rule
+    match: Host(`hibi.calcifer.tech`) && PathRegexp(`^/api/v1/spaces/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$`) && Method(`GET`)
+    services: [{name: hibi-backend, port: 8081}]
+- op: add
+  path: /spec/routes/-
+  value:
+    kind: Rule
+    match: Host(`hibi.calcifer.tech`) && PathRegexp(`^/api/v1/spaces/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/leave$`) && Method(`POST`)
+    services: [{name: hibi-backend, port: 8081}]
+- op: add
+  path: /spec/routes/-
+  value:
+    kind: Rule
+    match: Host(`hibi.calcifer.tech`) && PathRegexp(`^/api/v1/spaces/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/invitations$`) && (Method(`GET`) || Method(`POST`))
+    services: [{name: hibi-backend, port: 8081}]
+- op: add
+  path: /spec/routes/-
+  value:
+    kind: Rule
+    match: Host(`hibi.calcifer.tech`) && PathRegexp(`^/api/v1/spaces/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/invitations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$`) && Method(`DELETE`)
+    services: [{name: hibi-backend, port: 8081}]
+- op: add
+  path: /spec/routes/-
+  value:
+    kind: Rule
+    match: Host(`hibi.calcifer.tech`) && Path(`/api/v1/invitations/accept`) && Method(`POST`)
+    services: [{name: hibi-backend, port: 8081}]

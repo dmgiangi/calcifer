@@ -66,6 +66,7 @@ internal interface HibiTransport {
     fun exchange(code: String, pending: PendingSignIn): HibiTokens
     fun refresh(credential: String): HibiTokens
     fun time(access: String): String
+    fun api(access: String, call: HibiApiRequest): JSONObject = throw UnsupportedOperationException()
 }
 
 internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
@@ -103,12 +104,21 @@ internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
         return value
     }
 
+    override fun api(access: String, call: HibiApiRequest): JSONObject =
+        json("${config.api}${call.path}", bearer = access, api = call)
+
     private fun tokenRequest(fields: Map<String, String>, rotating: Boolean = false): JSONObject {
         val form = fields.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
         return json("${config.issuer}/oauth2/token", form = form, rotating = rotating)
     }
 
-    private fun json(url: String, form: String? = null, bearer: String? = null, rotating: Boolean = false): JSONObject {
+    private fun json(
+        url: String,
+        form: String? = null,
+        bearer: String? = null,
+        rotating: Boolean = false,
+        api: HibiApiRequest? = null,
+    ): JSONObject {
         val request = URI(url).toURL().openConnection() as HttpsURLConnection
         try {
             request.connectTimeout = 8_000
@@ -117,12 +127,13 @@ internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
             request.instanceFollowRedirects = false
             request.setRequestProperty("Accept", "application/json")
             if (bearer != null) request.setRequestProperty("Authorization", "Bearer $bearer")
-            if (form != null) {
-                val body = form.toByteArray(Charsets.UTF_8)
-                request.requestMethod = "POST"
+            request.requestMethod = api?.method ?: if (form != null) "POST" else "GET"
+            if (request.requestMethod != "GET") {
+                val body = (form ?: api?.body?.toString().orEmpty()).toByteArray(Charsets.UTF_8)
                 request.doOutput = true
-                request.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                // Android's HTTP client cannot replay an unbuffered, streamed request body.
+                if (form != null) request.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                else if (api?.body != null) request.setRequestProperty("Content-Type", "application/json")
+                // Stream every mutation, including bodyless POST and DELETE, to prevent transparent replays.
                 request.setFixedLengthStreamingMode(body.size)
                 request.setRequestProperty("Connection", "close")
                 if (rotating) {
@@ -141,8 +152,15 @@ internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
                 if (error in setOf("invalid_grant", "invalid_client", "unauthorized_client", "unsupported_grant_type",
                         "invalid_scope", "access_denied")) throw HibiRefreshRejected()
             }
-            if (status != 200) throw HibiHttpStatus(status)
-            return readJson(request.inputStream)
+            if (status != (api?.success ?: 200)) {
+                if (api != null) {
+                    val error = try { request.errorStream?.let(::readJson)?.optString("error") }
+                    catch (_: Exception) { null }
+                    throw HibiApiFailure(hibiApiError(status, error))
+                }
+                throw HibiHttpStatus(status)
+            }
+            return if (status == 204) JSONObject() else readJson(request.inputStream)
         } finally {
             request.disconnect()
         }
@@ -265,7 +283,16 @@ internal class HibiAuth(
         var renewal: Deferred<Access>? = null
     }
     private var session: Session? = null
+    var spaces by mutableStateOf<HibiSpaces?>(null)
+        private set
     private var generation = 0L
+
+    private fun openSession(active: Session) {
+        session = active
+        spaces = HibiSpaces(main) { call ->
+            protectedRequest(active, call.failureMessage) { transport.api(it, call) }
+        }
+    }
 
     fun foreground() {
         expire()
@@ -286,7 +313,7 @@ internal class HibiAuth(
                 checkAttempt(attempt)
                 if (credential != null) {
                     val active = Session(credential)
-                    session = active
+                    openSession(active)
                     try {
                         access(active)
                     } catch (e: HibiSessionFailure) {
@@ -394,7 +421,7 @@ internal class HibiAuth(
             }
             if (attempt != generation) return@launch
             val active = Session(result.refresh, activeAccess)
-            session = active
+            openSession(active)
             view = HibiView(signedIn = true)
             if (result.refresh == null) {
                 delay((activeAccess.expiry - clock()).coerceAtLeast(0))
@@ -427,14 +454,28 @@ internal class HibiAuth(
     internal suspend fun loadProtectedTime(): String = withContext(main) {
         restoring?.await()
         val active = session ?: throw HibiSessionFailure(EXPIRED)
+        protectedRequest(active, "Server time unavailable", transport::time)
+    }
+
+    private suspend fun <T> protectedRequest(active: Session, unavailable: String, send: (String) -> T): T {
+        suspend fun request(access: Access): T = try {
+            checkActive(active)
+            withContext(worker) { send(access.token) }.also { checkActive(active) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            checkActive(active)
+            if (e is HibiUnauthorized || e is HibiApiFailure || e is HibiSessionFailure) throw e
+            throw HibiSessionFailure(if (e is HibiForbidden) "Access denied" else unavailable)
+        }
+
         val first = access(active)
         try {
-            requestTime(active, first)
+            return request(first)
         } catch (_: HibiUnauthorized) {
-            checkActive(active)
+            // Only a pre-mutation 401 permits one retry. Never replay a write after an ambiguous failure.
             val retry = access(active, rejected = first)
             try {
-                requestTime(active, retry)
+                return request(retry)
             } catch (_: HibiUnauthorized) {
                 if (session === active && active.access === retry && active.renewal == null) {
                     reset(DENIED, clear = active.refresh != null)
@@ -442,15 +483,6 @@ internal class HibiAuth(
                 throw HibiSessionFailure(DENIED)
             }
         }
-    }
-
-    private suspend fun requestTime(active: Session, access: Access): String = try {
-        checkActive(active)
-        withContext(worker) { transport.time(access.token) }.also { checkActive(active) }
-    } catch (e: Exception) {
-        if (e is CancellationException || e is HibiUnauthorized || e is HibiSessionFailure) throw e
-        checkActive(active)
-        throw HibiSessionFailure(if (e is HibiForbidden) "Access denied" else "Server time unavailable")
     }
 
     private suspend fun access(active: Session, rejected: Access? = null): Access {
@@ -535,6 +567,8 @@ internal class HibiAuth(
         pending = null
         restoring = null
         session = null
+        spaces?.close()
+        spaces = null
         if (!clear || store == null) {
             view = HibiView(message = message)
             return

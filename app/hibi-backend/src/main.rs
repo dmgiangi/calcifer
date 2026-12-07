@@ -15,6 +15,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, env, ffi::OsStr, fs::File, io::Read, net::Ipv4Addr, sync::Arc};
 
+mod api;
+mod database;
+
 const AUDIENCE: &str = "hibi-api";
 const CLIENT: &str = "hibi-android";
 const SCOPE: &str = "hibi.time.read";
@@ -85,7 +88,17 @@ fn load_assetlinks(configured: Option<&OsStr>) -> Result<Option<Bytes>, &'static
         .transpose()
 }
 
-struct Trust {
+trait LoginIdentityProvider: Send + Sync {
+    fn verify(&self, headers: &HeaderMap) -> Option<VerifiedLogin>;
+}
+
+struct VerifiedLogin {
+    issuer: String,
+    subject: String,
+    scope: String,
+}
+
+struct CalciferOidc {
     keys: HashMap<String, DecodingKey>,
     validation: Validation,
 }
@@ -94,13 +107,14 @@ struct Trust {
 struct Claims {
     client_id: String,
     aud: Vec<String>,
+    iss: String,
     sub: String,
     iat: u64,
     #[serde(default)]
     scope: String,
 }
 
-impl Trust {
+impl CalciferOidc {
     fn new(issuer: &str, jwks: JwkSet) -> Result<Self, &'static str> {
         let mut keys = HashMap::new();
         for key in jwks.keys {
@@ -140,8 +154,10 @@ impl Trust {
         validation.reject_tokens_expiring_in_less_than = 1;
         Ok(Self { keys, validation })
     }
+}
 
-    fn check(&self, headers: &HeaderMap) -> Option<Claims> {
+impl LoginIdentityProvider for CalciferOidc {
+    fn verify(&self, headers: &HeaderMap) -> Option<VerifiedLogin> {
         let mut values = headers.get_all(header::AUTHORIZATION).iter();
         let (scheme, jwt) = values.next()?.to_str().ok()?.split_once(' ')?;
         if values.next().is_some() || !scheme.eq_ignore_ascii_case("Bearer") {
@@ -157,12 +173,19 @@ impl Trust {
             && claims.aud == [AUDIENCE]
             && !claims.sub.is_empty()
             && claims.iat <= jsonwebtoken::get_current_timestamp())
-        .then_some(claims)
+        .then_some(VerifiedLogin {
+            issuer: claims.iss,
+            subject: claims.sub,
+            scope: claims.scope,
+        })
     }
 }
 
-async fn time(State(trust): State<Arc<Trust>>, headers: HeaderMap) -> Response {
-    let mut response = match trust.check(&headers) {
+async fn time(
+    State(identity): State<Arc<dyn LoginIdentityProvider>>,
+    headers: HeaderMap,
+) -> Response {
+    let mut response = match identity.verify(&headers) {
         None => (
             StatusCode::UNAUTHORIZED,
             [(header::WWW_AUTHENTICATE, "Bearer")],
@@ -192,7 +215,7 @@ async fn time(State(trust): State<Arc<Trust>>, headers: HeaderMap) -> Response {
     response
 }
 
-fn app(trust: Trust, assetlinks: Option<Bytes>) -> Router {
+fn app(identity: Arc<dyn LoginIdentityProvider>, assetlinks: Option<Bytes>) -> Router {
     let mut router = Router::new()
         .route(PATH, get(time))
         // For local probes only; do not expose this route through public ingress.
@@ -211,7 +234,7 @@ fn app(trust: Trust, assetlinks: Option<Bytes>) -> Router {
             }),
         );
     }
-    router.with_state(Arc::new(trust))
+    router.with_state(identity)
 }
 
 fn bind_addr(configured: Option<&OsStr>) -> Result<Ipv4Addr, &'static str> {
@@ -245,8 +268,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parse()?;
     // Mount a trusted public statement list; read it only at startup.
     let assetlinks = load_assetlinks(env::var_os("HIBI_ASSETLINKS_FILE").as_deref())?;
-    let router = app(Trust::new(&issuer, jwks)?, assetlinks);
+    let identity = Arc::new(CalciferOidc::new(&issuer, jwks)?);
     let bind = bind_addr(env::var_os("HIBI_BIND_ADDR").as_deref())?;
+    // No HTTP listener is opened until PostgreSQL is reachable and its schema is ready.
+    let database_url = env::var("HIBI_DATABASE_URL").map_err(|_| "missing HIBI_DATABASE_URL")?;
+    let pool = database::connect(&database_url).await?;
+    let router = app(identity.clone(), assetlinks).merge(api::router(identity, pool));
     let listener = tokio::net::TcpListener::bind((bind, port)).await?;
     axum::serve(listener, router).await?;
     Ok(())
@@ -265,9 +292,9 @@ mod tests {
 
     const ISSUER: &str = "https://issuer.example.test";
 
-    fn smoke_trust() -> Trust {
+    fn smoke_trust() -> Arc<dyn LoginIdentityProvider> {
         let jwks = serde_json::from_str(include_str!("../smoke-jwks.json")).unwrap();
-        Trust::new(ISSUER, jwks).unwrap()
+        Arc::new(CalciferOidc::new(ISSUER, jwks).unwrap())
     }
 
     fn assetlinks_fixture() -> Value {
@@ -289,7 +316,7 @@ mod tests {
             .unwrap()
     }
 
-    fn key() -> EncodingKey {
+    pub(super) fn key() -> EncodingKey {
         let result = Command::new("openssl")
             .args([
                 "genpkey",
@@ -446,22 +473,24 @@ mod tests {
         let other = key();
         let mut jwk = Jwk::from_encoding_key(&signing, Algorithm::RS256).unwrap();
         jwk.common.key_id = Some("fixture".into());
-        let router = app(
-            Trust::new(ISSUER, JwkSet { keys: vec![jwk] }).unwrap(),
-            None,
-        );
+        let identity = Arc::new(CalciferOidc::new(ISSUER, JwkSet { keys: vec![jwk] }).unwrap());
+        let router = app(identity.clone(), None);
         let mut header = Header::new(Algorithm::RS256);
         header.kid = Some("fixture".into());
         header.typ = Some("at+jwt".into());
         let now = jsonwebtoken::get_current_timestamp();
         let valid = json!({"iss":ISSUER,"aud":[AUDIENCE],"sub":"fixture", "client_id":CLIENT,
             "iat":now,"nbf":now,"exp":now+60,"scope":SCOPE});
-        let body = request(
-            &router,
-            Some(encode(&header, &valid, &signing).unwrap()),
-            StatusCode::OK,
-        )
-        .await;
+        let signed = encode(&header, &valid, &signing).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {signed}").parse().unwrap(),
+        );
+        let verified = identity.verify(&headers).expect("valid Hibi login");
+        assert_eq!(verified.issuer, ISSUER);
+        assert_eq!(verified.subject, "fixture");
+        let body = request(&router, Some(signed), StatusCode::OK).await;
         let value = body["timestamp"].as_str().unwrap();
         assert!(value.ends_with('Z'));
         let time = chrono::DateTime::parse_from_rfc3339(value).unwrap();

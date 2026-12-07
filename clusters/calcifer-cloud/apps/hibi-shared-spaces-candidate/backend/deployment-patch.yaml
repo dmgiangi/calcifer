@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hibi-backend
+  namespace: hibi
+spec:
+  template:
+    spec:
+      containers:
+        - name: hibi-backend
+          # Smoke-tested linux/amd64 manifest from the Hibi publication workflow.
+          image: ghcr.io/dmgiangi/hibi-backend@sha256:1768a3e39d3549a85611268628dae6321eff4b57df09451cff2af458a77edd7a
+          env:
+            - name: HIBI_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: hibi-database
+                  key: url
+          # The listener only opens once SQLx migrations succeed. Liveness stays process-only.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          volumeMounts:
+            - name: postgres-ca
+              mountPath: /etc/hibi-postgres-ca
+              readOnly: true
+      volumes:
+        - name: postgres-ca
+          configMap:
+            name: hibi-postgres-ca
+            items:
+              - key: ca.crt
+                path: ca.crt

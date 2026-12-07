@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hibi-postgres-backup-proxy
+  namespace: hibi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hibi-postgres-backup-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hibi-postgres-backup-proxy
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: envoy
+          image: envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded
+          args:
+            - -c
+            - /etc/envoy/envoy.yaml
+            - --disable-hot-restart
+            - --log-level
+            - error
+          ports:
+            - name: proxy
+              containerPort: 3128
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: proxy
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/envoy
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: hibi-postgres-backup-proxy-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hibi-postgres-backup-proxy
+  namespace: hibi
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: hibi-postgres-backup-proxy
+  ports:
+    - name: proxy
+      protocol: TCP
+      port: 3128
+      targetPort: proxy
