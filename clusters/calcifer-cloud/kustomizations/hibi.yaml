@@ -5,7 +5,7 @@ metadata:
   namespace: flux-system
 spec:
   interval: 10m
-  path: ./clusters/calcifer-cloud/apps/hibi
+  path: ./clusters/calcifer-cloud/apps/hibi-shared-spaces-candidate/backend
   prune: true
   wait: true
   timeout: 10m
@@ -15,3 +15,4 @@ spec:
   dependsOn:
     - name: traefik
     - name: cert-manager-config
+    - name: hibi-postgres

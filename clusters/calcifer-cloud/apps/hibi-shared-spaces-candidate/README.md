@@ -1,8 +1,8 @@
-# Hibi shared-spaces release candidate (not active)
+# Hibi shared-spaces rollout and recovery
 
 Render this directory for review only. The PostgreSQL overlay has a separate Cloud Flux inventory. The backend uses the existing Hibi inventory when activated. Do not point Flux at the combined overlay.
 
-## Before any separately approved rollout
+## Deployment and backup prerequisites
 
 - Assign `postgres/` a separate Cloud Flux inventory in the existing `hibi` namespace. Its only listener is the internal ClusterIP `hibi-postgres.hibi.svc.cluster.local:5432`. Confirm K3s `local-path` placement, disk capacity and write access for UID/GID 999; the 10Gi request is for node-local storage, not a quota or replication. The dedicated `hibi-postgres-local-retain` StorageClass has `Retain` reclaim policy. Keep the PVC and namespace during application rollback; `Retain` does not protect against node loss. Follow the existing stateful-app pattern: create a consistent PostgreSQL `pg_dump` archive, encrypt and upload it with Restic to the private `hibi-postgres-backups` container in `stcalciferbackupitn`, and verify a restore to a separate database with the Hibi backend before enabling production traffic. Give the backup workload its own database and Blob credentials; do not reuse monitoring credentials, copy live `PGDATA`, or relax the Storage account firewall. The daily Restic job retains seven daily snapshots and reaches Azure through a Hibi-only proxy pinned to the Azure Blob hostname.
 - Supply `hibi-postgres-bootstrap` (key `password`) to PostgreSQL through approved secret delivery. The official image needs it to initialize the local `postgres` administrator. Do not share this credential with Hibi; `postgres` is allowed only over the pod's Unix socket with peer authentication. Changing the bootstrap Secret does not rotate a password in existing data.
