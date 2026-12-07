@@ -7,9 +7,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -231,6 +233,162 @@ class HibiSessionTest {
         assertTrue(runCatching { parseHibiTokens(response, offlineRequested = false) }.isFailure)
     }
 
+    @Test fun expiredTimeAndAccountBootstrapShareOneRenewal() = onMain {
+        val auth = owner()
+        restore(auth)
+        val spaces = checkNotNull(auth.spaces)
+        val rotation = Gate()
+        now.addAndGet(1_000)
+        transport.renew = { rotation.stop(); rotated(it) }
+        val requests = AtomicInteger()
+        transport.apiCall = { access, call ->
+            requests.incrementAndGet()
+            check(access == access(2))
+            emptySpacesApi(call)
+        }
+        coroutineScope {
+            val time = async { auth.loadProtectedTime() }
+            rotation.entered.await()
+            try {
+                spaces.refreshMemberships()
+                assertEquals(0, requests.get())
+                assertEquals(2, transport.renewals.get())
+            } finally {
+                rotation.release()
+            }
+            assertEquals(UTC, time.await())
+            awaitMemberships(spaces)
+            assertEquals(ACCOUNT, spaces.view.accountId)
+            assertEquals(emptyList<HibiSpace>(), spaces.view.memberships)
+            assertEquals(2, requests.get()) // Account bootstrap and listing both use the replacement.
+            assertEquals(2, transport.renewals.get())
+        }
+    }
+
+    @Test fun spaceWriteRetriesPreMutation401ButNotDenialOrAmbiguousFailure() = onMain {
+        val auth = owner()
+        restore(auth)
+        val spaces = checkNotNull(auth.spaces)
+        spaces.refreshMemberships()
+        awaitMemberships(spaces)
+        val calls = AtomicInteger()
+        transport.apiCall = { access, call ->
+            check(call.method == "POST" && call.path == "/api/v1/spaces" && call.success == 201)
+            when (call.body?.getString("name")) {
+                "Denied" -> {
+                    calls.incrementAndGet()
+                    throw HibiApiFailure(hibiApiError(409, "space_name_conflict"))
+                }
+                "Retry" -> if (calls.incrementAndGet() == 2) {
+                    check(access == access(1))
+                    throw HibiUnauthorized()
+                } else {
+                    check(access == access(2))
+                    spaceResponse(SPACE_A, "Retry")
+                }
+                "Ambiguous" -> {
+                    calls.incrementAndGet() // The server could have committed before the connection failed.
+                    throw IOException()
+                }
+                else -> error("Unexpected operation")
+            }
+        }
+        spaces.create("Denied")
+        awaitMemberships(spaces)
+        assertEquals("You already belong to a space with that name.", spaces.view.membershipMessage)
+        assertEquals(1, calls.get())
+        assertEquals(1, transport.renewals.get())
+
+        spaces.create("Retry")
+        awaitMemberships(spaces)
+        assertEquals(listOf(HibiSpace(SPACE_A, "Retry")), spaces.view.memberships)
+        assertEquals(3, calls.get())
+        assertEquals(2, transport.renewals.get())
+
+        spaces.create("Ambiguous")
+        awaitMemberships(spaces)
+        assertEquals("Could not confirm the change. Refresh before trying again.", spaces.view.membershipMessage)
+        assertEquals(4, calls.get())
+        assertEquals(2, transport.renewals.get())
+        assertTrue(auth.view.signedIn)
+    }
+
+    @Test fun signOutClearsSpacesBeforeLateMembershipReply() = onMain {
+        val auth = owner()
+        restore(auth)
+        val spaces = checkNotNull(auth.spaces)
+        val reply = Gate()
+        val returned = CompletableDeferred<Unit>()
+        transport.apiCall = { _, call ->
+            if (call.path == "/api/v1/spaces") {
+                reply.stop()
+                returned.complete(Unit)
+                JSONObject().put("spaces", JSONArray().put(spaceResponse(SPACE_A, "Garden")))
+            } else emptySpacesApi(call)
+        }
+        spaces.refreshMemberships()
+        reply.entered.await()
+        try {
+            assertEquals(ACCOUNT, spaces.view.accountId)
+            auth.signOut()
+            assertEquals(HibiSpacesView(), spaces.view)
+            assertTrue(auth.spaces == null)
+        } finally {
+            reply.release()
+        }
+        returned.await()
+        fakeStore.cleared.await()
+        yield()
+        assertEquals(HibiSpacesView(), spaces.view)
+        assertFalse(auth.view.signedIn)
+    }
+
+    @Test fun lateInvitationCannotPopulateAnotherSelectionOrClosedSession() = onMain {
+        val firstReply = CompletableDeferred<JSONObject>()
+        val secondReply = CompletableDeferred<JSONObject>()
+        val issuedRequests = AtomicInteger()
+        val spaces = HibiSpaces(Dispatchers.Main.immediate) { call ->
+            when (call.path) {
+                "/api/v1/account" -> JSONObject().put("account_id", ACCOUNT)
+                "/api/v1/spaces" -> JSONObject().put("spaces", JSONArray()
+                    .put(spaceResponse(SPACE_A, "Garden")).put(spaceResponse(SPACE_B, "Garden")))
+                "/api/v1/spaces/$SPACE_A" -> spaceResponse(SPACE_A, "Garden")
+                "/api/v1/spaces/$SPACE_B" -> spaceResponse(SPACE_B, "Garden")
+                "/api/v1/spaces/$SPACE_A/invitations" -> if (call.method == "POST") {
+                    if (issuedRequests.incrementAndGet() == 1) firstReply.await() else secondReply.await()
+                } else JSONObject().put("invitations", JSONArray())
+                "/api/v1/spaces/$SPACE_B/invitations" -> JSONObject().put("invitations", JSONArray())
+                else -> error("Unexpected endpoint")
+            }
+        }
+        spaces.refreshMemberships()
+        awaitMemberships(spaces)
+        spaces.select(SPACE_A)
+        while (spaces.view.spaceBusy) delay(10)
+        spaces.issue(SPACE_A)
+        while (issuedRequests.get() != 1) delay(10)
+        spaces.select(SPACE_B)
+        firstReply.complete(issuedResponse())
+        while (spaces.view.spaceBusy) delay(10)
+        yield()
+        assertEquals(SPACE_B, spaces.view.activeId)
+        assertEquals(emptyList<HibiInvitation>(), spaces.view.invitations)
+        assertTrue(spaces.view.issued == null)
+
+        spaces.select(SPACE_A)
+        while (spaces.view.spaceBusy) delay(10)
+        spaces.issue(SPACE_A)
+        while (issuedRequests.get() != 2) delay(10)
+        spaces.close()
+        secondReply.complete(issuedResponse())
+        yield()
+        assertEquals(HibiSpacesView(), spaces.view)
+    }
+
+    private suspend fun awaitMemberships(spaces: HibiSpaces) {
+        while (spaces.view.membershipBusy) delay(10)
+    }
+
     private suspend fun expectFailure(message: String, action: suspend () -> String) {
         val error = runCatching { action() }.exceptionOrNull() as? HibiSessionFailure
         assertEquals(message, error?.message)
@@ -279,6 +437,7 @@ class HibiSessionTest {
         val requests = AtomicInteger()
         @Volatile var renew: (Int) -> HibiTokens = ::rotated
         @Volatile var readTime: (String) -> String = { UTC }
+        @Volatile var apiCall: (String, HibiApiRequest) -> JSONObject = { _, call -> emptySpacesApi(call) }
         @Volatile private var expected = credential(0)
 
         override fun supportsOfflineAccess() = true
@@ -292,9 +451,21 @@ class HibiSessionTest {
             requests.incrementAndGet()
             return readTime(access)
         }
+        override fun api(access: String, call: HibiApiRequest) = apiCall(access, call)
     }
 
     private companion object {
+        const val ACCOUNT = "00000000-0000-0000-0000-000000000001"
+        const val SPACE_A = "10000000-0000-0000-0000-000000000001"
+        const val SPACE_B = "10000000-0000-0000-0000-000000000002"
+        fun spaceResponse(id: String, name: String) = JSONObject().put("id", id).put("name", name)
+        fun issuedResponse() = JSONObject().put("id", "20000000-0000-0000-0000-000000000001")
+            .put("expires_at", UTC).put("code", "synthetic-share-code")
+        fun emptySpacesApi(call: HibiApiRequest) = when (call.path) {
+            "/api/v1/account" -> JSONObject().put("account_id", ACCOUNT)
+            "/api/v1/spaces" -> JSONObject().put("spaces", JSONArray())
+            else -> error("Unexpected operation")
+        }
         const val UTC = "2025-01-02T03:04:05Z"
         fun access(step: Int) = "synthetic-access-$step"
         fun credential(step: Int) = "synthetic-refresh-$step"

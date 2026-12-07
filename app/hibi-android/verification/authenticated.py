@@ -28,9 +28,21 @@ BROWSER = "com.android.chrome"
 PORT = 18443
 ORIGIN = f"https://localhost:{PORT}"
 TIME_PATH = "/api/v1/time"
+SPACE_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+SPACE_PATH = rf"/api/v1/spaces/{SPACE_ID}"
+SPACE_ROUTES = {
+    "account": r"/api/v1/account",
+    "spaces": r"/api/v1/spaces",
+    "detail": SPACE_PATH,
+    "leave": rf"{SPACE_PATH}/leave",
+    "invitations": rf"{SPACE_PATH}/invitations",
+    "revoke": rf"{SPACE_PATH}/invitations/{SPACE_ID}",
+    "accept": r"/api/v1/invitations/accept",
+}
 ISSUER_JWKS = "/oauth2/jwks"
 REDIS_IMAGE = "redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483"
 REDIS_NAMESPACE = "hibi-android-fixture"
+POSTGRES_IMAGE = "postgres:16.8@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae"
 ACCESS_SECONDS = 8
 PROFILES = {
     "emulator-5560": ("hibi-api36", "36", "BE2A.250530.026.F3", "13894323"),
@@ -103,10 +115,14 @@ class Proxy(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         self.forward()
 
+    def do_DELETE(self):  # noqa: N802
+        self.forward()
+
     def forward(self):
         # One fixture origin; all upstreams are loopback and selected by a fixed path.
         path = urlsplit(self.path).path
-        target = self.server.api if path == TIME_PATH else self.server.issuer
+        space_route = next((name for name, pattern in SPACE_ROUTES.items() if re.fullmatch(pattern, path)), None)
+        target = self.server.api if path == TIME_PATH or space_route else self.server.issuer
         upstream = HTTPConnection("127.0.0.1", target, timeout=5)
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -133,6 +149,9 @@ class Proxy(BaseHTTPRequestHandler):
                     self.send_error(502)
                     return
                 self.server.events.append({"request": secrets.token_hex(8), "timestamp": stamp})
+            if space_route:
+                # Keep only fixed route names and status metadata; never IDs, bodies or headers.
+                self.server.space_events.append((self.command, space_route, response.status))
             self.send_response(response.status)
             for name, value in response.getheaders():
                 if name.lower() not in IGNORED_HEADERS:
@@ -206,9 +225,48 @@ def redis_fixture(directory):
 
 
 @contextmanager
-def services(directory, redis_port, redis_credential, issuer_binary, enable_refresh, *, short_access):
+def postgres_fixture(directory):
+    docker = ["docker", "--host", "unix:///var/run/docker.sock"]
+    password = secrets.token_hex(32)
+    password_file = directory / "postgres-password"
+    password_file.touch(mode=0o600, exist_ok=False)
+    password_file.write_text(password + "\n")
+    try:
+        container = run([*docker, "create", "--pull=never", "--platform", "linux/amd64",
+                         "--log-driver=none", "--publish", "127.0.0.1::5432",
+                         "--tmpfs", "/var/lib/postgresql/data",
+                         "--env", "POSTGRES_PASSWORD_FILE=/run/hibi-postgres-password",
+                         "--mount", f"type=bind,source={password_file},target=/run/hibi-postgres-password,readonly",
+                         POSTGRES_IMAGE]).decode().strip()
+    except RuntimeError as error:
+        raise RuntimeError("could not create local disposable PostgreSQL; check Docker and the cached PostgreSQL image") from error
+    if not re.fullmatch(r"[0-9a-f]{64}", container):
+        raise RuntimeError("invalid disposable PostgreSQL container ID")
+    try:
+        run([*docker, "start", container])
+        address = run([*docker, "port", container, "5432/tcp"]).decode().strip()
+        match = re.fullmatch(r"127\.0\.0\.1:(\d+)", address)
+        if not match:
+            raise RuntimeError("disposable PostgreSQL is not bound to loopback")
+        # TCP readiness excludes the image's temporary Unix-socket-only init server.
+        for _ in range(40):
+            try:
+                run([*docker, "exec", container, "pg_isready", "--quiet", "--host", "127.0.0.1", "--timeout", "1"],
+                    timeout=3)
+                break
+            except RuntimeError:
+                time.sleep(0.25)
+        else:
+            raise RuntimeError("disposable PostgreSQL did not become ready")
+        yield f"postgresql://postgres:{password}@127.0.0.1:{match[1]}/postgres"
+    finally:
+        run([*docker, "rm", "--force", "--volumes", container], timeout=10)
+
+
+@contextmanager
+def services(directory, redis_port, redis_credential, issuer_binary, enable_refresh, *, postgres_url, short_access):
     ca = tls_files(directory)
-    group = {"member": "hibi-users", "nonmember": "other-users"}
+    group = {"member": "hibi-users", "recipient": "hibi-users", "nonmember": "other-users"}
     login_inputs = {name: secrets.token_hex(18) for name in group}
     hashes = {}
     users = {}
@@ -230,7 +288,7 @@ def services(directory, redis_port, redis_credential, issuer_binary, enable_refr
         hibi["grant-types"].append("refresh_token")
     if short_access:
         hibi["access-token-ttl"] = f"{ACCESS_SECONDS}s"
-    catalog.write_text(json.dumps({"identity": {"groups": ["admin", *group.values()], "users": users,
+    catalog.write_text(json.dumps({"identity": {"groups": ["admin", *dict.fromkeys(group.values())], "users": users,
                                                 "clients": {"hibi": hibi}}}))
     # Allowlist environment instead of inheriting credentials, issuer config, or proxies.
     env = {"PATH": os.defpath, "AUTH_ISSUER": ORIGIN, "AUTH_LOCAL_LOGIN_ENABLED": "true",
@@ -255,6 +313,7 @@ def services(directory, redis_port, redis_credential, issuer_binary, enable_refr
         server.socket = tls.wrap_socket(server.socket, server_side=True)
         server.api, server.issuer = api_port, issuer_port
         server.events, server.exchanges, server.refreshes, server.authorizations = [], [], [], []
+        server.space_events = []
         serving = threading.Thread(target=server.serve_forever, daemon=True)
         serving.start()
         issuer = start(issuer_binary, ["--serve-connected-preview", str(issuer_port)], env)
@@ -272,18 +331,19 @@ def services(directory, redis_port, redis_credential, issuer_binary, enable_refr
         else:
             raise RuntimeError("isolated issuer JWKS unavailable over validated TLS")
         api = start(ROOT / "app/hibi-backend/target/debug/hibi-backend", [],
-                    {"HIBI_ISSUER": ORIGIN, "HIBI_JWKS_FILE": str(jwks), "HIBI_PORT": str(api_port)})
+                    {"HIBI_ISSUER": ORIGIN, "HIBI_JWKS_FILE": str(jwks), "HIBI_PORT": str(api_port),
+                     "HIBI_DATABASE_URL": postgres_url})
         for _ in range(50):
             if api.poll() is not None:
-                raise RuntimeError("isolated time API exited at startup")
+                raise RuntimeError("isolated Hibi API exited at startup")
             try:
                 with socket.create_connection(("127.0.0.1", api_port), timeout=1):
                     break
             except OSError:
                 time.sleep(0.1)
         else:
-            raise RuntimeError("isolated time API unavailable")
-        yield ca, login_inputs, server.events, server.exchanges, server.refreshes, server.authorizations
+            raise RuntimeError("isolated Hibi API unavailable")
+        yield ca, login_inputs, server.events, server.exchanges, server.refreshes, server.authorizations, server.space_events
     finally:
         for process in programs:
             if process.poll() is None:
@@ -332,10 +392,10 @@ def clear(serial, package):
         raise RuntimeError("unable to clear isolated app/browser data")
 
 
-def browser_test(serial, test, expected, *, access_seconds=None):
+def browser_test(serial, test, expected, *, access_seconds=None, timeout=120):
     extra = [] if access_seconds is None else ["-e", "hibiAccessSeconds", str(access_seconds)]
     raw = adb(serial, "shell", "am", "instrument", "-w", "-r", "-e", "hibiIsolatedFixture", "true",
-              *extra, "-e", "class", f"io.calcifer.hibi.demo.HibiBrowserTest#{test}", RUNNER, timeout=120).decode()
+              *extra, "-e", "class", f"io.calcifer.hibi.demo.HibiBrowserTest#{test}", RUNNER, timeout=timeout).decode()
     if "OK (1 test)" not in raw or f"INSTRUMENTATION_STATUS: hibiResult={expected}" not in raw:
         stage = re.search(r"Hibi browser flow failed at: ([a-zA-Z ]+)", raw)
         raise RuntimeError(stage[0] if stage else f"instrumentation failed in {test}")
@@ -343,13 +403,18 @@ def browser_test(serial, test, expected, *, access_seconds=None):
     return re.findall(rf"^INSTRUMENTATION_STATUS: hibiObservedUtc\d*=({UTC})\r?$", raw, re.M)
 
 
-def scenario(serial, name, password, events, exchanges, refreshes, authorizations, output, *, require_approval=False):
+def stage_logins(serial, inputs):
     clear(serial, BROWSER)
     clear(serial, APP)
+    script = shlex.quote("umask 077; mkdir -p files; cat >files/hibi-login")
+    adb(serial, "shell", "-T", f"run-as {APP} sh -c {script}",
+        data="".join(f"{name}\n{password}\n" for name, password in inputs).encode())
+
+
+def scenario(serial, name, password, events, exchanges, refreshes, authorizations, output, *, require_approval=False):
+    stage_logins(serial, [(name, password)])
     before = len(events)
     before_exchange, before_refresh, before_auth = len(exchanges), len(refreshes), len(authorizations)
-    script = shlex.quote("umask 077; mkdir -p files; cat >files/hibi-login")
-    adb(serial, "shell", "-T", f"run-as {APP} sh -c {script}", data=f"{name}\n{password}\n".encode())
     allowed = name == "member"
     test = "member" if allowed else "nonMember"
     expected = "authorized" if allowed else "denied"
@@ -401,11 +466,34 @@ def renewal_scenario(serial, events, exchanges, refreshes, redis_port, redis_cre
             "api": events[before:]}
 
 
+def shared_spaces_scenario(serial, inputs, exchanges, authorizations, space_events):
+    stage_logins(serial, [(name, inputs[name]) for name in ("member", "recipient", "nonmember")])
+    before_exchange, before_auth, before_spaces = len(exchanges), len(authorizations), len(space_events)
+    try:
+        browser_test(serial, "sharedSpaces", "shared-spaces", timeout=300)
+    except RuntimeError as error:
+        # Report only the allowlisted endpoint names and HTTP statuses, never the inputs.
+        raise RuntimeError(f"{error}; shared-space API statuses: {space_events[before_spaces:]}") from None
+    approvals = [status for method, status, _ in authorizations[before_auth:] if method == "POST"]
+    if exchanges[before_exchange:] != [200, 200, 200] or approvals != [302, 302, 302]:
+        raise RuntimeError("expected three eligible logins and no code exchange or approval for the denied recipient")
+    # A near-expiry credential may be rejected before mutation and retried once.
+    writes = [event for event in space_events[before_spaces:] if event[0] != "GET" and event[2] != 401]
+    if writes != [
+        ("POST", "account", 200), ("POST", "spaces", 201), ("POST", "invitations", 201),
+        ("POST", "account", 200), ("POST", "accept", 200), ("POST", "spaces", 201), ("POST", "leave", 204),
+        ("POST", "account", 200), ("POST", "leave", 204),
+    ]:
+        raise RuntimeError("unexpected shared-space API writes")
+    return {"serial": serial, "scenario": "shared-spaces", "result": "pass", "apiWrites": writes,
+            "offlineApprovalCount": len(approvals)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", action="append", choices=PROFILES, help="default: run both dedicated AVDs")
     parser.add_argument("--skip-build", action="store_true", help="reuse locally built fixture APK and Rust binaries")
-    parser.add_argument("--sign-in-only", action="store_true", help="skip renewal phases for compatibility rehearsals")
+    parser.add_argument("--sign-in-only", action="store_true", help="skip renewal and spaces for compatibility rehearsals")
     parser.add_argument("--code-only", action="store_true", help="use the legacy code-only catalog (implies --sign-in-only)")
     parser.add_argument("--issuer-binary", type=Path, default=ROOT / "authorization-server/target/debug/calcifer-authorization-server",
                         help="override with a locally built issuer binary for compatibility rehearsals")
@@ -427,45 +515,53 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="run.", dir=reports))
     print(f"Hibi evidence: {output}", flush=True)
     results = []
-    with tempfile.TemporaryDirectory(prefix="hibi-auth.") as temporary:
-        directory = Path(temporary)
-        with redis_fixture(directory) as (redis_port, redis_credential), services(
-                directory, redis_port, redis_credential, args.issuer_binary.resolve(), not args.code_only,
-                short_access=not sign_in_only,
-        ) as (ca, inputs, events, exchanges, refreshes, authorizations):
-            for serial in serials:
-                try:
-                    with emulator(serial, directory, ca), ExitStack() as cleanup:
-                        cleanup.callback(clear, serial, BROWSER)
-                        for package, apk in (
-                            (APP, "fixture/app-fixture.apk"),
-                            (APP + ".test", "androidTest/fixture/app-fixture-androidTest.apk"),
-                        ):
-                            adb(serial, "install", str(args.apk_dir.resolve() / apk))
-                            cleanup.callback(adb, serial, "uninstall", package)
+    for serial in serials:
+        # Each profile gets a first-time recipient and an empty PostgreSQL database.
+        try:
+            with tempfile.TemporaryDirectory(prefix="hibi-auth.") as temporary:
+                directory = Path(temporary)
+                with (
+                    postgres_fixture(directory) as postgres_url,
+                    redis_fixture(directory) as (redis_port, redis_credential),
+                    services(directory, redis_port, redis_credential, args.issuer_binary.resolve(), not args.code_only,
+                             postgres_url=postgres_url, short_access=not sign_in_only)
+                    as (ca, inputs, events, exchanges, refreshes, authorizations, space_events),
+                    emulator(serial, directory, ca),
+                    ExitStack() as cleanup,
+                ):
+                    cleanup.callback(clear, serial, BROWSER)
+                    for package, apk in (
+                        (APP, "fixture/app-fixture.apk"),
+                        (APP + ".test", "androidTest/fixture/app-fixture-androidTest.apk"),
+                    ):
+                        adb(serial, "install", str(args.apk_dir.resolve() / apk))
+                        cleanup.callback(adb, serial, "uninstall", package)
 
-                        def record(label, check):
-                            try:
-                                results.append(check())
-                            except (RuntimeError, subprocess.TimeoutExpired) as error:
-                                results.append({"serial": serial, "scenario": label, "result": "fail",
-                                                "reason": str(error) if isinstance(error, RuntimeError) else "instrumentation timed out"})
-                            print(json.dumps(results[-1]), flush=True)
-                            return results[-1]["result"] == "pass"
+                    def record(label, check):
+                        try:
+                            results.append(check())
+                        except (RuntimeError, subprocess.TimeoutExpired) as error:
+                            results.append({"serial": serial, "scenario": label, "result": "fail",
+                                            "reason": str(error) if isinstance(error, RuntimeError) else "instrumentation timed out"})
+                        print(json.dumps(results[-1]), flush=True)
+                        return results[-1]["result"] == "pass"
 
-                        allowed = record("authorized", lambda: scenario(
-                            serial, "member", inputs["member"], events, exchanges, refreshes, authorizations, output,
-                            require_approval=not sign_in_only))
-                        if allowed and not sign_in_only:
-                            record("renewal", lambda: renewal_scenario(
-                                serial, events, exchanges, refreshes, redis_port, redis_credential))
-                        record("denied", lambda: scenario(
-                            serial, "nonmember", inputs["nonmember"], events, exchanges, refreshes, authorizations, output))
-                except RuntimeError as error:
-                    results.append({"serial": serial, "result": "fail", "reason": str(error)})
-                    print(json.dumps(results[-1]), flush=True)
+                    allowed = record("authorized", lambda: scenario(
+                        serial, "member", inputs["member"], events, exchanges, refreshes, authorizations, output,
+                        require_approval=not sign_in_only))
+                    if allowed and not sign_in_only:
+                        record("renewal", lambda: renewal_scenario(
+                            serial, events, exchanges, refreshes, redis_port, redis_credential))
+                    record("denied", lambda: scenario(
+                        serial, "nonmember", inputs["nonmember"], events, exchanges, refreshes, authorizations, output))
+                    if not sign_in_only:
+                        record("shared-spaces", lambda: shared_spaces_scenario(
+                            serial, inputs, exchanges, authorizations, space_events))
+        except RuntimeError as error:
+            results.append({"serial": serial, "result": "fail", "reason": str(error)})
+            print(json.dumps(results[-1]), flush=True)
     (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
-    count = (2 if sign_in_only else 3) * len(serials)
+    count = (2 if sign_in_only else 4) * len(serials)
     return 0 if len(results) == count and all(row["result"] == "pass" for row in results) else 1
 
 

@@ -1,4 +1,4 @@
-name: Publish Hibi backend App Links
+name: Publish Hibi backend
 
 on: workflow_dispatch
 
@@ -21,7 +21,7 @@ jobs:
         shell: bash
         working-directory: app/hibi-backend
     env:
-      VERSION: '0.1.0-applinks.1'
+      VERSION: '0.1.0-shared-spaces.1'
       CRATE_VERSION: '0.1.0'
       TARGET: x86_64-unknown-linux-gnu
       IMAGE_REPO: ghcr.io/dmgiangi/hibi-backend
