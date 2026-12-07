@@ -17,6 +17,10 @@ import androidx.compose.ui.unit.sp
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (HibiSession.enabled) {
+            setContent { HibiScreen { url -> startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) } }
+            return
+        }
         setContent {
             Box(
                 modifier = Modifier.fillMaxSize().background(Color(0xFFF5F7FA)),
@@ -28,5 +32,19 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private var leftForBrowser = false
+
+    override fun onStop() {
+        super.onStop()
+        if (HibiSession.waitingForBrowser) leftForBrowser = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (leftForBrowser) HibiSession.cancelBrowser()
+        leftForBrowser = false
+        HibiSession.expire()
     }
 }
