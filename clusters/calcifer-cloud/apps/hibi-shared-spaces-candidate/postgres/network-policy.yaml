@@ -13,6 +13,12 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: hibi-backend
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hibi-postgres-backup
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hibi-backend-validation
       ports:
         - protocol: TCP
           port: 5432

@@ -9,4 +9,5 @@ resources:
   - cloud-apps.yaml
   - authorization-server.yaml
   - observability-grafana.yaml
+  - hibi-postgres.yaml
   - hibi.yaml
