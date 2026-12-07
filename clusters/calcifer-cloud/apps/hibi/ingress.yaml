@@ -25,5 +25,10 @@ spec:
       services:
         - name: hibi-backend
           port: 8081
+    - kind: Rule
+      match: Host(`hibi.calcifer.tech`) && Path(`/.well-known/assetlinks.json`) && Method(`GET`)
+      services:
+        - name: hibi-backend
+          port: 8081
   tls:
     secretName: hibi-backend-tls

@@ -25,7 +25,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: hibi-backend
-          image: ghcr.io/dmgiangi/hibi-backend@sha256:4623924c9527bffa88b5b3c69f43287d87723fea10ce9803175a6c958a6035ac
+          image: ghcr.io/dmgiangi/hibi-backend@sha256:87f60a639d7f16725b6a2ff8a737329ec1f912602134188a9027fd1ac90b55db
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -38,6 +38,8 @@ spec:
               value: https://auth.calcifer.tech
             - name: HIBI_JWKS_FILE
               value: /etc/hibi/jwks.json
+            - name: HIBI_ASSETLINKS_FILE
+              value: /etc/hibi-links/assetlinks.json
             - name: TOKIO_WORKER_THREADS
               value: '2'
           ports:
@@ -64,10 +66,16 @@ spec:
             - name: issuer-jwks
               mountPath: /etc/hibi
               readOnly: true
+            - name: android-app-links
+              mountPath: /etc/hibi-links
+              readOnly: true
       volumes:
         - name: issuer-jwks
           configMap:
             name: hibi-issuer-jwks
+        - name: android-app-links
+          configMap:
+            name: hibi-android-app-links
 ---
 apiVersion: v1
 kind: Service

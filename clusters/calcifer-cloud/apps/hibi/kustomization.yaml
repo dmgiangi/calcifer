@@ -12,3 +12,10 @@ configMapGenerator:
       - jwks.json
     options:
       immutable: true
+  - name: hibi-android-app-links
+    namespace: hibi
+    literals:
+      - >-
+        assetlinks.json=[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"io.calcifer.hibi.demo.phone","sha256_cert_fingerprints":["F3:86:AA:A7:13:8B:C6:ED:63:32:2C:4F:C6:6F:E6:37:B5:39:E4:FB:D3:54:D8:03:2A:E8:F5:76:B3:3C:AC:A5"]}}]
+    options:
+      immutable: true
