@@ -12,6 +12,11 @@ identity:
       authentication-methods:
         - google
         - password
+    u-87f5c00e-8909-43d9-9ad7-bc05a01c287c:
+      email: salvia.de87@gmail.com
+      canonical-subject: user:6115e668-decb-4438-bff4-163dc03dead0
+      groups: [hibi-users]
+      authentication-methods: [google]
   clients:
     hibi-android:
       id: hibi-android
