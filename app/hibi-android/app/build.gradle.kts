@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application") version "9.2.1"
+    id("com.android.application") version "9.5.3"
     // Match Kotlin built into AGP 9.2.
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
 }
