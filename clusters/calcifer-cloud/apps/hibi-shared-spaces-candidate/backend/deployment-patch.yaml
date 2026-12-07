@@ -8,8 +8,8 @@ spec:
     spec:
       containers:
         - name: hibi-backend
-          # Deliberately non-pullable until a tested shared-spaces manifest digest is published.
-          image: registry.invalid/hibi-backend:shared-spaces-release-required
+          # Smoke-tested linux/amd64 manifest from the Hibi publication workflow.
+          image: ghcr.io/dmgiangi/hibi-backend@sha256:1768a3e39d3549a85611268628dae6321eff4b57df09451cff2af458a77edd7a
           env:
             - name: HIBI_DATABASE_URL
               valueFrom:
