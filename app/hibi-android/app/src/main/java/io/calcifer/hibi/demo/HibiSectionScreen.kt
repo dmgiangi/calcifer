@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeContent
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -105,6 +105,7 @@ internal fun HibiSectionScreen(
     onSpace: (String) -> Unit,
     onSpaceAction: (HibiSpaceAction) -> Unit,
     onRefresh: () -> Unit,
+    onTheme: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val activeSpaceLabel = view.activeSpace?.let(view::label)
@@ -123,8 +124,8 @@ internal fun HibiSectionScreen(
     val menu = openMenu?.takeIf { it in corners }
     val closeMenu = { openMenu = null }
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(colors.canvas).windowInsetsPadding(WindowInsets.safeContent)
-            .padding(vertical = 4.dp),
+        Modifier.fillMaxSize().background(colors.canvas).windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = shellEdge),
     ) {
         val availableWidth = maxWidth
         val availableHeight = maxHeight
@@ -145,16 +146,16 @@ internal fun HibiSectionScreen(
             } else {
                 Spacer(Modifier.height(cornerClearance))
             }
-            val gutter = if (availableWidth < 480.dp) 20.dp else pageGutter
+            val gutter = if (availableWidth < 480.dp) 4.dp else 16.dp
             val page = Modifier.weight(1f).padding(horizontal = gutter).widthIn(max = 600.dp).fillMaxWidth()
             if (shopping != null && shoppingUi != null) {
-                HibiShoppingScreen(shopping, shoppingUi, colors, page.padding(top = 20.dp)) {
+                HibiShoppingScreen(shopping, shoppingUi, colors, page.padding(top = 12.dp)) {
                     MembershipFeedback(view, colors, onRefresh)
                 }
             } else {
                 Column(
                     page.verticalScroll(rememberScrollState())
-                        .padding(top = if (hasActiveSpace) 48.dp else 8.dp, bottom = 16.dp),
+                        .padding(top = if (hasActiveSpace) 24.dp else 8.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     SectionContent(view, section, colors, onSpaceAction, onRefresh)
@@ -169,7 +170,10 @@ internal fun HibiSectionScreen(
                         onSpace(space.id)
                     }
                 }
-                CornerMenu.Account -> listOf(WheelItem("hibi-sign-out", "Sign out", destructive = true, action = onSignOut))
+                CornerMenu.Account -> listOf(
+                    WheelItem("hibi-open-theme", "Theme", action = onTheme),
+                    WheelItem("hibi-sign-out", "Sign out", destructive = true, action = onSignOut),
+                )
                 CornerMenu.Sections -> HibiSection.entries.map { destination ->
                     WheelItem("hibi-section-${destination.key}", destination.label, destination == section, Role.Tab, destination) {
                         onSection(destination)
@@ -353,7 +357,8 @@ private fun CornerWheel(
     menu: CornerMenu, items: List<WheelItem>, colors: ShellColors,
     width: Dp, height: Dp, onDismiss: () -> Unit, spaceCommands: List<WheelItem?>,
 ) {
-    val minimumHeight = if (spaceCommands.isEmpty()) 360.dp else spaceCommandsTop + spaceCommandHeight * 3 + 40.dp
+    val commandsTop = spaceCommandsTop + if (items.size > wheelCapacity) hibiMinTouchTarget else 0.dp
+    val minimumHeight = if (spaceCommands.isEmpty()) 360.dp else commandsTop + spaceCommandHeight * 3 + 40.dp
     val radial = width >= 300.dp && height >= minimumHeight && LocalDensity.current.fontScale <= 1.15f
     val anchorY = cornerInset + cornerTouchSize / 2 + if (menu.atTop) 0.dp else cornerLabelHeight()
     val x = if (menu.atStart) cornerSlotWidth / 2 else width - cornerSlotWidth / 2
@@ -373,7 +378,7 @@ private fun CornerWheel(
                 if (orderedItems.isNotEmpty()) WheelArc(menu, orderedItems, colors, width, x, y, choose)
                 if (spaceCommands.isNotEmpty()) {
                     SpaceCommands(spaceCommands, colors,
-                        Modifier.align(Alignment.TopStart).padding(start = 12.dp, end = 12.dp, top = spaceCommandsTop), choose)
+                        Modifier.align(Alignment.TopStart).padding(start = 4.dp, end = 4.dp, top = commandsTop), choose)
                 }
             } else {
                 Box(Modifier.align(menu.alignment).padding(
@@ -408,8 +413,7 @@ private fun SpaceCommands(
     commands: List<WheelItem?>, colors: ShellColors, modifier: Modifier, choose: (WheelItem) -> Unit,
 ) {
     // Reserve each slot independently of the arc contents and active membership.
-    Column(modifier.widthIn(max = 400.dp).fillMaxWidth().spaceActionSurface(colors, "Space actions")
-        .padding(horizontal = 12.dp)) {
+    Column(modifier.widthIn(max = 400.dp).fillMaxWidth().spaceActionSurface(colors, "Space actions")) {
         commands.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(spaceCommandHeight), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 row.forEach { item ->
@@ -534,7 +538,7 @@ private fun WheelArc(
             }
         }
         if (overflow) {
-            Row(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = 236.dp),
+            Row(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = overflowActionsTop),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 HibiButton("Previous", colors) { settleTo((targetSlot ?: position.roundToInt()) - 1) }
@@ -571,7 +575,6 @@ private fun WheelBubble(item: WheelItem, colors: ShellColors, modifier: Modifier
         contentAlignment = Alignment.Center,
     ) {
         WheelGlyph(item, iconColor, Modifier.size(22.dp))
-        if (item.selected == true) CheckGlyph(colors.onSolid, Modifier.align(Alignment.BottomEnd).padding(5.dp), 10.dp)
     }
 }
 
@@ -585,10 +588,10 @@ private fun WheelRow(item: WheelItem, colors: ShellColors, onClick: () -> Unit) 
     ) {
         WheelGlyph(item, color, Modifier.size(24.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(item.label, style = hibiControlText(if (item.destructive) color else colors.ink))
+            val labelStyle = hibiControlText(if (item.destructive) color else colors.ink)
+            BasicText(item.label, style = if (item.selected == true) labelStyle.copy(fontWeight = FontWeight.Bold) else labelStyle)
             item.detail?.let { detail -> BasicText(detail, style = hibiControlText(colors.muted)) }
         }
-        if (item.selected == true) CheckGlyph(colors.detail)
     }
 }
 
@@ -604,6 +607,10 @@ private fun WheelGlyph(item: WheelItem, color: Color, modifier: Modifier) {
         SectionGlyph(item.section, color, modifier)
     } else Glyph(modifier) {
         when (item.tag) {
+            "hibi-open-theme" -> {
+                drawRoundRect(color, Offset(4f, 5f), Size(16f, 14f), CornerRadius(3f), style = glyphStroke)
+                for (x in listOf(8f, 12f, 16f)) drawCircle(color, radius = 1f, center = Offset(x, 12f))
+            }
             "hibi-sign-out" -> {
                 glyphPath(color, 11f, 4f, 5f, 4f, 5f, 20f, 11f, 20f)
                 glyphPath(color, 10f, 12f, 21f, 12f)
@@ -801,14 +808,15 @@ private fun SectionGlyph(section: HibiSection, color: Color, modifier: Modifier)
 
 private val panelShape = RoundedCornerShape(24.dp)
 private val focusableMenu = PopupProperties(focusable = true, excludeFromSystemGesture = false)
-private val pageGutter = 24.dp
-private val cornerInset = 8.dp
+private val shellEdge = 8.dp
+private val cornerInset = 4.dp
 private val cornerSlotWidth = hibiMinTouchTarget
 private val cornerTouchSize = hibiMinTouchTarget
 private val cornerCircleSize = 42.dp
 private val cornerLabelLine = 16.sp
 private val arcRadius = 152.dp
-private val spaceCommandsTop = 304.dp
+private val overflowActionsTop = cornerInset + cornerTouchSize / 2 + arcRadius + 56.dp
+private val spaceCommandsTop = overflowActionsTop + 8.dp
 private val spaceCommandHeight = 64.dp
 private val wheelLabelWidth = 108.dp
 private const val wheelCapacity = 4

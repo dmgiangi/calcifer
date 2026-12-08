@@ -19,6 +19,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -50,6 +52,26 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HibiComponentsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun themeTokensKeepActionAndTextContrastInBothSystemModes() {
+        fun ratio(foreground: Color, background: Color): Float {
+            val fg = foreground.luminance()
+            val bg = background.luminance()
+            return (maxOf(fg, bg) + 0.05f) / (minOf(fg, bg) + 0.05f)
+        }
+        for (theme in hibiThemes) for (dark in listOf(false, true)) {
+            val colors = theme.colors(dark)
+            val text = listOf(colors.ink to colors.canvas, colors.muted to colors.canvas,
+                colors.detail to colors.tint, colors.danger to colors.canvas,
+                colors.onSolid to colors.solid, colors.onDanger to colors.danger)
+            for ((foreground, background) in text) {
+                assertTrue("${theme.id}, dark=$dark, $foreground on $background", ratio(foreground, background) >= 4.5f)
+            }
+            assertTrue("${theme.id}, dark=$dark: control outline", ratio(colors.line, colors.canvas) >= 3f)
+        }
+        assertTrue(ForestTheme.light.solid != ForestTheme.light.danger)
+        assertTrue(ForestTheme.dark.solid != ForestTheme.dark.danger)
+    }
 
     @Test fun sharedButtonHonorsDisabledAndSelectedStates() {
         var submissions = 0

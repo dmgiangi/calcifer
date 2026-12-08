@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +42,21 @@ internal fun HibiScreen(
     session: HibiAuth = HibiSession,
     shareInvite: ((String) -> Unit)? = null,
     navigation: HibiNavigationStore? = null,
+    themePreference: HibiThemePreference? = null,
     openBrowser: (Uri) -> Unit,
+) {
+    val context = LocalContext.current
+    val appearance = themePreference ?: remember(context) { HibiThemePreference(context) }
+    val theme by appearance.observe()
+    CompositionLocalProvider(LocalHibiTheme provides theme) {
+        HibiScreenContent(session, shareInvite, navigation, appearance::select, openBrowser)
+    }
+}
+
+@Composable
+private fun HibiScreenContent(
+    session: HibiAuth, shareInvite: ((String) -> Unit)?, navigation: HibiNavigationStore?,
+    onSelectTheme: (HibiTheme) -> Unit, openBrowser: (Uri) -> Unit,
 ) {
     val view = session.view
     val spaces = session.spaces
@@ -57,7 +72,7 @@ internal fun HibiScreen(
         }
     }
     if (view.signedIn && spaces != null) {
-        HibiWorkspace(session, spaces, navStore, shareInvite ?: { code ->
+        HibiWorkspace(session, spaces, navStore, onSelectTheme, shareInvite ?: { code ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
             context.startActivity(Intent.createChooser(send, "Share Hibi invitation"))
         })
@@ -89,10 +104,14 @@ internal fun HibiScreen(
 }
 
 @Composable
-private fun HibiWorkspace(session: HibiAuth, spaces: HibiSpaces, navigation: HibiNavigationStore, share: (String) -> Unit) {
+private fun HibiWorkspace(
+    session: HibiAuth, spaces: HibiSpaces, navigation: HibiNavigationStore,
+    onSelectTheme: (HibiTheme) -> Unit, share: (String) -> Unit,
+) {
     val view = spaces.view
     val accountId = view.accountId
     var dialog by remember(session, spaces) { mutableStateOf<HibiSpaceDialog?>(null) }
+    var showThemePicker by remember(session, spaces) { mutableStateOf(false) }
     var section by remember(spaces) { mutableStateOf(HibiSection.SHOPPING) }
     var initialized by remember(spaces) { mutableStateOf(false) }
     LaunchedEffect(spaces) {
@@ -153,9 +172,11 @@ private fun HibiWorkspace(session: HibiAuth, spaces: HibiSpaces, navigation: Hib
             onSpace = spaces::select,
             onSpaceAction = ::openDialog,
             onRefresh = spaces::refreshMemberships,
+            onTheme = { showThemePicker = true },
             onSignOut = session::signOut,
         )
     }
+    if (showThemePicker) HibiThemeDialog(onSelectTheme) { showThemePicker = false }
     dialog?.let { opened ->
         fun closeDialog() {
             if (dialog !== opened) return
@@ -177,8 +198,8 @@ private fun HibiWorkspace(session: HibiAuth, spaces: HibiSpaces, navigation: Hib
 private fun SignInPanel(colors: ShellColors, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(colors.canvas).safeDrawingPadding(), contentAlignment = Alignment.Center) {
         Column(
-            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 320.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+            modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 320.dp).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BasicText("Hibi", Modifier.semantics { heading() }, hibiTitleStyle(colors, TextAlign.Center, wordmark = true))

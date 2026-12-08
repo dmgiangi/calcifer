@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,7 +52,7 @@ internal fun HibiButton(
     val control = if (expanded == null) modifier else modifier.semantics {
         stateDescription = if (expanded) "Expanded" else "Collapsed"
     }
-    val width = if (inDialog) control.fillMaxWidth() else control
+    val width = if (inDialog || selected != null) control.fillMaxWidth() else control
     Box(
         width.hibiButtonSurface(colors, variant = variant, enabled = enabled, selected = selected,
             role = if (selected == null) Role.Button else Role.RadioButton, onClick = onClick)
@@ -62,26 +61,25 @@ internal fun HibiButton(
     ) {
         val foreground = when {
             !enabled -> colors.muted
-            variant.filled -> colors.onSolid
+            variant.filled -> if (variant.destructive) colors.onDanger else colors.onSolid
             variant.destructive -> colors.danger
             variant == HibiButtonVariant.Quiet -> colors.detail
             else -> colors.ink
         }
-        if (expanded != null || selected != null) {
+        val labelStyle = hibiControlText(foreground).let {
+            if (selected == true) it.copy(fontWeight = FontWeight.Bold) else it
+        }
+        if (expanded != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                BasicText(label, Modifier.weight(1f), style = hibiControlText(foreground))
-                when {
-                    expanded != null -> Glyph(Modifier.size(16.dp)) {
-                        val outer = if (expanded) 15f else 9f
-                        glyphPath(foreground, 5f, outer, 12f, 24f - outer, 19f, outer)
-                    }
-                    selected == true -> CheckGlyph(colors.detail)
-                    else -> Spacer(Modifier.size(14.dp))
+                BasicText(label, Modifier.weight(1f), style = labelStyle)
+                Glyph(Modifier.size(16.dp)) {
+                    val outer = if (expanded) 15f else 9f
+                    glyphPath(foreground, 5f, outer, 12f, 24f - outer, 19f, outer)
                 }
             }
         } else {
-            BasicText(label, style = hibiControlText(foreground))
+            BasicText(label, style = labelStyle)
         }
     }
 }
@@ -96,15 +94,16 @@ internal fun Modifier.hibiButtonSurface(
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
     val solid = variant.filled && enabled
-    val focusColor = if (solid) colors.onSolid else colors.ink
+    val solidFill = if (variant.destructive) colors.danger else colors.solid
+    val focusColor = if (!solid) colors.ink else if (variant.destructive) colors.onDanger else colors.onSolid
     val fill = when {
-        solid && pressed -> lerp(colors.solid, colors.onSolid, 0.12f)
-        solid -> colors.solid
+        solid && pressed -> lerp(solidFill, focusColor, 0.12f)
+        solid -> solidFill
         selected == true || variant.filled || (enabled && pressed) -> colors.tint
         else -> Color.Transparent
     }
     val rule = when {
-        solid -> lerp(colors.solid, colors.ink, 0.24f)
+        solid -> lerp(solidFill, colors.ink, 0.24f)
         !enabled -> colors.line.copy(alpha = 0.55f)
         selected == true -> colors.detail
         else -> colors.line

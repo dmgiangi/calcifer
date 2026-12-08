@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -33,6 +35,8 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -55,7 +59,9 @@ class HibiSpacesTest {
     private var browser: Uri? = null
     private var shared: String? = null
 
-    private fun showScreen(fontScale: Float? = null, beforeSignIn: () -> Unit = {}): StateRestorationTester {
+    private fun showScreen(
+        fontScale: Float? = null, themePreference: HibiThemePreference? = null, beforeSignIn: () -> Unit = {},
+    ): StateRestorationTester {
         // MainActivity has already installed its content; replace it just as HibiAuthTest does.
         val contentRule = object : ComposeContentTestRule by compose {
             override fun setContent(composable: @Composable () -> Unit) {
@@ -66,7 +72,8 @@ class HibiSpacesTest {
         tester.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides if (fontScale == null) density else Density(density.density, fontScale)) {
-                HibiScreen(auth, shareInvite = { shared = it }, navigation = navigation) { browser = it }
+                HibiScreen(auth, shareInvite = { shared = it }, navigation = navigation,
+                    themePreference = themePreference) { browser = it }
             }
         }
         beforeSignIn()
@@ -406,6 +413,15 @@ class HibiSpacesTest {
         )
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val leftInset = compose.runOnIdle {
+            requireNotNull(ViewCompat.getRootWindowInsets(compose.activity.window.decorView)).getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            ).left
+        }
+        val rootLeft = compose.onRoot().fetchSemanticsNode().boundsInRoot.left
+        val cartsLeft = compose.onNodeWithText("Carts").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+        val gutter = with(compose.density) { 12.dp.roundToPx() }.toFloat()
+        assertEquals(rootLeft + leftInset + gutter, cartsLeft, 1f)
         device.waitForIdle(2_000)
         captureVerificationImage("labelled-wheel-handles-closed", screen)
         for ((tag, label, atStart) in handles) {
@@ -421,6 +437,13 @@ class HibiSpacesTest {
             assertEquals(closedAnchor.x, openAnchor.x, 1f)
             assertEquals(closedAnchor.y, openAnchor.y, 1f)
             if (label == "Sections") {
+                val selected = compose.onNodeWithTag("hibi-section-shopping").assertIsSelected()
+                val pixels = selected.captureToImage().toPixelMap()
+                val fill = pixels[pixels.width / 2, pixels.height / 5]
+                // The accent fill remains visible where the decorative check used to sit.
+                for (x in 36..39) for (y in 37..40) {
+                    assertEquals(fill, pixels[pixels.width * x / 48, pixels.height * y / 48])
+                }
                 device.waitForIdle(2_000)
                 captureVerificationImage("labelled-wheel-handles-open", screen)
             }
@@ -533,6 +556,38 @@ class HibiSpacesTest {
         assertPicker("Garden")
     }
 
+    @Test fun themeChangesImmediatelyAndPersistsAcrossScreenRecreation() {
+        api.memberships[A] = "Garden"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
+        val name = "test-hibi-appearance-${System.nanoTime()}"
+        val preference = HibiThemePreference(compose.activity, name)
+        val screen = showScreen(themePreference = preference)
+        assertPicker("Garden")
+        fun canvasPixel() = compose.onRoot().captureToImage().toPixelMap().let { it[6, it.height / 2] }
+        val before = canvasPixel()
+        val dark = before == TerraTheme.dark.canvas
+        assertEquals(TerraTheme.colors(dark).canvas, before)
+        fun openTheme() {
+            compose.onNodeWithTag("hibi-account").performClick()
+            compose.onNodeWithTag("hibi-open-theme").assertIsDisplayed().performClick()
+        }
+        openTheme()
+        compose.onNodeWithTag("hibi-theme-terra").assertIsSelected()
+        compose.onNodeWithTag("hibi-theme-forest").performTouchInput { click(center) }.assertIsSelected()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.waitForIdle(2_000)
+        captureVerificationImage("hibi-forest-theme-picker", compose.activity.windowManager.maximumWindowMetrics.bounds)
+        compose.onNodeWithText("Done").performClick()
+        assertEquals(ForestTheme.colors(dark).canvas, canvasPixel())
+        assertEquals(ForestTheme, HibiThemePreference(compose.activity, name).read())
+        screen.emulateSavedInstanceStateRestore()
+        assertPicker("Garden")
+        compose.onNodeWithTag("hibi-current-section").assertTextEquals("Notes")
+        assertEquals(ForestTheme.colors(dark).canvas, canvasPixel())
+        openTheme()
+        compose.onNodeWithTag("hibi-theme-forest").assertIsSelected()
+    }
+
     @Test fun accountWheelKeepsItsAnchorAndDoesNotExposeDiagnostics() {
         showScreen()
         val account = compose.onNodeWithTag("hibi-account")
@@ -576,11 +631,11 @@ class HibiSpacesTest {
     @Test fun overflowWrapsBothWaysWithoutDragging() {
         val tags = openSixItemWheel()
         assertWheelOrder(tags, 1, 2, 3, 4)
-        compose.onNodeWithText("Previous").performClick()
+        compose.onNodeWithText("Previous").performTouchInput { click(center) }
         assertWheelOrder(tags, 6, 1, 2, 3)
-        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Next").performTouchInput { click(center) }
         assertWheelOrder(tags, 1, 2, 3, 4)
-        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithText("Next").performTouchInput { click(center) }
         assertWheelOrder(tags, 2, 3, 4, 5)
     }
 

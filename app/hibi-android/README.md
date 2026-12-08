@@ -101,6 +101,10 @@ Negative visual check: `build/verification/negative.M6frYu/`. A visible rectangl
 
 For repeat runs, follow the explicit install and widget steps above on an owner-authorized phone only. If device policy blocks installation, record the blocker without changing security settings. Do not capture an account, credentials, or a personal desktop.
 
+## Appearance
+
+Open **Account → Theme** to switch between **Terra** (default) and **Forest**. The change applies immediately to Hibi's native screens, follows Android's light or dark mode, and is saved only on that app installation. It is not synced to the Hibi account and does not recolor the launcher widget.
+
 ## Interactive design build
 
 **Hibi UI Preview** is a second launcher entry in the `design` APK for visual checks on an authorized phone. It opens Shopping with two sample spaces and in-memory carts. No sign-in, server, certificate, browser setup, or USB forwarding is required. Edits are lost when the preview closes. Invitation creation and sharing are not supported. It shares the Design APK, not the signed owner app's package or data.

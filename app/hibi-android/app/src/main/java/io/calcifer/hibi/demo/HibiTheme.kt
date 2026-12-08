@@ -1,5 +1,7 @@
 package io.calcifer.hibi.demo
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -26,7 +29,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -59,22 +66,96 @@ import androidx.compose.ui.window.Dialog
 
 internal data class ShellColors(
     val canvas: Color, val paper: Color, val ink: Color, val muted: Color, val line: Color,
-    val tint: Color, val detail: Color, val solid: Color, val onSolid: Color, val danger: Color,
+    val tint: Color, val detail: Color, val solid: Color, val onSolid: Color, val danger: Color, val onDanger: Color,
 )
 
-private val light = ShellColors(
-    canvas = Color(0xFFFBF5E9), paper = Color(0xFFFFFAF0), ink = Color(0xFF2B211B), muted = Color(0xFF604D40),
-    line = Color(0xFF95806C), tint = Color(0xFFF2E8D9), detail = Color(0xFF4F3A2B),
-    solid = Color(0xFFA4291B), onSolid = Color(0xFFFFFAF0), danger = Color(0xFFA4291B),
-)
-private val dark = ShellColors(
-    canvas = Color(0xFF261E18), paper = Color(0xFF33281F), ink = Color(0xFFF9EDDD), muted = Color(0xFFD9C4AF),
-    line = Color(0xFFAC9279), tint = Color(0xFF453528), detail = Color(0xFFF0D8BD),
-    solid = Color(0xFFFFB5A5), onSolid = Color(0xFF491708), danger = Color(0xFFFFB5A5),
-)
+internal sealed interface HibiTheme {
+    val id: String
+    val label: String
+    val light: ShellColors
+    val dark: ShellColors
+
+    fun colors(darkMode: Boolean): ShellColors = if (darkMode) dark else light
+}
+
+internal object TerraTheme : HibiTheme {
+    override val id = "terra"
+    override val label = "Terra"
+    override val light = ShellColors(
+        canvas = Color(0xFFFBF5E9), paper = Color(0xFFFFFAF0), ink = Color(0xFF2B211B), muted = Color(0xFF604D40),
+        line = Color(0xFF95806C), tint = Color(0xFFF2E8D9), detail = Color(0xFF4F3A2B),
+        solid = Color(0xFFA4291B), onSolid = Color(0xFFFFFAF0), danger = Color(0xFFA4291B), onDanger = Color(0xFFFFFAF0),
+    )
+    override val dark = ShellColors(
+        canvas = Color(0xFF261E18), paper = Color(0xFF33281F), ink = Color(0xFFF9EDDD), muted = Color(0xFFD9C4AF),
+        line = Color(0xFFAC9279), tint = Color(0xFF453528), detail = Color(0xFFF0D8BD),
+        solid = Color(0xFFFFB5A5), onSolid = Color(0xFF491708), danger = Color(0xFFFFB5A5), onDanger = Color(0xFF491708),
+    )
+}
+
+internal object ForestTheme : HibiTheme {
+    override val id = "forest"
+    override val label = "Forest"
+    override val light = ShellColors(
+        canvas = Color(0xFFF3F5EB), paper = Color(0xFFFBFCF6), ink = Color(0xFF172B20), muted = Color(0xFF465B4D),
+        line = Color(0xFF6E806F), tint = Color(0xFFE3EDDF), detail = Color(0xFF2D513B),
+        solid = Color(0xFF285D42), onSolid = Color(0xFFF6FFF7), danger = Color(0xFF9E3329), onDanger = Color(0xFFFFF8F5),
+    )
+    override val dark = ShellColors(
+        canvas = Color(0xFF18251D), paper = Color(0xFF213227), ink = Color(0xFFE6F3E6), muted = Color(0xFFB7CBB9),
+        line = Color(0xFF829E86), tint = Color(0xFF2F4435), detail = Color(0xFFD0E6D1),
+        solid = Color(0xFFA5D5A8), onSolid = Color(0xFF183925), danger = Color(0xFFFFB4A7), onDanger = Color(0xFF4B1C16),
+    )
+}
+
+internal val hibiThemes: List<HibiTheme> = listOf(TerraTheme, ForestTheme)
+internal val LocalHibiTheme = compositionLocalOf<HibiTheme> { TerraTheme }
+
+/** An installation-local setting, independent of sign-in and space membership. */
+internal class HibiThemePreference(context: Context, name: String = "hibi_appearance") {
+    private val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+
+    fun read(): HibiTheme = hibiThemes.firstOrNull { it.id == preferences.getString(THEME_KEY, null) } ?: TerraTheme
+
+    fun select(theme: HibiTheme) {
+        preferences.edit().putString(THEME_KEY, theme.id).apply()
+    }
+
+    @Composable
+    fun observe(): State<HibiTheme> {
+        val selected = remember(this) { mutableStateOf(read()) }
+        DisposableEffect(this) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == THEME_KEY || key == null) selected.value = read()
+            }
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+            selected.value = read()
+            onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        return selected
+    }
+
+    private companion object { const val THEME_KEY = "theme" }
+}
 
 @Composable
-internal fun hibiColors(): ShellColors = if (isSystemInDarkTheme()) dark else light
+internal fun hibiColors(): ShellColors = LocalHibiTheme.current.colors(isSystemInDarkTheme())
+
+@Composable
+internal fun HibiThemeDialog(onSelect: (HibiTheme) -> Unit, onDismiss: () -> Unit) {
+    val selected = LocalHibiTheme.current
+    val colors = hibiColors()
+    HibiDialog("Theme", colors, onDismiss, dismissLabel = "Done") {
+        BodyText("Applies to Hibi on this device.", colors)
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            hibiThemes.forEach { theme ->
+                HibiButton(theme.label, colors, Modifier.testTag("hibi-theme-${theme.id}"), selected = theme == selected) {
+                    onSelect(theme)
+                }
+            }
+        }
+    }
+}
 
 internal fun hibiTitleStyle(colors: ShellColors, align: TextAlign = TextAlign.Start, wordmark: Boolean = false) =
     TextStyle(color = colors.ink, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,

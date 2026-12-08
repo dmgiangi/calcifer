@@ -190,7 +190,7 @@ private fun CartListHeading(count: Int?, colors: ShellColors) {
         ContentHeading("Carts", colors, Modifier.weight(1f))
         if (count != null) {
             BasicText(count.toString(), Modifier.semantics { contentDescription = cartCount(count) },
-                TextStyle(color = colors.danger, fontFamily = FontFamily.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+                TextStyle(color = colors.solid, fontFamily = FontFamily.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold))
         }
     }
     HibiDivider(colors)
@@ -252,7 +252,7 @@ private fun CartItemRow(item: HibiShoppingItem, colors: ShellColors, onActions: 
         }
         item.note?.let { note ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(1.dp).height(13.dp).background(colors.danger))
+                Spacer(Modifier.width(1.dp).height(13.dp).background(colors.solid))
                 BasicText(note, style = detailStyle(colors.detail))
             }
         }
