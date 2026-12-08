@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -328,14 +329,15 @@ private enum class CornerMenu(val title: String, val tag: String, val atStart: B
     Spaces("Spaces", "hibi-space-picker", true, true),
     Account("Account", "hibi-account", false, true),
     Sections("Sections", "hibi-sections-toggle", false, false),
-    Actions("Actions", "hibi-shopping-actions-toggle", true, false);
+    Actions("Actions", "hibi-shopping-actions-toggle", false, false);
 
     val alignment get() = when (this) {
         Spaces -> Alignment.TopStart
         Account -> Alignment.TopEnd
-        Sections -> Alignment.BottomEnd
-        Actions -> Alignment.BottomStart
+        Sections -> Alignment.BottomCenter
+        Actions -> Alignment.BottomEnd
     }
+    val centered get() = this == Sections
     val inwardX get() = if (atStart) 1f else -1f
     val inwardY get() = if (atTop) 1f else -1f
 }
@@ -361,7 +363,13 @@ private fun CornerWheel(
     val minimumHeight = if (spaceCommands.isEmpty()) 360.dp else commandsTop + spaceCommandHeight * 3 + 40.dp
     val radial = width >= 300.dp && height >= minimumHeight && LocalDensity.current.fontScale <= 1.15f
     val anchorY = cornerInset + cornerTouchSize / 2 + if (menu.atTop) 0.dp else cornerLabelHeight()
-    val x = if (menu.atStart) cornerSlotWidth / 2 else width - cornerSlotWidth / 2
+    val x = when {
+        menu.centered -> width / 2
+        menu.atStart -> cornerSlotWidth / 2
+        else -> width - cornerSlotWidth / 2
+    }
+    // Only the centered half-circle needs room for targets on both sides of its pivot.
+    val radius = if (menu.centered) (width / 2 - 8.dp - wheelClearance).coerceIn(0.dp, arcRadius) else arcRadius
     val y = if (menu.atTop) anchorY else height - anchorY
     val dismiss by rememberUpdatedState(onDismiss)
     val choose: (WheelItem) -> Unit = { item ->
@@ -374,8 +382,7 @@ private fun CornerWheel(
         ) {
             Box(Modifier.fillMaxSize().background(colors.canvas.copy(alpha = if (menu == CornerMenu.Actions) 0.72f else 0.86f)))
             if (radial) {
-                val orderedItems = if (menu == CornerMenu.Actions) items.asReversed() else items
-                if (orderedItems.isNotEmpty()) WheelArc(menu, orderedItems, colors, width, x, y, choose)
+                if (items.isNotEmpty()) WheelArc(menu, items, colors, width, x, y, radius, choose)
                 if (spaceCommands.isNotEmpty()) {
                     SpaceCommands(spaceCommands, colors,
                         Modifier.align(Alignment.TopStart).padding(start = 4.dp, end = 4.dp, top = commandsTop), choose)
@@ -434,13 +441,24 @@ private fun SpaceCommandButton(item: WheelItem, colors: ShellColors, modifier: M
 @Composable
 private fun WheelArc(
     menu: CornerMenu, items: List<WheelItem>, colors: ShellColors, width: Dp, x: Dp, y: Dp,
-    choose: (WheelItem) -> Unit,
+    radius: Dp, choose: (WheelItem) -> Unit,
 ) {
     val overflow = items.size > wheelCapacity
-    val maxAngle = (90f - (items.size - 1) * wheelStep).coerceAtLeast(0f)
+    val sweep = if (menu.centered) 180f else 90f
+    val minAngle = if (menu.centered) 8f else 0f
+    val step = if (menu.centered) 50f else 26f
+    val firstAngle = if (menu.centered) 15f else 6f
+    val maxAngle = (sweep - minAngle - (items.size - 1) * step).coerceAtLeast(minAngle)
+    val wheelX = menu.inwardX
+    val labelWidth = if (menu.centered) minOf(wheelLabelWidth, radius * 0.8f) else wheelLabelWidth
     val itemTags = remember(items) { items.map(WheelItem::tag) }
     // A short wheel still moves as a group. An overflowing wheel measures its position in slots.
-    var rotation by remember(itemTags) { mutableFloatStateOf(if (overflow) 0f else maxAngle / 2) }
+    var rotation by remember(itemTags) { mutableFloatStateOf(when {
+        overflow -> 0f
+        !menu.centered -> maxAngle / 2
+        items.size == 2 -> 42f
+        else -> firstAngle
+    }) }
     var settling by remember(itemTags) { mutableStateOf<Job?>(null) }
     var targetSlot by remember(itemTags) { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
@@ -448,31 +466,35 @@ private fun WheelArc(
         settling?.cancel()
         targetSlot = slot
         settling = scope.launch {
-            animate(rotation, slot * wheelStep, animationSpec = tween(durationMillis = 180)) { value, _ ->
+            animate(rotation, slot * step, animationSpec = tween(durationMillis = 180)) { value, _ ->
                 rotation = value
             }
-            rotation = Math.floorMod(slot, items.size) * wheelStep
+            rotation = Math.floorMod(slot, items.size) * step
             targetSlot = null
         }
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(Modifier.fillMaxSize().testTag("hibi-wheel-arc").selectableGroup()
-        .pointerInput(menu, rtl, x, y, itemTags) {
+        .pointerInput(menu, rtl, x, y, radius, itemTags) {
             fun inward(position: Offset) = Offset(
-                ((if (rtl) size.width - position.x else position.x) - x.toPx()) * menu.inwardX,
+                ((if (rtl) size.width - position.x else position.x) - x.toPx()) * wheelX,
                 (position.y - y.toPx()) * menu.inwardY,
             )
-            fun angleOf(point: Offset) = (atan2(point.y, point.x) * (180 / PI)).toFloat()
+            fun angleOf(point: Offset): Float {
+                val angle = (atan2(point.y, point.x) * (180 / PI)).toFloat()
+                return if (menu.centered && angle < -90f) angle + 360f else angle
+            }
             var dragging = false
             var lastAngle = 0f
             fun settleDrag() {
-                if (dragging && overflow) settleTo((rotation / wheelStep).roundToInt())
+                if (dragging && overflow) settleTo((rotation / step).roundToInt())
             }
             detectDragGestures(
                 onDragStart = { position ->
                     val point = inward(position)
                     lastAngle = angleOf(point)
-                    dragging = lastAngle in -20f..110f && abs(point.getDistance() - arcRadius.toPx()) <= 64.dp.toPx()
+                    dragging = lastAngle in -20f..(sweep + 20f) &&
+                        abs(point.getDistance() - radius.toPx()) <= 64.dp.toPx()
                     if (dragging) {
                         settling?.cancel()
                         targetSlot = null
@@ -484,23 +506,24 @@ private fun WheelArc(
                 if (dragging) {
                     val next = angleOf(inward(change.position))
                     val delta = (next - lastAngle + 540f) % 360f - 180f
-                    rotation = if (overflow) rotation - delta else (rotation + delta).coerceIn(0f, maxAngle)
+                    rotation = if (overflow) rotation - delta else (rotation + delta).coerceIn(minAngle, maxAngle)
                     lastAngle = next
                 }
             }
         },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val sweep = 90f * menu.inwardX * menu.inwardY
-            val radius = arcRadius.toPx()
+            val trackRadius = radius.toPx()
+            val start = if (menu.atStart && !menu.centered) 0f else 180f
+            val trackSweep = if (menu.centered) sweep else sweep * wheelX * menu.inwardY
             fun track() = drawArc(
-                lerp(colors.tint, colors.detail, 0.34f), if (menu.atStart) 0f else 180f, sweep, useCenter = false,
-                topLeft = Offset(x.toPx() - radius, y.toPx() - radius), size = Size(radius * 2, radius * 2),
-                style = Stroke(1.dp.toPx()),
+                lerp(colors.tint, colors.detail, 0.34f), start, trackSweep, useCenter = false,
+                topLeft = Offset(x.toPx() - trackRadius, y.toPx() - trackRadius),
+                size = Size(trackRadius * 2, trackRadius * 2), style = Stroke(1.dp.toPx()),
             )
             if (rtl) scale(-1f, 1f) { track() } else track()
         }
-        val position = rotation / wheelStep
+        val position = rotation / step
         val first = floor(position).toInt()
         val phase = position - first
         val slots = if (overflow) 0..wheelCapacity else items.indices
@@ -515,25 +538,23 @@ private fun WheelArc(
             if (opacity == 0f) continue
             val index = if (overflow) Math.floorMod(first + slot, items.size) else slot
             val item = items[index]
-            val degrees = if (overflow) wheelStart + (slot - phase) * wheelStep else rotation + slot * wheelStep
-            val radians = degrees * PI / 180
-            val centerX = x + arcRadius * (menu.inwardX * cos(radians).toFloat())
-            val centerY = y + arcRadius * (menu.inwardY * sin(radians).toFloat())
+            val degrees = if (overflow) firstAngle + (slot - phase) * step else rotation + slot * step
+            val radians = (if (menu.centered) degrees.coerceIn(0f, sweep) else degrees) * PI / 180
+            val centerX = x + radius * (wheelX * cos(radians).toFloat())
+            val centerY = y + radius * (menu.inwardY * sin(radians).toFloat())
             key(item.tag) {
                 val labelShift = ((84f - degrees) / 20f).coerceIn(0f, 1f)
-                val offset = if (menu.atTop) 24.dp * (menu.inwardX * labelShift) else 0.dp
-                val labelX = (centerX + offset - wheelLabelWidth / 2).coerceIn(4.dp, width - wheelLabelWidth - 4.dp)
-                // The circle is the full target; labels must not intercept neighbouring targets.
-                BasicText(item.label, Modifier.offset(labelX, centerY + 26.dp)
-                    .width(wheelLabelWidth).graphicsLayer { alpha = opacity }.clearAndSetSemantics { },
-                    style = wheelLabel(colors, item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val offset = if (menu.atTop) 24.dp * (wheelX * labelShift) else 0.dp
+                val labelX = (centerX + offset - labelWidth / 2).coerceIn(4.dp, width - labelWidth - 4.dp)
+                val labelTap: (() -> Unit)? = if (opacity == 1f && item.enabled) ({ choose(item) }) else null
+                WheelText(item.label, wheelLabel(colors, item), labelWidth, opacity,
+                    Modifier.offset(labelX, centerY + 26.dp), labelTap)
                 item.detail?.let { detail ->
-                    BasicText(detail, Modifier.offset(labelX, centerY + 42.dp).width(wheelLabelWidth)
-                        .graphicsLayer { alpha = opacity }.clearAndSetSemantics { },
-                        style = wheelLabel(colors, item).copy(color = colors.muted),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    WheelText(detail, wheelLabel(colors, item).copy(color = colors.muted), labelWidth, opacity,
+                        Modifier.offset(labelX, centerY + 42.dp), labelTap)
                 }
-                WheelBubble(item, colors, Modifier.offset(centerX - 24.dp, centerY - 24.dp)
+                // Prefer an icon's full touch target when a neighbouring label crosses it.
+                WheelBubble(item, colors, Modifier.offset(centerX - 24.dp, centerY - 24.dp).zIndex(1f)
                     .graphicsLayer { alpha = opacity }, interactive = opacity == 1f) { choose(item) }
             }
         }
@@ -545,6 +566,20 @@ private fun WheelArc(
                 HibiButton("Next", colors) { settleTo((targetSlot ?: position.roundToInt()) + 1) }
             }
         }
+    }
+}
+
+@Composable
+private fun WheelText(
+    text: String, style: TextStyle, width: Dp, opacity: Float, modifier: Modifier, onClick: (() -> Unit)?,
+) {
+    val click by rememberUpdatedState(onClick)
+    val tap = if (onClick == null) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { click?.invoke() } }
+    // The icon provides the accessible target; only the visible label is an extra tap target.
+    Box(modifier.width(width).graphicsLayer { alpha = opacity }.clearAndSetSemantics { },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        BasicText(text, tap, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -641,7 +676,7 @@ private fun WheelToggle(
 ) {
     val onOpen by rememberUpdatedState(onClick)
     val inwardX = menu.inwardX * if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-    val swipe = if (expanded) Modifier else Modifier.pointerInput(inwardX, menu.inwardY) {
+    val swipe = if (expanded) Modifier else Modifier.pointerInput(menu, inwardX) {
         val threshold = 18.dp.toPx()
         var drag = Offset.Zero
         var opened = false
@@ -650,7 +685,7 @@ private fun WheelToggle(
             opened = false
         }) { _, delta ->
             drag += delta
-            if (!opened && drag.x * inwardX >= threshold && drag.y * menu.inwardY >= threshold) {
+            if (!opened && drag.y * menu.inwardY >= threshold && (menu.centered || drag.x * inwardX >= threshold)) {
                 opened = true
                 onOpen()
             }
@@ -670,7 +705,12 @@ private fun WheelToggle(
             else -> menu.title
         },
         labelWidth = if (!expanded && menu == CornerMenu.Spaces && showSpacePrompt) spacePromptWidth else cornerLabelWidth(),
-        atStart = menu.atStart, expanded = expanded, hasDropdown = !expanded && menu == CornerMenu.Spaces && showSpacePrompt,
+        horizontalAlignment = when {
+            menu.centered -> Alignment.CenterHorizontally
+            menu.atStart -> Alignment.Start
+            else -> Alignment.End
+        },
+        expanded = expanded, hasDropdown = !expanded && menu == CornerMenu.Spaces && showSpacePrompt,
         onClick = onClick,
     ) {
         when {
@@ -700,7 +740,7 @@ private fun CornerAction(
     modifier: Modifier = Modifier,
     label: String,
     labelWidth: Dp,
-    atStart: Boolean,
+    horizontalAlignment: Alignment.Horizontal,
     expanded: Boolean,
     hasDropdown: Boolean,
     onClick: () -> Unit,
@@ -712,9 +752,9 @@ private fun CornerAction(
     Column(
         modifier.widthIn(min = cornerSlotWidth, max = labelWidth)
             .hibiButtonTarget(source, onClick = onClick),
-        horizontalAlignment = if (atStart) Alignment.Start else Alignment.End,
+        horizontalAlignment = horizontalAlignment,
     ) {
-        // Only the label can grow toward the center of the window; the circle never moves.
+        // The label can grow without shifting the circle out of its slot.
         Box(Modifier.size(width = cornerSlotWidth, height = cornerTouchSize), contentAlignment = Alignment.Center) {
             val fill = if (expanded) colors.tint else colors.canvas
             val outline = if (expanded) colors.detail else colors.line
@@ -815,10 +855,9 @@ private val cornerTouchSize = hibiMinTouchTarget
 private val cornerCircleSize = 42.dp
 private val cornerLabelLine = 16.sp
 private val arcRadius = 152.dp
+private val wheelClearance = 28.dp
 private val overflowActionsTop = cornerInset + cornerTouchSize / 2 + arcRadius + 56.dp
 private val spaceCommandsTop = overflowActionsTop + 8.dp
 private val spaceCommandHeight = 64.dp
 private val wheelLabelWidth = 108.dp
 private const val wheelCapacity = 4
-private const val wheelStart = 6f
-private const val wheelStep = 26f

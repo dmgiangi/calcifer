@@ -209,9 +209,16 @@ async fn time(
                 .into_response()
         }
     };
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    // RFC 9745 Structured Field Date: 2026-12-07 at 00:00 UTC.
+    headers.insert(
+        "deprecation",
+        header::HeaderValue::from_static("@1796601600"),
+    );
     response
 }
 
@@ -342,10 +349,23 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), status);
-        let body: Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), 1024).await.unwrap()).unwrap();
-        if status != StatusCode::OK {
-            assert!(body.get("timestamp").is_none());
+        assert_eq!(response.headers()["deprecation"], "@1796601600");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        if status == StatusCode::UNAUTHORIZED {
+            assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
+        } else {
+            assert!(!response.headers().contains_key(header::WWW_AUTHENTICATE));
+        }
+        let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        match status {
+            StatusCode::OK => {
+                let timestamp = body["timestamp"].as_str().unwrap();
+                assert_eq!(bytes, format!(r#"{{"timestamp":"{timestamp}"}}"#));
+            }
+            StatusCode::UNAUTHORIZED => assert_eq!(bytes, r#"{"error":"unauthorized"}"#),
+            StatusCode::FORBIDDEN => assert_eq!(bytes, r#"{"error":"insufficient_scope"}"#),
+            _ => unreachable!(),
         }
         body
     }
@@ -454,6 +474,7 @@ mod tests {
     async fn assert_health(router: &Router) {
         let response = get_path(router, "/healthz").await;
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert!(!response.headers().contains_key("deprecation"));
         assert!(
             to_bytes(response.into_body(), 1024)
                 .await
@@ -492,8 +513,11 @@ mod tests {
         assert_eq!(verified.subject, "fixture");
         let body = request(&router, Some(signed), StatusCode::OK).await;
         let value = body["timestamp"].as_str().unwrap();
-        assert!(value.ends_with('Z'));
         let time = chrono::DateTime::parse_from_rfc3339(value).unwrap();
+        assert_eq!(
+            value,
+            time.to_utc().to_rfc3339_opts(SecondsFormat::Millis, true)
+        );
         assert!(Utc::now().timestamp().abs_diff(time.timestamp()) <= 2);
         request(&router, None, StatusCode::UNAUTHORIZED).await;
         for (claim, bad) in [

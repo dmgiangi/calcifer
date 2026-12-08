@@ -117,7 +117,7 @@ In Android Studio, choose the **design** build variant of `app`. It installs as 
 
 The command starts a disposable issuer, API, Redis, and PostgreSQL. It connects the selected AVD with `adb reverse`, adds a temporary local CA, and restarts Chrome so it can read that CA. It does not install or uninstall apps or clear app or browser data. Test spaces and their shopping carts survive subsequent Android Studio runs while the terminal session stays open. Press **Ctrl+C** to remove the test connectivity and stop the services; the temporary database is discarded. Do not run the acceptance suite alongside a design session: both use the same local port.
 
-With an active space, open **Shopping** and use the lower-left **Actions** wheel to create a cart or add an item. The list expands one cart at a time without leaving Shopping. Long-press a cart or item for removal options; confirm explicitly before deleting an entire cart. The **Sections** wheel still changes sections independently.
+With an active space, open **Shopping** and use the lower-right **Actions** wheel to create a cart or add an item. The list expands one cart at a time without leaving Shopping. Long-press a cart or item for removal options; confirm explicitly before deleting an entire cart. The bottom-center **Sections** wheel changes sections independently.
 
 For a future rollout, the Shopping APK requires the migrated backend and explicit ingress routes for Shopping. The local design gateway handles those routes without changing any cluster configuration.
 
