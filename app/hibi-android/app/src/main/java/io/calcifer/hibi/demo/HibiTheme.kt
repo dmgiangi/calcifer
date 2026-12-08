@@ -1,0 +1,221 @@
+package io.calcifer.hibi.demo
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+
+internal data class ShellColors(
+    val canvas: Color, val paper: Color, val ink: Color, val muted: Color, val line: Color,
+    val tint: Color, val detail: Color, val solid: Color, val onSolid: Color, val danger: Color,
+)
+
+private val light = ShellColors(
+    canvas = Color(0xFFFBF5E9), paper = Color(0xFFFFFAF0), ink = Color(0xFF2B211B), muted = Color(0xFF604D40),
+    line = Color(0xFF95806C), tint = Color(0xFFF2E8D9), detail = Color(0xFF4F3A2B),
+    solid = Color(0xFFA4291B), onSolid = Color(0xFFFFFAF0), danger = Color(0xFFA4291B),
+)
+private val dark = ShellColors(
+    canvas = Color(0xFF261E18), paper = Color(0xFF33281F), ink = Color(0xFFF9EDDD), muted = Color(0xFFD9C4AF),
+    line = Color(0xFFAC9279), tint = Color(0xFF453528), detail = Color(0xFFF0D8BD),
+    solid = Color(0xFFFFB5A5), onSolid = Color(0xFF491708), danger = Color(0xFFFFB5A5),
+)
+
+@Composable
+internal fun hibiColors(): ShellColors = if (isSystemInDarkTheme()) dark else light
+
+internal fun hibiTitleStyle(colors: ShellColors, align: TextAlign = TextAlign.Start, wordmark: Boolean = false) =
+    TextStyle(color = colors.ink, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+        fontSize = if (wordmark) 48.sp else 32.sp, lineHeight = if (wordmark) 54.sp else 38.sp, textAlign = align)
+
+@Composable
+internal fun HibiDivider(colors: ShellColors, modifier: Modifier = Modifier) {
+    Spacer(modifier.fillMaxWidth().height(1.dp).background(colors.line.copy(alpha = 0.45f)))
+}
+
+@Composable
+internal fun HibiAccentRule(colors: ShellColors, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(2.dp)) {
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+        Spacer(Modifier.width(32.dp).height(2.dp).background(colors.solid))
+    }
+}
+
+@Composable
+internal fun HibiStatus(text: String, colors: ShellColors, modifier: Modifier = Modifier, isError: Boolean = false) {
+    BasicText(text, modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        TextStyle(color = if (isError) colors.danger else colors.muted, fontSize = 14.sp, lineHeight = 20.sp))
+}
+
+internal val LocalHibiDialogStyle = staticCompositionLocalOf { false }
+
+internal data class HibiDialogAction(
+    val label: String, val tag: String? = null, val enabled: Boolean = true,
+    val variant: HibiButtonVariant = HibiButtonVariant.Primary, val onClick: () -> Unit,
+)
+
+@Composable
+internal fun HibiDialog(
+    title: String, colors: ShellColors, onDismiss: () -> Unit, context: String? = null,
+    dismissLabel: String = "Cancel", dismissEnabled: Boolean = true, primaryAction: HibiDialogAction? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(onDismissRequest = { if (dismissEnabled) onDismiss() }) {
+        HibiDialogSurface(title, colors, context) {
+            content()
+            HibiDialogActions(colors, dismissLabel, dismissEnabled, onDismiss, primaryAction)
+        }
+    }
+}
+
+@Composable
+internal fun HibiDialogActions(
+    colors: ShellColors, dismissLabel: String, dismissEnabled: Boolean, onDismiss: () -> Unit,
+    primaryAction: HibiDialogAction?,
+) {
+    val dismiss: @Composable (Modifier) -> Unit = { modifier ->
+        HibiButton(dismissLabel, colors, modifier.testTag("hibi-dialog-dismiss"),
+            variant = HibiButtonVariant.Quiet, enabled = dismissEnabled, onClick = onDismiss)
+    }
+    if (primaryAction == null) {
+        dismiss(Modifier)
+        return
+    }
+    val confirm: @Composable (Modifier) -> Unit = { modifier ->
+        val target = primaryAction.tag?.let { modifier.testTag(it) } ?: modifier
+        HibiButton(primaryAction.label, colors, target, variant = primaryAction.variant,
+            enabled = primaryAction.enabled, onClick = primaryAction.onClick)
+    }
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = hibiControlText(colors.ink)
+    val dismissWidth = with(density) {
+        maxOf(hibiMinTouchTarget, textMeasurer.measure(dismissLabel, style, maxLines = 1).size.width.toDp() + hibiButtonInset * 2)
+    }
+    val confirmWidth = with(density) {
+        maxOf(hibiMinTouchTarget, textMeasurer.measure(primaryAction.label, style, maxLines = 1).size.width.toDp() + hibiButtonInset * 2)
+    }
+    val gap = 8.dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val available = maxWidth - gap
+        if (maxWidth >= 240.dp && density.fontScale <= 1.2f && available >= dismissWidth + confirmWidth) {
+            val width = (available * 0.4f).coerceIn(dismissWidth, available - confirmWidth)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically) {
+                dismiss(Modifier.width(width))
+                confirm(Modifier.weight(1f))
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                confirm(Modifier)
+                dismiss(Modifier)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HibiDialogSurface(
+    title: String, colors: ShellColors, context: String? = null, content: @Composable ColumnScope.() -> Unit,
+) {
+    CompositionLocalProvider(LocalHibiDialogStyle provides true) {
+        Column(
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().background(colors.canvas)
+                .semantics { paneTitle = title }.verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                BasicText(title, Modifier.semantics { heading() },
+                    hibiTitleStyle(colors).copy(fontSize = 28.sp, lineHeight = 34.sp))
+                context?.let { BodyText(it, colors) }
+            }
+            HibiAccentRule(colors)
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun HibiField(
+    label: String, tag: String, value: String, update: (String) -> Unit, colors: ShellColors,
+    enabled: Boolean = true, validation: String? = null, multiline: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val shape = if (LocalHibiDialogStyle.current) RectangleShape else RoundedCornerShape(8.dp)
+    Column {
+        BasicText(label, Modifier.padding(bottom = 6.dp).clearAndSetSemantics { },
+            TextStyle(color = colors.ink, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium))
+        BasicTextField(
+            value, update, enabled = enabled, singleLine = !multiline,
+            minLines = if (multiline) 2 else 1, maxLines = if (multiline) 4 else 1,
+            keyboardOptions = keyboardOptions, visualTransformation = visualTransformation,
+            textStyle = TextStyle(color = colors.ink, fontSize = 16.sp, lineHeight = 22.sp),
+            cursorBrush = SolidColor(colors.solid), interactionSource = interactions,
+            modifier = Modifier.fillMaxWidth().heightIn(min = hibiMinTouchTarget).clip(shape)
+                .background(if (enabled) colors.paper else colors.tint)
+                .border(if (focused) 2.dp else 1.dp,
+                    if (validation != null) colors.danger else if (focused) colors.detail else colors.line, shape)
+                .testTag(tag).semantics {
+                    contentDescription = label
+                    if (validation != null) error(validation)
+                }.padding(12.dp),
+        )
+        validation?.let { HibiStatus(it, colors, Modifier.padding(top = 4.dp), isError = true) }
+    }
+}

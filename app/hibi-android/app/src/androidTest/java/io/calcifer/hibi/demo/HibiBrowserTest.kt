@@ -13,11 +13,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -52,15 +53,16 @@ import org.junit.runner.RunWith
 class HibiBrowserTest {
     private val compose = createEmptyComposeRule()
     @get:Rule val spacesCompose = TestRule { statement, description ->
-        // The existing browser-only cases run against the real frame clock.
-        if (description.methodName == "sharedSpaces") compose.apply(statement, description) else statement
+        // Only cases that inspect Compose semantics need the Compose rule.
+        if (description.methodName in setOf("member", "sharedSpaces", "restoreAndRenewConcurrently", "restoreAgain")) {
+            compose.apply(statement, description)
+        } else statement
     }
     private var synchronizeCompose = false
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
     private val app = context.packageName
-    private val utc = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z")
     private var stage = "reading fixture input"
 
     @Test fun member() = flow(true)
@@ -77,13 +79,12 @@ class HibiBrowserTest {
 
         signIn(creator, allowed = true)
         stage = "creating the shared space"
-        openSpaces()
-        showInSpaces(EMPTY_SPACES)
+        verifySectionSelection(null)
+        waitForNode(hasText(EMPTY_SPACES)).assertIsDisplayed()
         createSpace(shared)
         val sharedTag = membershipTag(shared)
-        selectSpace(sharedTag, shared)
-        showInSpaces("No pending invitations.")
         stage = "issuing a share code"
+        openSpaceAction("invite")
         clickInSpaces("Create invitation")
         // Only retain the displayed code in this test process. Do not use a screenshot,
         // clipboard, instrumentation argument, status bundle or private file to hand it off.
@@ -93,6 +94,7 @@ class HibiBrowserTest {
         }
         val code = waitForNode(issued).performScrollTo().assertIsDisplayed()
             .fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        compose.onNodeWithTag("hibi-dialog-dismiss").performScrollTo().performClick()
         switchBrowserAccount(signedIn = true)
 
         signIn(ineligible, allowed = false)
@@ -102,15 +104,16 @@ class HibiBrowserTest {
 
         signIn(recipient, allowed = true)
         stage = "checking the new recipient starts without memberships"
-        openSpaces()
-        showInSpaces(EMPTY_SPACES)
-        showInSpaces("No active space")
+        verifySectionSelection(null)
+        waitForNode(hasText(EMPTY_SPACES)).assertExists()
         stage = "entering the share code"
+        openSpaceAction("join")
         enterInSpaces("hibi-invite-code", code)
         stage = "checking no membership before confirmation"
-        waitForNode(hasText(EMPTY_SPACES)).assertExists()
+        compose.onNodeWithTag("hibi-current-space").assertDoesNotExist()
         stage = "confirming the invitation"
         clickInSpaces("Confirm acceptance")
+        verifySectionSelection(shared)
         stage = "checking the accepted space identifier"
         check(membershipTag(shared) == sharedTag)
 
@@ -118,38 +121,33 @@ class HibiBrowserTest {
         createSpace(privateSpace)
         val privateTag = membershipTag(privateSpace)
         check(privateTag != sharedTag)
-        stage = "checking shared space selection on home"
+        stage = "checking shared space selection in the section"
         selectSpace(sharedTag, shared)
-        verifyHomeSelection(shared)
-        stage = "checking switched private space selection on home"
-        openSpaces()
+        verifySectionSelection(shared)
+        stage = "checking switched private space selection in the section"
         selectSpace(privateTag, privateSpace)
-        verifyHomeSelection(privateSpace)
 
         stage = "leaving as the invited member"
-        openSpaces()
         selectSpace(sharedTag, shared)
         leaveSelectedSpace()
-        showInSpaces("No active space")
-        check(membershipTag(privateSpace) == privateTag)
-        compose.onNodeWithTag(sharedTag).assertDoesNotExist()
+        verifySectionSelection(null)
+        check(membershipTag(privateSpace, missing = sharedTag) == privateTag)
         switchBrowserAccount(signedIn = true)
 
         signIn(creator, allowed = true)
         stage = "leaving as the last member"
-        openSpaces()
-        check(membershipTag(shared) == sharedTag)
-        compose.onNodeWithTag(privateTag).assertDoesNotExist()
-        selectSpace(sharedTag, shared)
+        verifySectionSelection(shared)
+        check(membershipTag(shared, missing = privateTag) == sharedTag)
         leaveSelectedSpace()
-        showInSpaces(EMPTY_SPACES)
-        verifyHomeSelection(null)
+        verifySectionSelection(null)
+        waitForNode(hasText(EMPTY_SPACES)).assertExists()
     }
 
-    @Test fun restoreAndRenewConcurrently() = fixtureCheck("concurrent") { status ->
-        stage = "restoring after process death"
+    @Test fun restoreAndRenewConcurrently() = fixtureCheck("concurrent") {
+        synchronizeCompose = true
+        stage = "restoring the protected space after process death"
         launchHibi()
-        observeProtectedTime(status)
+        assertProtectedSpaceDisplayed()
         stage = "waiting for access expiry"
         val lifetime = checkNotNull(InstrumentationRegistry.getArguments().getString("hibiAccessSeconds")).toLong()
         check(lifetime in 1..20)
@@ -160,20 +158,23 @@ class HibiBrowserTest {
         val results = runBlocking {
             withTimeout(15_000) {
                 withContext(Dispatchers.Main.immediate) {
-                    List(2) { async(start = CoroutineStart.UNDISPATCHED) { HibiSession.loadProtectedTime() } }.awaitAll()
+                    List(2) {
+                        async(start = CoroutineStart.UNDISPATCHED) { HibiSession.requestApi(HibiApiRequest.spaces()) }
+                    }.awaitAll()
                 }
             }
         }
-        results.forEachIndexed { index, value ->
-            check(utc.matcher(value).matches())
-            status.putString("hibiObservedUtc${index + 1}", value)
+        for (result in results) {
+            val spaces = result.getJSONArray("spaces")
+            check(spaces.length() == 1 && spaces.getJSONObject(0).getString("name") == AUTHORIZED_SPACE)
         }
     }
 
-    @Test fun restoreAgain() = fixtureCheck("restored") { status ->
-        stage = "restoring the replacement credential"
+    @Test fun restoreAgain() = fixtureCheck("restored") {
+        synchronizeCompose = true
+        stage = "restoring the protected space with the replacement credential"
         launchHibi()
-        observeProtectedTime(status)
+        assertProtectedSpaceDisplayed()
     }
 
     @Test fun restoreRejected() = fixtureCheck("reauthenticate") {
@@ -182,8 +183,7 @@ class HibiBrowserTest {
         appText("Session denied. Sign in again.", 15_000)
         appText("Sign in")
         check(device.currentPackageName == app)
-        check(!device.hasObject(By.pkg(app).text("Get server time")))
-        check(!device.hasObject(By.pkg(app).text(utc)))
+        assertSignedOut()
     }
 
     private fun fixtureOnly() {
@@ -191,13 +191,11 @@ class HibiBrowserTest {
         check(app == "io.calcifer.hibi.demo.fixture")
     }
 
-    private fun fixtureCheck(result: String, checkOutcome: (Bundle) -> Unit) {
+    private fun fixtureCheck(result: String, checkOutcome: () -> Unit) {
         fixtureOnly()
         try {
-            val status = Bundle()
-            checkOutcome(status)
-            status.putString("hibiResult", result)
-            instrumentation.sendStatus(Activity.RESULT_OK, status)
+            checkOutcome()
+            instrumentation.sendStatus(Activity.RESULT_OK, Bundle().apply { putString("hibiResult", result) })
         } catch (_: Exception) {
             fail("Hibi browser flow failed at: $stage")
         } catch (_: AssertionError) {
@@ -210,20 +208,21 @@ class HibiBrowserTest {
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun observeProtectedTime(status: Bundle) {
-        appText("Signed in", 15_000)
-        appText("Get server time").click()
-        val value = checkNotNull(device.wait(Until.findObject(By.pkg(app).text(utc)), 15_000)).text
-        check(utc.matcher(value).matches() && device.currentPackageName == app)
-        status.putString("hibiObservedUtc", value)
+    private fun assertProtectedSpaceDisplayed() {
+        waitForNode(hasTestTag("hibi-current-space") and hasText(AUTHORIZED_SPACE)).assertIsDisplayed()
     }
 
-    private fun flow(allowed: Boolean) = fixtureCheck(if (allowed) "authorized" else "denied") { status ->
+    private fun flow(allowed: Boolean) = fixtureCheck(if (allowed) "authorized" else "denied") {
+        synchronizeCompose = allowed
         signIn(readFixtureInputs(1).single(), allowed)
         if (allowed) {
-            stage = "reading protected time"
-            observeProtectedTime(status)
+            stage = "checking the protected empty membership list"
+            waitForNode(hasText("Create a space") and isEnabled()).assertIsDisplayed().performClick()
+            stage = "creating and displaying a protected space"
+            createSpace(AUTHORIZED_SPACE)
+            assertProtectedSpaceDisplayed()
         } else {
+            stage = "checking denied sign in cannot reach spaces"
             assertSignedOut()
         }
         stage = "capturing only the Hibi result screen"
@@ -259,21 +258,22 @@ class HibiBrowserTest {
             "Invalid sign-in response" -> "validating callback state"
             else -> "checking authorization outcome"
         }
-        check(result == (if (allowed) "Signed in" else "Access denied") && device.currentPackageName == app)
+        check(result == (if (allowed) ACCOUNT else "Access denied") && device.currentPackageName == app)
     }
 
     private fun assertSignedOut() {
-        check(!device.hasObject(By.pkg(app).text("Signed in")))
-        check(!device.hasObject(By.pkg(app).text("Get server time")))
-        check(!device.hasObject(By.pkg(app).text("Spaces")))
-        check(!device.hasObject(By.pkg(app).text(utc)))
+        appText("Sign in")
+        check(findAccountButton() == null)
+        check(!device.hasObject(By.pkg(app).text("Choose space")))
+        check(!device.hasObject(By.pkg(app).text("Create a space")))
+        check(!device.hasObject(By.pkg(app).text(AUTHORIZED_SPACE)))
     }
 
     private fun switchBrowserAccount(signedIn: Boolean) {
         if (signedIn) {
             stage = "signing out of Hibi"
-            clickInSpaces("Sign out")
-            appText("Sign in")
+            compose.onNodeWithTag("hibi-account").performClick()
+            compose.onNodeWithTag("hibi-sign-out").assertIsDisplayed().performClick()
             assertSignedOut()
         }
         // Hibi signs out of its own session, not Chrome's issuer session.
@@ -292,8 +292,10 @@ class HibiBrowserTest {
         compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
     }
 
-    private fun openSpaces() { appText("Spaces").click() }
-    private fun showInSpaces(text: String) = waitForNode(hasText(text)).performScrollTo().assertIsDisplayed()
+    private fun openSpaceAction(action: String) {
+        compose.onNodeWithTag("hibi-space-picker").performClick()
+        waitForNode(hasTestTag("hibi-space-$action")).assertIsDisplayed().performClick()
+    }
     private fun clickInSpaces(text: String) {
         waitForNode(hasText(text) and isEnabled()).performScrollTo().performClick()
     }
@@ -305,32 +307,44 @@ class HibiBrowserTest {
     }
 
     private fun createSpace(name: String) {
+        openSpaceAction("create")
         enterInSpaces("hibi-space-name", name)
         clickInSpaces("Create space")
+        verifySectionSelection(name)
     }
 
-    private fun membershipTag(name: String): String = showInSpaces(name).fetchSemanticsNode()
-        .config[SemanticsProperties.TestTag].also { check(it.startsWith("hibi-space-")) }
+    private fun membershipTag(name: String, missing: String? = null): String {
+        val picker = compose.onNodeWithTag("hibi-space-picker")
+        picker.performClick()
+        val membership = SemanticsMatcher("wheel membership") {
+            it.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("hibi-space-")
+        }
+        val tag = waitForNode((hasText(name) or hasContentDescription(name)) and membership).assertIsDisplayed().fetchSemanticsNode()
+            .config[SemanticsProperties.TestTag]
+        missing?.let { compose.onNodeWithTag(it).assertDoesNotExist() }
+        picker.performClick()
+        return tag
+    }
 
     private fun selectSpace(tag: String, name: String) {
-        compose.onNodeWithTag(tag).performScrollTo().performClick()
-        showInSpaces("Active space: $name")
+        compose.onNodeWithTag("hibi-space-picker").performClick()
+        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+        verifySectionSelection(name)
     }
 
-    private fun verifyHomeSelection(name: String?) {
-        clickInSpaces("Back to home")
-        compose.onNodeWithText(name?.let { "Active space: $it" } ?: "No active space").assertIsDisplayed()
+    private fun verifySectionSelection(name: String?) {
+        val tag = if (name == null) "hibi-space-picker" else "hibi-current-space"
+        waitForNode(hasTestTag(tag) and hasText(name ?: "Choose space")).assertIsDisplayed()
     }
 
     private fun leaveSelectedSpace() {
-        showInSpaces("No pending invitations.")
-        clickInSpaces("Leave space")
+        openSpaceAction("leave")
         clickInSpaces("Confirm leave")
     }
 
     private fun waitForCallback(): String {
         val result = By.pkg(app).text(Pattern.compile(
-            "Signed in|Access denied|Sign-in failed|Sign-in canceled|Invalid sign-in response",
+            "Access denied|Sign-in failed|Sign-in canceled|Invalid sign-in response",
         ))
         val heading = By.pkg(CHROME).text("Approve offline access")
         val allowText = By.pkg(CHROME).text("Allow offline access")
@@ -341,6 +355,7 @@ class HibiBrowserTest {
         var lastScroll = 0L
         while (SystemClock.elapsedRealtime() < deadline) {
             if (synchronizeCompose) compose.waitForIdle()
+            if (findAccountButton() != null) return ACCOUNT
             device.findObject(result)?.let { return it.text }
             if (!approved && device.currentPackageName == CHROME) {
                 if (device.hasObject(heading)) {
@@ -388,6 +403,9 @@ class HibiBrowserTest {
         }
     }
 
+    private fun findAccountButton(): UiObject2? =
+        device.findObject(By.pkg(app).text(ACCOUNT)) ?: device.findObject(By.pkg(app).desc(ACCOUNT))
+
     private fun appText(value: String, timeout: Long = 10_000): UiObject2 {
         val selector = By.pkg(app).text(value)
         if (!synchronizeCompose) return checkNotNull(device.wait(Until.findObject(selector), timeout))
@@ -416,7 +434,9 @@ class HibiBrowserTest {
 
     private companion object {
         const val CHROME = "com.android.chrome"
-        const val EMPTY_SPACES = "You don’t belong to any spaces yet."
+        const val ACCOUNT = "Account"
+        const val AUTHORIZED_SPACE = "Fixture protected space"
+        const val EMPTY_SPACES = "Make a space for what matters"
         val INVITE_CODE = Regex("[a-f0-9]{48}")
     }
 }

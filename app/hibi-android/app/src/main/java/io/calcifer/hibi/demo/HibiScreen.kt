@@ -1,83 +1,189 @@
 package io.calcifer.hibi.demo
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun HibiScreen(
     session: HibiAuth = HibiSession,
     shareInvite: ((String) -> Unit)? = null,
+    navigation: HibiNavigationStore? = null,
     openBrowser: (Uri) -> Unit,
 ) {
     val view = session.view
     val spaces = session.spaces
-    var showingSpaces by remember(spaces) { mutableStateOf(false) }
-    if (view.signedIn && spaces != null && showingSpaces) {
-        val context = LocalContext.current
-        val goHome = {
-            spaces.dismissCode()
-            showingSpaces = false
+    val context = LocalContext.current
+    val navStore = navigation ?: remember(context) { LocalHibiNavigationStore(context) }
+    val dark = isSystemInDarkTheme()
+    val decor = LocalView.current
+    SideEffect {
+        (decor.context as? Activity)?.window?.let { window ->
+            val bars = WindowCompat.getInsetsController(window, decor)
+            bars.isAppearanceLightStatusBars = !dark
+            bars.isAppearanceLightNavigationBars = !dark
         }
-        BackHandler(onBack = goHome)
-        HibiSpacesScreen(spaces, goHome, session::signOut, shareInvite ?: { code ->
+    }
+    if (view.signedIn && spaces != null) {
+        HibiWorkspace(session, spaces, navStore, shareInvite ?: { code ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
             context.startActivity(Intent.createChooser(send, "Share Hibi invitation"))
         })
         return
     }
-    Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFFF5F7FA)).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        BasicText("Hibi", style = TextStyle(color = Color(0xFF18212C), fontSize = 28.sp))
+    val colors = hibiColors()
+    SignInPanel(colors) {
         when {
-            view.signedIn -> {
-                BasicText("Signed in")
-                HibiButton(if (view.busy) "Loading server time…" else "Get server time", !view.busy, action = session::loadTime)
-                HibiButton("Sign out", true, action = session::signOut)
-                view.timestamp?.let { BasicText(it) }
-                spaces?.let {
-                    HibiActiveSpace(it.view)
-                    HibiButton("Spaces", true) { showingSpaces = true }
-                }
+            view.pending -> {
+                HibiStatus("Continue in your browser to sign in.", colors)
+                HibiButton("Cancel sign-in", colors, onClick = session::cancelBrowser)
             }
-            view.pending -> HibiButton("Cancel sign-in", true, action = session::cancelBrowser)
             view.restoring -> {
-                BasicText("Restoring session…")
-                HibiButton("Sign out", true, action = session::signOut)
+                HibiStatus("Restoring session…", colors)
+                HibiButton("Sign out", colors, onClick = session::signOut)
             }
-            view.clearing -> BasicText("Clearing saved session…")
-            view.busy -> BasicText("Signing in…")
-            else -> HibiButton("Sign in", true) { session.startBrowser(openBrowser) }
+            view.clearing -> HibiStatus("Clearing saved session…", colors)
+            view.busy -> HibiStatus("Signing in…", colors)
+            else -> {
+                BodyText("Your shared spaces, all in one place.", colors, align = TextAlign.Center)
+                HibiButton("Sign in", colors, Modifier.fillMaxWidth(), variant = HibiButtonVariant.Primary) {
+                    session.startBrowser(openBrowser)
+                }
+                HibiStatus("Sign-in opens in your browser.", colors)
+            }
         }
-        view.message?.let { BasicText(it) }
+        view.message?.let { HibiStatus(it, colors, isError = true) }
     }
 }
 
 @Composable
-internal fun HibiButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, action: () -> Unit) {
-    BasicText(label, modifier.background(Color(if (enabled) 0xFFDCEAF8 else 0xFFE2E5E8))
-        .clickable(enabled = enabled, role = Role.Button, onClick = action).padding(12.dp))
+private fun HibiWorkspace(session: HibiAuth, spaces: HibiSpaces, navigation: HibiNavigationStore, share: (String) -> Unit) {
+    val view = spaces.view
+    val accountId = view.accountId
+    var dialog by remember(session, spaces) { mutableStateOf<HibiSpaceDialog?>(null) }
+    var section by remember(spaces) { mutableStateOf(HibiSection.SHOPPING) }
+    var initialized by remember(spaces) { mutableStateOf(false) }
+    LaunchedEffect(spaces) {
+        if (spaces.view.memberships == null) spaces.refreshMemberships()
+    }
+    LaunchedEffect(spaces, accountId, view.memberships) {
+        if (!initialized && accountId != null && view.memberships != null) {
+            val saved = navigation.read(accountId)
+            section = saved?.section ?: HibiSection.SHOPPING
+            spaces.restoreSelection(saved?.spaceId)
+            initialized = true
+        }
+    }
+    LaunchedEffect(spaces, accountId, initialized, section, view.activeId) {
+        if (initialized && accountId != null) navigation.write(accountId, HibiDestination(section, view.activeId))
+    }
+
+    fun openDialog(action: HibiSpaceAction) {
+        if (dialog != null || session.spaces !== spaces) return
+        val current = spaces.view
+        val target = if (action.scoped) current.activeSpace ?: return else null
+        if (!action.scoped && current.membershipBusy) return
+        if (action == HibiSpaceAction.Invite) spaces.dismissCode()
+        dialog = HibiSpaceDialog(action, target?.id, target?.let(current::label))
+    }
+
+    // Dialogs are siblings, so opening one doesn't reset section scroll or the Shopping accordion.
+    val spaceId = view.activeSpace?.id
+    key(session, spaces, accountId, spaceId, section) {
+        val shopping = if (section == HibiSection.SHOPPING && initialized && accountId != null && spaceId != null) {
+            remember {
+                fun isCurrent() = session.spaces === spaces && spaces.view.activeSpace?.id == spaceId
+                HibiShopping(spaceId) { call ->
+                    if (!isCurrent()) throw CancellationException()
+                    try {
+                        session.requestApi(call).also {
+                            if (!isCurrent()) throw CancellationException()
+                        }
+                    } catch (failure: HibiApiFailure) {
+                        if (!isCurrent()) throw CancellationException()
+                        // Listing has no cart or item target: a 404 means the space is no longer accessible.
+                        if (failure.error == HibiApiError.SPACE_NOT_FOUND ||
+                            (call.method == "GET" && failure.error == HibiApiError.SHOPPING_NOT_FOUND)
+                        ) {
+                            spaces.select(null)
+                            spaces.refreshMemberships()
+                        }
+                        throw failure
+                    }
+                }
+            }
+        } else null
+        HibiSectionScreen(
+            view = view,
+            section = section,
+            shopping = shopping,
+            onSection = { section = it },
+            onSpace = spaces::select,
+            onSpaceAction = ::openDialog,
+            onRefresh = spaces::refreshMemberships,
+            onSignOut = session::signOut,
+        )
+    }
+    dialog?.let { opened ->
+        fun closeDialog() {
+            if (dialog !== opened) return
+            if (opened.action == HibiSpaceAction.Invite) spaces.dismissCode()
+            dialog = null
+        }
+        key(opened) {
+            HibiSpaceActionDialog(opened, spaces, share, onDismiss = ::closeDialog, onAdded = { id ->
+                if (dialog === opened && session.spaces === spaces) {
+                    spaces.select(id)
+                    closeDialog()
+                }
+            })
+        }
+    }
+}
+
+@Composable
+private fun SignInPanel(colors: ShellColors, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(colors.canvas).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = 320.dp).fillMaxWidth()
+                .verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicText("Hibi", Modifier.semantics { heading() }, hibiTitleStyle(colors, TextAlign.Center, wordmark = true))
+            HibiAccentRule(colors, Modifier.width(48.dp))
+            content()
+        }
+    }
 }

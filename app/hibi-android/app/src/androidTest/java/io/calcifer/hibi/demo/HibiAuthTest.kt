@@ -3,6 +3,8 @@ package io.calcifer.hibi.demo
 import android.net.Uri
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,10 +29,11 @@ class HibiAuthTest {
     private var now = 10_000L
     private var exchanges = 0
     private var requests = 0
-    private var failTime = false
+    private var failMemberships = false
     private var offline = false
     private var failDiscovery = false
     private var browser: Uri? = null
+    private val navigation = TestHibiNavigationStore()
     private val config = HibiEndpoints("https://issuer.example.test", "https://api.example.test",
         "io.calcifer.hibi.fixture:/oauth2/callback")
     private val auth = HibiAuth(config, object : HibiTransport {
@@ -45,11 +48,20 @@ class HibiAuthTest {
             exchanges++
             return HibiTokens("not-a-real-token", 1000)
         }
-        override fun time(access: String): String {
+        override fun api(access: String, call: HibiApiRequest): JSONObject {
             assertEquals("not-a-real-token", access)
-            requests++
-            check(!failTime)
-            return "2025-01-02T03:04:05.123Z"
+            return when (call.method to call.path) {
+                "POST" to "/api/v1/account" -> JSONObject().put("account_id", "00000000-0000-0000-0000-000000000001")
+                "GET" to "/api/v1/spaces" -> {
+                    requests++
+                    check(!failMemberships)
+                    JSONObject().put("spaces", JSONArray().put(testSpace()))
+                }
+                "GET" to "/api/v1/spaces/$SPACE_ID" -> testSpace()
+                "GET" to "/api/v1/spaces/$SPACE_ID/invitations" -> JSONObject().put("invitations", JSONArray())
+                "GET" to "/api/v1/spaces/$SPACE_ID/shopping/carts" -> JSONObject().put("carts", JSONArray())
+                else -> error("Unexpected endpoint")
+            }
         }
     }, { now }, worker = Dispatchers.Unconfined)
 
@@ -60,7 +72,13 @@ class HibiAuthTest {
 
     private fun callback(state: String?) = Uri.parse("${config.callback}?code=test-code&state=$state")
 
-    private fun showScreen() = compose.runOnIdle { compose.activity.setContent { HibiScreen(auth) { browser = it } } }
+    private fun showScreen() = compose.runOnIdle {
+        compose.activity.setContent { HibiScreen(auth, navigation = navigation) { browser = it } }
+    }
+
+    private fun accountButton() = compose.onNode(hasTestTag("hibi-account") and hasContentDescription("Account"))
+
+    private fun testSpace() = JSONObject().put("id", SPACE_ID).put("name", SPACE_NAME)
 
     @Test fun cancelAndInvalidResponseDoNotExchange() {
         showScreen()
@@ -84,9 +102,15 @@ class HibiAuthTest {
             val state = requireNotNull(start().getQueryParameter("state"))
             compose.runOnIdle { assertTrue(auth.callback(response(state))) }
             compose.onNodeWithText("Invalid sign-in response").assertIsDisplayed()
-            compose.onNodeWithText("Signed in").assertDoesNotExist()
+            accountButton().assertDoesNotExist()
         }
+        val state = start().getQueryParameter("state")
+        compose.runOnIdle { assertTrue(auth.callback(Uri.parse("${config.callback}?error=access_denied&state=$state"))) }
+        compose.onNodeWithText("Access denied").assertIsDisplayed()
+        accountButton().assertDoesNotExist()
+        compose.onNode(hasTestTag("hibi-space-picker")).assertDoesNotExist()
         assertEquals(0, exchanges)
+        assertEquals(0, requests)
     }
 
     @Test fun offlineAccessRequiresDiscoveryAndConsent() {
@@ -141,22 +165,35 @@ class HibiAuthTest {
         }
     }
 
-    @Test fun callbackSessionShowsOnlyApiTimeAndExpires() {
+    @Test fun callbackSessionRetriesProtectedSpacesAndExpires() {
         showScreen()
         val state = start().getQueryParameter("state")
-        compose.runOnIdle { assertTrue(auth.callback(callback(state))) }
-        compose.onNodeWithText("Signed in").assertIsDisplayed()
-        compose.onNodeWithText("Get server time").performClick()
-        compose.onNodeWithText("2025-01-02T03:04:05.123Z").assertIsDisplayed()
-        compose.runOnIdle { failTime = true }
-        compose.onNodeWithText("Get server time").performClick()
-        compose.onNodeWithText("Server time unavailable").assertIsDisplayed()
-        compose.onNodeWithText("2025-01-02T03:04:05.123Z").assertDoesNotExist()
+        compose.runOnIdle {
+            failMemberships = true
+            assertTrue(auth.callback(callback(state)))
+        }
+        accountButton().assertIsDisplayed()
+        compose.onNodeWithText(SPACE_NAME).assertDoesNotExist()
+        assertEquals(1, requests)
+
+        compose.runOnIdle { failMemberships = false }
+        compose.onNodeWithText("Retry").assertIsDisplayed().performClick()
+        compose.onNodeWithText(SPACE_NAME).assertIsDisplayed()
         assertEquals(2, requests)
-        compose.runOnIdle { now += 1_000; auth.loadTime() }
+
+        compose.runOnIdle {
+            now += 1_000
+            checkNotNull(auth.spaces).refreshMemberships()
+        }
+        compose.onNodeWithText("Session expired. Sign in again.").assertIsDisplayed()
         compose.onNodeWithText("Sign in").assertIsDisplayed()
-        compose.onNodeWithText("Signed in").assertDoesNotExist()
-        compose.onNodeWithText("Get server time").assertDoesNotExist()
+        accountButton().assertDoesNotExist()
+        compose.onNodeWithText(SPACE_NAME).assertDoesNotExist()
         assertEquals(2, requests)
+    }
+
+    private companion object {
+        const val SPACE_ID = "10000000-0000-0000-0000-000000000001"
+        const val SPACE_NAME = "Fixture Garden"
     }
 }

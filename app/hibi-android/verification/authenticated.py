@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Disposable Android 16/17 browser acceptance; loopback TLS and real Rust services."""
+"""Android browser acceptance and manual design sessions using local Rust services."""
 
 import argparse
 from contextlib import ExitStack, contextmanager
+from getpass import getpass
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -14,6 +15,7 @@ import shlex
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -23,13 +25,15 @@ from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 ANDROID = Path(__file__).resolve().parents[1]
 ROOT = ANDROID.parents[1]
 APP = "io.calcifer.hibi.demo.fixture"
+FIXTURE_CALLBACK = "io.calcifer.hibi.fixture:/oauth2/callback"
+DESIGN_CALLBACK = "io.calcifer.hibi.design:/oauth2/callback"
 RUNNER = APP + ".test/androidx.test.runner.AndroidJUnitRunner"
 BROWSER = "com.android.chrome"
 PORT = 18443
 ORIGIN = f"https://localhost:{PORT}"
-TIME_PATH = "/api/v1/time"
 SPACE_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 SPACE_PATH = rf"/api/v1/spaces/{SPACE_ID}"
+SHOPPING_PATH = rf"{SPACE_PATH}/shopping/carts"
 SPACE_ROUTES = {
     "account": r"/api/v1/account",
     "spaces": r"/api/v1/spaces",
@@ -38,18 +42,21 @@ SPACE_ROUTES = {
     "invitations": rf"{SPACE_PATH}/invitations",
     "revoke": rf"{SPACE_PATH}/invitations/{SPACE_ID}",
     "accept": r"/api/v1/invitations/accept",
+    "shopping_carts": SHOPPING_PATH,
+    "shopping_cart": rf"{SHOPPING_PATH}/{SPACE_ID}",
+    "shopping_items": rf"{SHOPPING_PATH}/{SPACE_ID}/items",
+    "shopping_item": rf"{SHOPPING_PATH}/{SPACE_ID}/items/{SPACE_ID}",
 }
 ISSUER_JWKS = "/oauth2/jwks"
 REDIS_IMAGE = "redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483"
 REDIS_NAMESPACE = "hibi-android-fixture"
 POSTGRES_IMAGE = "postgres:16.8@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae"
-ACCESS_SECONDS = 8
+ACCESS_SECONDS = 15  # Leave time for space creation before the deliberate expiry check.
 PROFILES = {
     "emulator-5560": ("hibi-api36", "36", "BE2A.250530.026.F3", "13894323"),
     "emulator-5562": ("hibi-api37", "37", "CE2A.260420.051.A3", "16571990"),
 }
 IGNORED_HEADERS = {"connection", "content-length", "transfer-encoding"}
-UTC = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"
 
 
 def run(command, *, data=None, quiet=True, cwd=None, env=None, check=True, timeout=90):
@@ -65,10 +72,21 @@ def adb(serial, *args, **kwargs):
     return run([str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"), "-s", serial, *args], **kwargs)
 
 
-def assert_target(serial):
-    profile, sdk, build, revision = PROFILES[serial]
-    if adb(serial, "emu", "avd", "name").decode().splitlines()[:1] != [profile]:
-        raise RuntimeError(f"{serial} is not the dedicated {profile} AVD")
+def assert_target(serial, *, design=False):
+    if not re.fullmatch(r"emulator-[0-9]+", serial):
+        raise RuntimeError("Select an emulator by its explicit adb serial")
+    if not design and serial not in PROFILES:
+        raise RuntimeError("The acceptance suite requires a pinned emulator serial")
+    name = adb(serial, "emu", "avd", "name").decode().splitlines()[:1]
+    if design:
+        selected = next((entry for entry in PROFILES.values() if [entry[0]] == name), None)
+        if selected is None:
+            raise RuntimeError("Design requires the dedicated hibi-api36 or hibi-api37 AVD")
+        profile, sdk, build, revision = selected
+    else:
+        profile, sdk, build, revision = PROFILES[serial]
+        if name != [profile]:
+            raise RuntimeError(f"{serial} is not the dedicated {profile} AVD")
     for cmd, expected in [(['getprop', 'sys.boot_completed'], '1'),
                           (['getprop', 'ro.build.version.sdk'], sdk),
                           (['getprop', 'ro.build.id'], build),
@@ -79,9 +97,10 @@ def assert_target(serial):
             raise RuntimeError(f"{serial} must be booted on the pinned image and offline (airplane on, Wi-Fi off)")
     if any(line.split()[-2:-1] == [f"tcp:{PORT}"] for line in adb(serial, "reverse", "--list").decode().splitlines()):
         raise RuntimeError(f"{serial} already has the fixture reverse port")
-    packages = adb(serial, "shell", "pm", "list", "packages", APP).decode().splitlines()
-    if any(entry.strip() in {f"package:{APP}", f"package:{APP}.test"} for entry in packages):
-        raise RuntimeError(f"{serial} already has fixture packages; check teardown before rerunning")
+    if not design:
+        packages = adb(serial, "shell", "pm", "list", "packages", APP).decode().splitlines()
+        if any(entry.strip() in {f"package:{APP}", f"package:{APP}.test"} for entry in packages):
+            raise RuntimeError(f"{serial} already has fixture packages; check teardown before rerunning")
 
 
 def tls_files(directory):
@@ -105,6 +124,10 @@ def port():
         return sock.getsockname()[1]
 
 
+def api_route(path):
+    return next((name for name, pattern in SPACE_ROUTES.items() if re.fullmatch(pattern, path)), None)
+
+
 class Proxy(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -121,8 +144,8 @@ class Proxy(BaseHTTPRequestHandler):
     def forward(self):
         # One fixture origin; all upstreams are loopback and selected by a fixed path.
         path = urlsplit(self.path).path
-        space_route = next((name for name, pattern in SPACE_ROUTES.items() if re.fullmatch(pattern, path)), None)
-        target = self.server.api if path == TIME_PATH or space_route else self.server.issuer
+        space_route = api_route(path)
+        target = self.server.api if space_route else self.server.issuer
         upstream = HTTPConnection("127.0.0.1", target, timeout=5)
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -143,12 +166,6 @@ class Proxy(BaseHTTPRequestHandler):
                 counts = (self.server.refreshes if b"grant_type=refresh_token" in (body or b"").split(b"&")
                           else self.server.exchanges)
                 counts.append(response.status)
-            if path == TIME_PATH and response.status == 200:
-                stamp = json.loads(data)["timestamp"]
-                if not re.fullmatch(UTC, stamp):
-                    self.send_error(502)
-                    return
-                self.server.events.append({"request": secrets.token_hex(8), "timestamp": stamp})
             if space_route:
                 # Keep only fixed route names and status metadata; never IDs, bodies or headers.
                 self.server.space_events.append((self.command, space_route, response.status))
@@ -264,10 +281,15 @@ def postgres_fixture(directory):
 
 
 @contextmanager
-def services(directory, redis_port, redis_credential, issuer_binary, enable_refresh, *, postgres_url, short_access):
+def services(directory, redis_port, redis_credential, issuer_binary, enable_refresh, *, postgres_url, short_access,
+             design_password=None):
     ca = tls_files(directory)
-    group = {"member": "hibi-users", "recipient": "hibi-users", "nonmember": "other-users"}
+    group = {"member": "hibi-users", "creator": "hibi-users", "recipient": "hibi-users", "nonmember": "other-users"}
     login_inputs = {name: secrets.token_hex(18) for name in group}
+    callback = FIXTURE_CALLBACK
+    if design_password is not None:
+        login_inputs["member"] = design_password
+        callback = DESIGN_CALLBACK
     hashes = {}
     users = {}
     for name, password in login_inputs.items():
@@ -281,7 +303,7 @@ def services(directory, redis_port, redis_credential, issuer_binary, enable_refr
         api_port = port()
     catalog = directory / "catalog.json"
     hibi = {"id": "hibi-android", "audience": "hibi-api", "allowed-groups": ["hibi-users"],
-            "redirect-uris": ["io.calcifer.hibi.fixture:/oauth2/callback"], "scopes": ["openid", "hibi.time.read"],
+            "redirect-uris": [callback], "scopes": ["openid", "hibi.time.read"],
             "authentication-methods": ["none"], "grant-types": ["authorization_code"], "require-proof-key": True}
     if enable_refresh:
         hibi["scopes"].append("offline_access")
@@ -312,8 +334,7 @@ def services(directory, redis_port, redis_credential, issuer_binary, enable_refr
         tls.load_cert_chain(directory / "tls.pem", directory / "tls.key")
         server.socket = tls.wrap_socket(server.socket, server_side=True)
         server.api, server.issuer = api_port, issuer_port
-        server.events, server.exchanges, server.refreshes, server.authorizations = [], [], [], []
-        server.space_events = []
+        server.exchanges, server.refreshes, server.authorizations, server.space_events = [], [], [], []
         serving = threading.Thread(target=server.serve_forever, daemon=True)
         serving.start()
         issuer = start(issuer_binary, ["--serve-connected-preview", str(issuer_port)], env)
@@ -343,7 +364,7 @@ def services(directory, redis_port, redis_credential, issuer_binary, enable_refr
                 time.sleep(0.1)
         else:
             raise RuntimeError("isolated Hibi API unavailable")
-        yield ca, login_inputs, server.events, server.exchanges, server.refreshes, server.authorizations, server.space_events
+        yield ca, login_inputs, server.exchanges, server.refreshes, server.authorizations, server.space_events
     finally:
         for process in programs:
             if process.poll() is None:
@@ -361,8 +382,8 @@ def services(directory, redis_port, redis_credential, issuer_binary, enable_refr
 
 
 @contextmanager
-def emulator(serial, directory, ca_name):
-    assert_target(serial)
+def emulator(serial, directory, ca_name, *, design=False):
+    assert_target(serial, design=design)
     ca_dir = "/data/misc/user/0/cacerts-added"
     if not re.fullmatch(r"[a-f0-9]{8}\.0", ca_name):
         raise RuntimeError("unexpected fixture CA filename")
@@ -382,7 +403,7 @@ def emulator(serial, directory, ca_name):
         adb(serial, "push", str(directory / "ca.pem"), f"{ca_dir}/{ca_name}")
         adb(serial, "shell", f"chown system:system {ca_dir} {ca_dir}/{ca_name} && "
             f"chmod 755 {ca_dir} && chmod 644 {ca_dir}/{ca_name} && restorecon -R {ca_dir}")
-        adb(serial, "reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+        adb(serial, "reverse", "--no-rebind", f"tcp:{PORT}", f"tcp:{PORT}")
         cleanup.callback(adb, serial, "reverse", "--remove", f"tcp:{PORT}")
         yield
 
@@ -396,11 +417,9 @@ def browser_test(serial, test, expected, *, access_seconds=None, timeout=120):
     extra = [] if access_seconds is None else ["-e", "hibiAccessSeconds", str(access_seconds)]
     raw = adb(serial, "shell", "am", "instrument", "-w", "-r", "-e", "hibiIsolatedFixture", "true",
               *extra, "-e", "class", f"io.calcifer.hibi.demo.HibiBrowserTest#{test}", RUNNER, timeout=timeout).decode()
-    if "OK (1 test)" not in raw or f"INSTRUMENTATION_STATUS: hibiResult={expected}" not in raw:
+    if "OK (1 test)" not in raw or f"INSTRUMENTATION_STATUS: hibiResult={expected}" not in raw.splitlines():
         stage = re.search(r"Hibi browser flow failed at: ([a-zA-Z ]+)", raw)
         raise RuntimeError(stage[0] if stage else f"instrumentation failed in {test}")
-    # Return only the validated result values, not instrumentation logs.
-    return re.findall(rf"^INSTRUMENTATION_STATUS: hibiObservedUtc\d*=({UTC})\r?$", raw, re.M)
 
 
 def stage_logins(serial, inputs):
@@ -411,28 +430,36 @@ def stage_logins(serial, inputs):
         data="".join(f"{name}\n{password}\n" for name, password in inputs).encode())
 
 
-def scenario(serial, name, password, events, exchanges, refreshes, authorizations, output, *, require_approval=False):
+def membership_calls(events):
+    # Detail and invitation reads may follow automatic space selection. Keep every write.
+    return [event for event in events if event[0] != "GET" or event[1] in {"account", "spaces"}]
+
+
+def scenario(serial, name, password, space_events, exchanges, refreshes, authorizations, output, *, require_approval=False):
     stage_logins(serial, [(name, password)])
-    before = len(events)
+    before = len(space_events)
     before_exchange, before_refresh, before_auth = len(exchanges), len(refreshes), len(authorizations)
     allowed = name == "member"
     test = "member" if allowed else "nonMember"
     expected = "authorized" if allowed else "denied"
     try:
-        observed = browser_test(serial, test, expected)
+        browser_test(serial, test, expected)
     except RuntimeError as error:
         raise RuntimeError(f"{error}; authorization statuses: {authorizations[before_auth:]}; "
-                           f"code exchange statuses: {exchanges[before_exchange:]}") from None
-    calls = events[before:]
-    if allowed and (len(observed) != 1 or len(calls) != 1 or calls[0]["timestamp"] != observed[0]):
-        raise RuntimeError("Hibi and the real API did not report the same single UTC timestamp")
+                           f"code exchange statuses: {exchanges[before_exchange:]}; "
+                           f"protected API statuses: {space_events[before:]}") from None
+    calls = space_events[before:]
+    if allowed and membership_calls(calls) != [
+        ("POST", "account", 200), ("GET", "spaces", 200), ("POST", "spaces", 201),
+    ]:
+        raise RuntimeError(f"authorized sign-in did not list and create a protected space through the real API: {calls}")
     if exchanges[before_exchange:] != ([200] if allowed else []) or refreshes[before_refresh:]:
         raise RuntimeError("unexpected issuer code exchange or refresh in initial sign-in")
     approvals = [status for method, status, _ in authorizations[before_auth:] if method == "POST"]
     if require_approval and approvals != [302]:
         raise RuntimeError("refresh-enabled sign-in did not complete exactly one offline approval")
-    if not allowed and (observed or calls or approvals):
-        raise RuntimeError("denied scenario produced protected time or reached offline approval")
+    if not allowed and (calls or approvals):
+        raise RuntimeError("denied sign-in reached the protected API or offline approval")
     png = adb(serial, "exec-out", "run-as", APP, "cat", "cache/hibi-result.png")
     if not png.startswith(b"\x89PNG\r\n\x1a\n"):
         raise RuntimeError("result screenshot missing")
@@ -441,33 +468,34 @@ def scenario(serial, name, password, events, exchanges, refreshes, authorization
             "offlineApprovalCount": len(approvals)}
 
 
-def renewal_scenario(serial, events, exchanges, refreshes, redis_port, redis_credential):
-    before = len(events)
+def renewal_scenario(serial, space_events, exchanges, refreshes, redis_port, redis_credential):
+    before = len(space_events)
     exchange_start = len(exchanges)
 
-    def phase(test, result, refresh_statuses, count):
+    def phase(test, result, refresh_statuses, reads):
         adb(serial, "shell", "am", "force-stop", APP)
-        refresh_start, calls_start = len(refreshes), len(events)
-        observed = browser_test(serial, test, result, access_seconds=ACCESS_SECONDS)
-        calls = events[calls_start:]
-        if sorted(observed) != sorted(call["timestamp"] for call in calls) or len(calls) != count:
-            raise RuntimeError(f"{test}: observed time does not match the real API calls")
+        refresh_start, calls_start = len(refreshes), len(space_events)
+        browser_test(serial, test, result, access_seconds=ACCESS_SECONDS)
+        calls = space_events[calls_start:]
+        expected = [("POST", "account", 200)] + [("GET", "spaces", 200)] * reads if reads else []
+        if (membership_calls(calls) if reads else calls) != expected:
+            raise RuntimeError(f"{test}: unexpected protected API statuses: {calls}")
         if refreshes[refresh_start:] != refresh_statuses or exchanges[exchange_start:]:
             raise RuntimeError(f"{test}: unexpected issuer refresh or code exchange count")
 
-    # The first refresh restores the session. The only other refresh in this
-    # phase is shared by the concurrent post-expiry requests.
+    # One list read on restoration, then two more after expiry sharing one refresh.
     phase("restoreAndRenewConcurrently", "concurrent", [200, 200], 3)
     phase("restoreAgain", "restored", [200], 1)
     if redis_integer(redis_port, redis_credential, "INCR", f"{REDIS_NAMESPACE}:control:generation") < 2:
         raise RuntimeError("expected a live issuer generation before invalidating fixture state")
     phase("restoreRejected", "reauthenticate", [400], 0)
     return {"serial": serial, "scenario": "renewal", "result": "pass", "refreshStatuses": [200, 200, 200, 400],
-            "api": events[before:]}
+            "api": space_events[before:]}
 
 
 def shared_spaces_scenario(serial, inputs, exchanges, authorizations, space_events):
-    stage_logins(serial, [(name, inputs[name]) for name in ("member", "recipient", "nonmember")])
+    # Use a different creator so this scenario still starts with an empty account.
+    stage_logins(serial, [(name, inputs[name]) for name in ("creator", "recipient", "nonmember")])
     before_exchange, before_auth, before_spaces = len(exchanges), len(authorizations), len(space_events)
     try:
         browser_test(serial, "sharedSpaces", "shared-spaces", timeout=300)
@@ -489,11 +517,35 @@ def shared_spaces_scenario(serial, inputs, exchanges, authorizations, space_even
             "offlineApprovalCount": len(approvals)}
 
 
+def serve_design(serial, issuer_binary):
+    if not sys.stdin.isatty():
+        raise RuntimeError("Start design mode from an interactive terminal to enter a local-only password")
+    password = getpass("Temporary password for local member (12–72 UTF-8 bytes): ")
+    if not 12 <= len(password.encode()) <= 72:
+        raise RuntimeError("Expected a local-only password of 12–72 UTF-8 bytes")
+    try:
+        with tempfile.TemporaryDirectory(prefix="hibi-design.") as temporary:
+            directory = Path(temporary)
+            with (
+                postgres_fixture(directory) as postgres_url,
+                redis_fixture(directory) as (redis_port, redis_credential),
+                services(directory, redis_port, redis_credential, issuer_binary, True,
+                         postgres_url=postgres_url, short_access=False, design_password=password) as session,
+                emulator(serial, directory, session[0], design=True),
+            ):
+                print("Hibi Design is ready. Run the design build in Android Studio and sign in as member.", flush=True)
+                print("Keep this terminal open. Ctrl+C stops the local services and discards their database.", flush=True)
+                threading.Event().wait()
+    except KeyboardInterrupt:
+        return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serial", action="append", choices=PROFILES, help="default: run both dedicated AVDs")
+    parser.add_argument("--design", action="store_true", help="serve one dedicated AVD without installing or clearing apps")
+    parser.add_argument("--serial", action="append", help="explicit adb serial; acceptance defaults to both pinned serials")
     parser.add_argument("--skip-build", action="store_true", help="reuse locally built fixture APK and Rust binaries")
-    parser.add_argument("--sign-in-only", action="store_true", help="skip renewal and spaces for compatibility rehearsals")
+    parser.add_argument("--sign-in-only", action="store_true", help="skip renewal and shared spaces for compatibility rehearsals")
     parser.add_argument("--code-only", action="store_true", help="use the legacy code-only catalog (implies --sign-in-only)")
     parser.add_argument("--issuer-binary", type=Path, default=ROOT / "authorization-server/target/debug/calcifer-authorization-server",
                         help="override with a locally built issuer binary for compatibility rehearsals")
@@ -501,13 +553,20 @@ def main():
                         help="override with locally built fixture APKs for compatibility rehearsals")
     args = parser.parse_args()
     sign_in_only = args.sign_in_only or args.code_only
+    if args.design and (len(args.serial or []) != 1 or sign_in_only):
+        parser.error("--design requires exactly one --serial and cannot run acceptance scenarios")
+    if not args.design and args.serial and any(serial not in PROFILES for serial in args.serial):
+        parser.error("acceptance requires emulator-5560 or emulator-5562")
     os.umask(0o077)
     serials = args.serial or list(PROFILES)
     for serial in serials:
-        assert_target(serial)
+        assert_target(serial, design=args.design)
     if not args.skip_build:
         for crate in (ROOT / "authorization-server", ROOT / "app/hibi-backend"):
             run(["cargo", "build", "--locked", "--offline", "--target-dir", str(crate / "target")], cwd=crate, quiet=False, timeout=240)
+    if args.design:
+        return serve_design(serials[0], args.issuer_binary.resolve())
+    if not args.skip_build:
         run(["./gradlew", "--offline", "--console=plain", "-PhibiTestBuildType=fixture", "assembleFixture", "assembleFixtureAndroidTest"],
             cwd=ANDROID, quiet=False, timeout=150)
     reports = ANDROID / "build" / "hibi-authenticated"
@@ -525,7 +584,7 @@ def main():
                     redis_fixture(directory) as (redis_port, redis_credential),
                     services(directory, redis_port, redis_credential, args.issuer_binary.resolve(), not args.code_only,
                              postgres_url=postgres_url, short_access=not sign_in_only)
-                    as (ca, inputs, events, exchanges, refreshes, authorizations, space_events),
+                    as (ca, inputs, exchanges, refreshes, authorizations, space_events),
                     emulator(serial, directory, ca),
                     ExitStack() as cleanup,
                 ):
@@ -547,13 +606,13 @@ def main():
                         return results[-1]["result"] == "pass"
 
                     allowed = record("authorized", lambda: scenario(
-                        serial, "member", inputs["member"], events, exchanges, refreshes, authorizations, output,
+                        serial, "member", inputs["member"], space_events, exchanges, refreshes, authorizations, output,
                         require_approval=not sign_in_only))
                     if allowed and not sign_in_only:
                         record("renewal", lambda: renewal_scenario(
-                            serial, events, exchanges, refreshes, redis_port, redis_credential))
+                            serial, space_events, exchanges, refreshes, redis_port, redis_credential))
                     record("denied", lambda: scenario(
-                        serial, "nonmember", inputs["nonmember"], events, exchanges, refreshes, authorizations, output))
+                        serial, "nonmember", inputs["nonmember"], space_events, exchanges, refreshes, authorizations, output))
                     if not sign_in_only:
                         record("shared-spaces", lambda: shared_spaces_scenario(
                             serial, inputs, exchanges, authorizations, space_events))

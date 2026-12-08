@@ -39,6 +39,7 @@ import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
 internal const val HIBI_CLIENT = "hibi-android"
+// The issuer and API still use this scope for access to spaces.
 private const val BASE_SCOPE = "openid hibi.time.read"
 private const val OFFLINE = "offline_access"
 private const val REFRESH_GRANT = "refresh_token"
@@ -65,8 +66,7 @@ internal interface HibiTransport {
     fun supportsOfflineAccess(): Boolean
     fun exchange(code: String, pending: PendingSignIn): HibiTokens
     fun refresh(credential: String): HibiTokens
-    fun time(access: String): String
-    fun api(access: String, call: HibiApiRequest): JSONObject = throw UnsupportedOperationException()
+    fun api(access: String, call: HibiApiRequest): JSONObject
 }
 
 internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
@@ -95,13 +95,6 @@ internal class HibiClient(private val config: HibiEndpoints) : HibiTransport {
         return parseHibiTokens(tokens, offlineRequested = true, rotating = true).also {
             require(it.refresh != credential)
         }
-    }
-
-    override fun time(access: String): String {
-        val value = json("${config.api}/api/v1/time", bearer = access).getString("timestamp")
-        require(value.endsWith('Z'))
-        Instant.parse(value)
-        return value
     }
 
     override fun api(access: String, call: HibiApiRequest): JSONObject =
@@ -247,7 +240,6 @@ internal data class HibiView(
     val busy: Boolean = false,
     val restoring: Boolean = false,
     val clearing: Boolean = false,
-    val timestamp: String? = null,
     val message: String? = null,
 )
 
@@ -290,7 +282,7 @@ internal class HibiAuth(
     private fun openSession(active: Session) {
         session = active
         spaces = HibiSpaces(main) { call ->
-            protectedRequest(active, call.failureMessage) { transport.api(it, call) }
+            requestApi(active, call)
         }
     }
 
@@ -436,36 +428,21 @@ internal class HibiAuth(
         if (active.refresh == null && active.access?.let { clock() >= it.expiry } == true) reset(EXPIRED)
     }
 
-    fun loadTime() {
-        if (view.busy || !view.signedIn) return
-        val attempt = generation
-        view = HibiView(signedIn = true, busy = true)
-        scope.launch {
-            try {
-                val timestamp = loadProtectedTime()
-                if (attempt == generation) view = HibiView(signedIn = true, timestamp = timestamp)
-            } catch (e: HibiSessionFailure) {
-                if (attempt == generation) view = HibiView(signedIn = true, message = e.message)
-            }
-        }
-    }
-
-    /** Production protected request path, independent of the screen's single-button busy state. */
-    internal suspend fun loadProtectedTime(): String = withContext(main) {
+    internal suspend fun requestApi(call: HibiApiRequest): JSONObject = withContext(main) {
         restoring?.await()
         val active = session ?: throw HibiSessionFailure(EXPIRED)
-        protectedRequest(active, "Server time unavailable", transport::time)
+        requestApi(active, call)
     }
 
-    private suspend fun <T> protectedRequest(active: Session, unavailable: String, send: (String) -> T): T {
-        suspend fun request(access: Access): T = try {
+    private suspend fun requestApi(active: Session, call: HibiApiRequest): JSONObject {
+        suspend fun request(access: Access): JSONObject = try {
             checkActive(active)
-            withContext(worker) { send(access.token) }.also { checkActive(active) }
+            withContext(worker) { transport.api(access.token, call) }.also { checkActive(active) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             checkActive(active)
             if (e is HibiUnauthorized || e is HibiApiFailure || e is HibiSessionFailure) throw e
-            throw HibiSessionFailure(if (e is HibiForbidden) "Access denied" else unavailable)
+            throw HibiSessionFailure(if (e is HibiForbidden) "Access denied" else call.failureMessage)
         }
 
         val first = access(active)

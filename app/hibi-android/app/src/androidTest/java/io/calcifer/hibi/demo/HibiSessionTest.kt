@@ -41,9 +41,11 @@ class HibiSessionTest {
         withTimeout(12_000) { withContext(Dispatchers.Main.immediate) { block() } }
     }
 
+    private suspend fun HibiAuth.listSpaces() = requestApi(HibiApiRequest.spaces()).getJSONArray("spaces")
+
     private suspend fun restore(auth: HibiAuth) {
         auth.foreground()
-        assertEquals(UTC, auth.loadProtectedTime())
+        assertEquals(0, auth.listSpaces().length())
     }
 
     @Test fun concurrentExpirySharesRotationAndReleasesAccessOnlyAfterCommit() = onMain {
@@ -60,9 +62,9 @@ class HibiSessionTest {
         fakeStore.beforeSave = { commit.stop() }
 
         coroutineScope {
-            val first = async { auth.loadProtectedTime() }
+            val first = async { auth.listSpaces() }
             response.entered.await()
-            val second = async(start = CoroutineStart.UNDISPATCHED) { auth.loadProtectedTime() }
+            val second = async(start = CoroutineStart.UNDISPATCHED) { auth.listSpaces() }
             try {
                 assertEquals(2, transport.renewals.get()) // One restoration, one for the expired access.
                 response.release()
@@ -73,8 +75,8 @@ class HibiSessionTest {
                 response.release()
                 commit.release()
             }
-            assertEquals(UTC, first.await())
-            assertEquals(UTC, second.await())
+            assertEquals(0, first.await().length())
+            assertEquals(0, second.await().length())
         }
         fakeStore.beforeSave = {}
         assertFalse(fakeStore.unresolved)
@@ -87,27 +89,30 @@ class HibiSessionTest {
         val auth = owner()
         restore(auth)
         val stale = Gate()
-        transport.readTime = { token ->
+        transport.apiCall = { token, call ->
             if (token == access(1)) {
                 stale.stop()
                 throw HibiUnauthorized()
             }
-            UTC
+            check(token == access(2))
+            emptySpacesApi(call)
         }
         coroutineScope {
-            val older = async { auth.loadProtectedTime() }
+            val older = async { auth.listSpaces() }
             stale.entered.await()
             try {
                 now.addAndGet(1_000)
-                assertEquals(UTC, auth.loadProtectedTime())
+                assertEquals(0, auth.listSpaces().length())
             } finally {
                 stale.release()
             }
-            assertEquals(UTC, older.await())
+            assertEquals(0, older.await().length())
         }
+        assertEquals(4, transport.requests.get()) // Initial read, stale 401, new read, retry.
         assertEquals(2, transport.renewals.get())
-        transport.readTime = { throw HibiForbidden() }
-        expectFailure("Access denied") { auth.loadProtectedTime() }
+        transport.apiCall = { _, _ -> throw HibiForbidden() }
+        expectFailure("Access denied") { auth.listSpaces() }
+        assertEquals(5, transport.requests.get())
         assertEquals(2, transport.renewals.get())
         assertTrue(auth.view.signedIn)
     }
@@ -119,7 +124,7 @@ class HibiSessionTest {
         coroutineScope {
             auth.foreground()
             val call = async(start = CoroutineStart.UNDISPATCHED) {
-                expectFailure("Could not confirm session renewal. Sign in again.") { auth.loadProtectedTime() }
+                expectFailure("Could not confirm session renewal. Sign in again.") { auth.listSpaces() }
             }
             reply.entered.await()
             try {
@@ -144,22 +149,34 @@ class HibiSessionTest {
         val auth = owner()
         transport.renew = { throw HibiRefreshNotSent() }
         auth.foreground()
-        expectFailure("Network unavailable. Try again.") { auth.loadProtectedTime() }
+        expectFailure("Network unavailable. Try again.") { auth.listSpaces() }
         assertTrue(fakeStore.credential == credential(0))
         assertTrue(auth.view.signedIn)
         transport.renew = { throw HibiRefreshRejected() }
-        expectFailure("Session denied. Sign in again.") { auth.loadProtectedTime() }
-        expectFailure("Session expired. Sign in again.") { auth.loadProtectedTime() }
+        expectFailure("Session denied. Sign in again.") { auth.listSpaces() }
+        expectFailure("Session expired. Sign in again.") { auth.listSpaces() }
         assertEquals(2, transport.renewals.get())
         assertEquals(0, transport.requests.get())
         assertFalse(auth.view.signedIn)
     }
 
     @Test fun aFailedReplacementNeverReleasesAccess() = onMain {
-        fakeStore.beforeSave = { throw IOException() }
+        val commit = Gate()
+        fakeStore.beforeSave = { commit.stop(); throw IOException() }
         val auth = owner()
-        auth.foreground()
-        expectFailure("Could not confirm session renewal. Sign in again.") { auth.loadProtectedTime() }
+        coroutineScope {
+            auth.foreground()
+            val call = async(start = CoroutineStart.UNDISPATCHED) {
+                expectFailure("Could not confirm session renewal. Sign in again.") { auth.listSpaces() }
+            }
+            try {
+                commit.entered.await()
+                assertEquals(0, transport.requests.get())
+            } finally {
+                commit.release()
+            }
+            call.await()
+        }
         assertEquals(0, transport.requests.get())
         assertFalse(auth.view.signedIn)
     }
@@ -171,7 +188,7 @@ class HibiSessionTest {
         coroutineScope {
             auth.foreground()
             val call = async(start = CoroutineStart.UNDISPATCHED) {
-                expectFailure("Session expired. Sign in again.") { auth.loadProtectedTime() }
+                expectFailure("Session expired. Sign in again.") { auth.listSpaces() }
             }
             reply.entered.await()
             try {
@@ -233,7 +250,7 @@ class HibiSessionTest {
         assertTrue(runCatching { parseHibiTokens(response, offlineRequested = false) }.isFailure)
     }
 
-    @Test fun expiredTimeAndAccountBootstrapShareOneRenewal() = onMain {
+    @Test fun expiredSpacesReadAndAccountBootstrapShareOneRenewal() = onMain {
         val auth = owner()
         restore(auth)
         val spaces = checkNotNull(auth.spaces)
@@ -247,7 +264,7 @@ class HibiSessionTest {
             emptySpacesApi(call)
         }
         coroutineScope {
-            val time = async { auth.loadProtectedTime() }
+            val memberships = async { auth.listSpaces() }
             rotation.entered.await()
             try {
                 spaces.refreshMemberships()
@@ -256,11 +273,11 @@ class HibiSessionTest {
             } finally {
                 rotation.release()
             }
-            assertEquals(UTC, time.await())
+            assertEquals(0, memberships.await().length())
             awaitMemberships(spaces)
             assertEquals(ACCOUNT, spaces.view.accountId)
             assertEquals(emptyList<HibiSpace>(), spaces.view.memberships)
-            assertEquals(2, requests.get()) // Account bootstrap and listing both use the replacement.
+            assertEquals(3, requests.get()) // Direct read, account bootstrap and listing all use the replacement.
             assertEquals(2, transport.renewals.get())
         }
     }
@@ -389,7 +406,7 @@ class HibiSessionTest {
         while (spaces.view.membershipBusy) delay(10)
     }
 
-    private suspend fun expectFailure(message: String, action: suspend () -> String) {
+    private suspend fun expectFailure(message: String, action: suspend () -> Unit) {
         val error = runCatching { action() }.exceptionOrNull() as? HibiSessionFailure
         assertEquals(message, error?.message)
     }
@@ -436,7 +453,6 @@ class HibiSessionTest {
         val renewals = AtomicInteger()
         val requests = AtomicInteger()
         @Volatile var renew: (Int) -> HibiTokens = ::rotated
-        @Volatile var readTime: (String) -> String = { UTC }
         @Volatile var apiCall: (String, HibiApiRequest) -> JSONObject = { _, call -> emptySpacesApi(call) }
         @Volatile private var expected = credential(0)
 
@@ -447,11 +463,10 @@ class HibiSessionTest {
             check(credential == expected)
             return renew(step).also { expected = checkNotNull(it.refresh) }
         }
-        override fun time(access: String): String {
+        override fun api(access: String, call: HibiApiRequest): JSONObject {
             requests.incrementAndGet()
-            return readTime(access)
+            return apiCall(access, call)
         }
-        override fun api(access: String, call: HibiApiRequest) = apiCall(access, call)
     }
 
     private companion object {
@@ -460,13 +475,12 @@ class HibiSessionTest {
         const val SPACE_B = "10000000-0000-0000-0000-000000000002"
         fun spaceResponse(id: String, name: String) = JSONObject().put("id", id).put("name", name)
         fun issuedResponse() = JSONObject().put("id", "20000000-0000-0000-0000-000000000001")
-            .put("expires_at", UTC).put("code", "synthetic-share-code")
+            .put("expires_at", "2025-01-02T03:04:05Z").put("code", "synthetic-share-code")
         fun emptySpacesApi(call: HibiApiRequest) = when (call.path) {
             "/api/v1/account" -> JSONObject().put("account_id", ACCOUNT)
             "/api/v1/spaces" -> JSONObject().put("spaces", JSONArray())
             else -> error("Unexpected operation")
         }
-        const val UTC = "2025-01-02T03:04:05Z"
         fun access(step: Int) = "synthetic-access-$step"
         fun credential(step: Int) = "synthetic-refresh-$step"
         fun rotated(step: Int) = HibiTokens(access(step), 1_000, credential(step))

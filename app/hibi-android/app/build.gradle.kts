@@ -34,6 +34,12 @@ android {
             buildConfigField("String", "HIBI_API", "\"https://localhost:18443\"")
             buildConfigField("String", "HIBI_CALLBACK", "\"io.calcifer.hibi.fixture:/oauth2/callback\"")
         }
+        create("design") {
+            initWith(getByName("fixture"))
+            applicationIdSuffix = ".design"
+            manifestPlaceholders["hibiDesignScheme"] = "io.calcifer.hibi.design"
+            buildConfigField("String", "HIBI_CALLBACK", "\"${manifestPlaceholders["hibiDesignScheme"]}:/oauth2/callback\"")
+        }
         create("phoneTest") {
             initWith(getByName("debug"))
             // The signed owner APK retains a Keystore-backed refresh credential.

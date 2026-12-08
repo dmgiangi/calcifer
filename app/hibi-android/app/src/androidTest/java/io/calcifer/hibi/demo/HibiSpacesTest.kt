@@ -3,21 +3,39 @@ package io.calcifer.hibi.demo
 import android.net.Uri
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,10 +51,11 @@ class HibiSpacesTest {
     private val config = HibiEndpoints("https://issuer.example.test", "https://api.example.test", "fixture:/callback")
     private val api = SpacesApi()
     private val auth = HibiAuth(config, api, { 10_000L }, worker = Dispatchers.Unconfined)
+    private val navigation = TestHibiNavigationStore()
     private var browser: Uri? = null
     private var shared: String? = null
 
-    private fun setUp(): StateRestorationTester {
+    private fun showScreen(fontScale: Float? = null, beforeSignIn: () -> Unit = {}): StateRestorationTester {
         // MainActivity has already installed its content; replace it just as HibiAuthTest does.
         val contentRule = object : ComposeContentTestRule by compose {
             override fun setContent(composable: @Composable () -> Unit) {
@@ -44,9 +63,14 @@ class HibiSpacesTest {
             }
         }
         val tester = StateRestorationTester(contentRule)
-        tester.setContent { HibiScreen(auth, shareInvite = { shared = it }) { browser = it } }
+        tester.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides if (fontScale == null) density else Density(density.density, fontScale)) {
+                HibiScreen(auth, shareInvite = { shared = it }, navigation = navigation) { browser = it }
+            }
+        }
+        beforeSignIn()
         signIn()
-        openSpaces()
         return tester
     }
 
@@ -59,9 +83,23 @@ class HibiSpacesTest {
         }
     }
 
-    private fun openSpaces() { compose.onNodeWithText("Spaces").performClick() }
+    private fun picker() = compose.onNodeWithTag("hibi-space-picker")
+
+    private fun assertPicker(label: String) {
+        val tag = if (label == "Choose space") "hibi-space-picker" else "hibi-current-space"
+        val matcher = hasTestTag(tag) and hasText(label)
+        compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
+        compose.onNode(matcher).assertIsDisplayed()
+        picker().assertIsDisplayed()
+    }
+
+    private fun openSpaces(action: String) {
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-$action").assertIsDisplayed().performClick()
+    }
+    private fun closeDialog() { compose.onNodeWithTag("hibi-dialog-dismiss").performScrollTo().performClick() }
     private fun click(text: String) { compose.onNodeWithText(text).performScrollTo().performClick() }
-    private fun select(id: String) { compose.onNodeWithTag("hibi-space-$id").performScrollTo().performClick() }
+    private fun select(id: String) { compose.onNodeWithTag("hibi-space-$id").assertIsDisplayed().performClick() }
     private fun show(text: String) { compose.onNodeWithText(text).performScrollTo().assertIsDisplayed() }
     private fun enter(tag: String, text: String) {
         compose.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.SetText) {
@@ -69,38 +107,187 @@ class HibiSpacesTest {
         }
     }
 
-    @Test fun createShareRevokeAndLeaveLastMembership() {
-        setUp()
-        show("You don’t belong to any spaces yet.")
+    @Test fun captureNativeSignInAndSpaceManagement() {
+        api.memberships[A] = "Coppia"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        showScreen {
+            compose.onNodeWithText("Sign in").assertIsDisplayed()
+            compose.onNodeWithText("Sign-in opens in your browser.").assertIsDisplayed()
+            device.waitForIdle(2_000)
+            captureVerificationImage("hibi-themed-sign-in", screen)
+        }
+        assertPicker("Coppia")
+        compose.onNodeWithTag("hibi-current-section").assertTextEquals("Notes")
+        device.waitForIdle(2_000)
+        captureVerificationImage("hibi-themed-notes", screen)
+        openSpaces("join")
+        compose.onNodeWithContentDescription("Invitation code").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Confirm acceptance").performScrollTo().assertIsNotEnabled()
+        device.waitForIdle(2_000)
+        captureVerificationImage("hibi-themed-spaces", screen)
+        closeDialog()
+        assertPicker("Coppia")
+        compose.onNodeWithTag("hibi-current-section").assertTextEquals("Notes")
+    }
+
+    @Test fun shoppingExpandsInlineAndAddsToTheOpenCart() {
+        api.memberships[A] = "Garden"
+        api.memberships[B] = "Kitchen"
+        api.shoppingFixture = true
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.SHOPPING, A))
+        showScreen()
+        assertPicker("Garden")
+
+        val firstCart = compose.onNodeWithTag("hibi-shopping-cart-$CART_A")
+        val secondCart = compose.onNodeWithTag("hibi-shopping-cart-$CART_B")
+        val firstItem = compose.onNodeWithTag("hibi-shopping-item-$ITEM_A")
+        firstCart.assertIsDisplayed()
+        secondCart.assertIsDisplayed()
+        firstItem.assertDoesNotExist()
+        firstCart.performClick()
+        firstItem.assertIsDisplayed()
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.waitForIdle(2_000)
+        captureVerificationImage("shopping-accordion", screen)
+        secondCart.performScrollTo().performClick()
+        firstItem.assertDoesNotExist()
+        firstCart.assertExists()
+
+        compose.onNodeWithTag("hibi-shopping-actions-toggle").performClick()
+        compose.onNodeWithTag("hibi-shopping-add-item").assertIsDisplayed()
+        device.waitForIdle(2_000)
+        captureVerificationImage("shopping-actions", screen)
+        compose.onNodeWithTag("hibi-shopping-add-item").performClick()
+        enter("hibi-shopping-item-name", "Coffee")
+        compose.onNodeWithTag("hibi-shopping-submit").performScrollTo().performClick()
+        compose.onNodeWithTag("hibi-shopping-item-$ITEM_B").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(CART_B, api.addedTo) }
+
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-$B").performClick()
+        assertPicker("Kitchen")
+        firstCart.assertDoesNotExist()
+        secondCart.assertDoesNotExist()
+        compose.onNodeWithTag("hibi-shopping-item-$ITEM_B").assertDoesNotExist()
+    }
+
+    @Test fun shoppingWithoutAnOpenCartRequiresADestinationInTheSameForm() {
+        api.memberships[A] = "Garden"
+        api.shoppingFixture = true
+        showScreen()
+        assertPicker("Garden")
+
+        compose.onNodeWithTag("hibi-shopping-actions-toggle").performClick()
+        compose.onNodeWithTag("hibi-shopping-add-item").performClick()
+        enter("hibi-shopping-item-name", "Coffee")
+        val submit = compose.onNodeWithTag("hibi-shopping-submit")
+        submit.performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("hibi-shopping-cart-destination").performScrollTo().performClick()
+        compose.onNodeWithTag("hibi-shopping-choose-$CART_B").performScrollTo().performClick()
+        submit.performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(CART_B, api.addedTo) }
+    }
+
+    @Test fun changingTheCartKeepsTheDraftAndOpenAccordion() {
+        api.memberships[A] = "Garden"
+        api.shoppingFixture = true
+        showScreen()
+        assertPicker("Garden")
+        compose.onNodeWithTag("hibi-shopping-cart-$CART_A").performClick()
+        compose.onNodeWithTag("hibi-shopping-actions-toggle").performClick()
+        compose.onNodeWithTag("hibi-shopping-add-item").performClick()
+        val destination = compose.onNodeWithTag("hibi-shopping-cart-destination")
+        destination.assertTextEquals("Cart: Esselunga")
+        enter("hibi-shopping-item-name", "Coffee")
+        destination.performScrollTo().performClick()
+        val alternate = compose.onNodeWithTag("hibi-shopping-choose-$CART_B").performScrollTo().assertIsDisplayed()
+        val minTouch = with(compose.density) { 48.dp.roundToPx() }.toFloat()
+        val choiceBounds = alternate.fetchSemanticsNode().boundsInRoot
+        assertTrue(choiceBounds.width >= minTouch && choiceBounds.height >= minTouch)
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).waitForIdle(2_000)
+        captureVerificationImage("hibi-shopping-cart-picker", screen)
+        alternate.performClick()
+        destination.assertTextEquals("Cart: Amazon")
+        compose.onNodeWithTag("hibi-shopping-submit").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(CART_B, api.addedTo)
+            assertEquals("Coffee", api.addedName)
+        }
+        compose.onNodeWithTag("hibi-shopping-item-$ITEM_A").assertIsDisplayed()
+        compose.onNodeWithTag("hibi-shopping-item-$ITEM_B").assertDoesNotExist()
+        compose.onNodeWithTag("hibi-shopping-added").assertTextEquals("Added to Amazon")
+        openSpaces("join")
+        closeDialog()
+        compose.onNodeWithTag("hibi-shopping-item-$ITEM_A").assertIsDisplayed()
+    }
+
+    @Test fun longPressDoesNotDeleteUntilCartRemovalIsConfirmed() {
+        api.memberships[A] = "Garden"
+        api.shoppingFixture = true
+        showScreen()
+        assertPicker("Garden")
+        val cart = compose.onNodeWithTag("hibi-shopping-cart-$CART_A")
+        cart.performTouchInput { longClick(center) }
+        compose.runOnIdle { assertEquals(0, api.cartDeletes) }
+        compose.onNodeWithText("Delete cart").performClick()
+        compose.runOnIdle { assertEquals(0, api.cartDeletes) }
+        compose.onNodeWithTag("hibi-shopping-confirm-delete").performClick()
+        cart.assertDoesNotExist()
+        compose.onNodeWithTag("hibi-shopping-cart-$CART_B").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, api.cartDeletes) }
+    }
+
+    @Test fun emptyStateCreateOpensTheNewSpaceAfterSuccess() {
+        showScreen()
+        compose.onNodeWithTag("hibi-current-section").assertDoesNotExist()
+        compose.onNodeWithTag("hibi-current-space").assertDoesNotExist()
+        compose.onNodeWithTag("hibi-sections-toggle").assertDoesNotExist()
+        compose.onNodeWithText("Create a space").performScrollTo().performClick()
         enter("hibi-space-name", "Garden")
         click("Create space")
-        select(A)
-        show("Active space: Garden")
+        assertPicker("Garden")
+        compose.onNodeWithTag("hibi-current-section").assertIsDisplayed()
+    }
+
+    @Test fun createShareRevokeAndLeaveLastMembership() {
+        showScreen()
+        assertPicker("Choose space")
+        openSpaces("create")
+        enter("hibi-space-name", "Garden")
+        click("Create space")
+        assertPicker("Garden")
+        openSpaces("invite")
+        compose.runOnIdle { assertEquals(0, api.issues) }
         click("Create invitation")
         show(ISSUED_CODE)
         click("Share code")
         compose.runOnIdle { assertEquals(ISSUED_CODE, shared) }
+        closeDialog()
+        compose.onNodeWithText(ISSUED_CODE).assertDoesNotExist()
+        openSpaces("invitations")
         compose.onNodeWithTag("hibi-revoke-$INVITE").performScrollTo().performClick()
         show("No pending invitations.")
-        compose.onNodeWithText(ISSUED_CODE).assertDoesNotExist()
-        click("Create invitation")
-        click("Leave space")
+        closeDialog()
+        openSpaces("leave")
         compose.runOnIdle { assertEquals(0, api.leaves) }
         click("Confirm leave")
-        show("No active space")
-        show("You don’t belong to any spaces yet.")
-        compose.onNodeWithText(ISSUED_CODE).assertDoesNotExist()
+        assertPicker("Choose space")
+        compose.onNodeWithTag("hibi-dialog-dismiss").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(1, api.leaves)
             assertEquals(1, api.revocations)
         }
-        click("Back to home")
-        compose.onNodeWithText("No active space").assertIsDisplayed()
     }
 
     @Test fun explicitAcceptanceAndSameNameSelectionAcrossScreens() {
         api.memberships[A] = "Garden"
-        setUp()
+        showScreen()
+        assertPicker("Garden") // The only membership is selected on the first successful load.
+        openSpaces("join")
         enter("hibi-invite-code", "unavailable")
         compose.runOnIdle { assertEquals(0, api.accepts) }
         click("Confirm acceptance")
@@ -110,50 +297,341 @@ class HibiSpacesTest {
         enter("hibi-invite-code", "join-code")
         compose.runOnIdle { assertEquals(1, api.accepts) }
         click("Confirm acceptance")
-        compose.onNodeWithTag("hibi-space-$A").assertTextEquals("Garden ($A)")
-        compose.onNodeWithTag("hibi-space-$B").assertTextEquals("Garden ($B)")
+        assertPicker("2 · Garden")
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-$A").assert(hasContentDescription("1 · Garden"))
+        compose.onNodeWithTag("hibi-space-$B").assert(hasContentDescription("2 · Garden")).assertIsSelected()
         select(A)
-        show("Active space: Garden ($A)")
-        click("Back to home")
-        compose.onNodeWithText("Active space: Garden ($A)").assertIsDisplayed()
-        openSpaces()
+        assertPicker("1 · Garden")
+        picker().performClick()
         compose.onNodeWithTag("hibi-space-$A").assertIsSelected()
         select(B)
-        show("Active space: Garden ($B)")
-        click("Back to home")
-        compose.onNodeWithText("Active space: Garden ($B)").assertIsDisplayed()
+        assertPicker("2 · Garden")
 
         compose.runOnIdle { api.memberships.remove(B) }
-        openSpaces() // The membership refresh drops the selected ID while keeping the other Garden.
-        show("No active space")
-        compose.onNodeWithTag("hibi-space-$A").assertTextEquals("Garden")
+        openSpaces("refresh")
+        assertPicker("Choose space")
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-$A").assert(hasContentDescription("Garden"))
         compose.onNodeWithTag("hibi-space-$B").assertDoesNotExist()
-        click("Back to home")
-        compose.onNodeWithText("No active space").assertIsDisplayed()
+    }
+
+    @Test fun switchingSpacesKeepsNotesAndRestoresTheDestination() {
+        api.memberships[A] = "Garden"
+        api.memberships[B] = "Kitchen"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.SHOPPING, A))
+        val savedState = showScreen()
+        assertPicker("Garden")
+
+        val title = compose.onNodeWithTag("hibi-current-section")
+        title.assert(hasText("Shopping") or hasText("Spesa")).assertIsDisplayed()
+        compose.onNodeWithTag("hibi-sections-toggle").performClick()
+        compose.onNodeWithTag("hibi-section-notes").performClick()
+        val notes = hasText("Notes") or hasText("Note")
+        title.assert(notes).assertIsDisplayed()
+
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-$B").performClick()
+        assertPicker("Kitchen")
+        title.assert(notes).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(HibiDestination(HibiSection.NOTES, B), navigation.read(ACCOUNT_1)) }
+        savedState.emulateSavedInstanceStateRestore()
+        assertPicker("Kitchen")
+        title.assert(notes).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("Account").performClick()
+        compose.onNodeWithTag("hibi-sign-out").performClick()
+        signIn()
+        assertPicker("Choose space")
+        compose.runOnIdle { assertEquals(HibiDestination(HibiSection.SHOPPING, null), navigation.read(ACCOUNT_2)) }
+    }
+
+    @Test fun captureCompactNavigationWithAnActiveSpace() {
+        api.memberships[A] = "Coppia"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
+        showScreen()
+        assertPicker("Coppia")
+        val account = compose.onNodeWithContentDescription("Account").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithTag("hibi-current-section").assert(hasText("Notes"))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val picker = compose.onNodeWithContentDescription("Spaces").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val spaceName = compose.onNodeWithTag("hibi-current-space").fetchSemanticsNode().boundsInRoot
+        val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val minTouch = with(compose.density) { 48.dp.roundToPx() }.toFloat()
+        assertEquals(window.center.x, spaceName.center.x, 1f)
+        assertEquals(window.center.x, title.center.x, 1f)
+        assertTrue(spaceName.bottom <= title.top && spaceName.height < title.height)
+        assertTrue(picker.right < title.left && title.right < account.left)
+        assertEquals(picker.left - window.left, window.right - account.right, 1f)
+        compose.onNode(hasTestTag("hibi-space-picker") and hasText("Coppia")).assertDoesNotExist()
+        assertTrue(picker.height >= minTouch && account.height >= minTouch && account.width >= minTouch)
+        val toggle = compose.onNodeWithTag("hibi-sections-toggle").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(account.center.x, toggle.center.x, 1f)
+        assertEquals(account.width, toggle.width, 1f)
+        assertTrue(toggle.top > title.bottom && toggle.height >= minTouch)
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        compose.onNodeWithTag("hibi-sections-toggle").performClick()
+        compose.onNodeWithTag("hibi-section-notes").assertIsSelected().assertIsDisplayed()
+        // Wait for the window compositor as well as Compose's semantics tree before each capture.
+        device.waitForIdle(2_000)
+        captureVerificationImage("compact-navigation-open", screen)
+        device.pressBack()
+        compose.onNodeWithTag("hibi-section-notes").assertDoesNotExist()
+        compose.onNodeWithTag("hibi-sections-toggle").assert(hasText("Sections")).assertIsDisplayed()
+        device.waitForIdle(2_000)
+        captureVerificationImage("compact-navigation-closed", screen)
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-create").assertIsDisplayed()
+        device.waitForIdle(2_000)
+        captureVerificationImage("compact-navigation-spaces", screen)
+        device.pressBack()
+        compose.onNodeWithContentDescription("Account").performClick()
+        compose.onNodeWithTag("hibi-sign-out").assertIsDisplayed()
+        device.waitForIdle(2_000)
+        captureVerificationImage("compact-navigation-account", screen)
+    }
+
+    @Test fun allFourWheelHandlesKeepTheirCaptionsAndCornerWhenOpened() {
+        api.memberships[A] = "Garden"
+        api.shoppingFixture = true
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.SHOPPING, A))
+        showScreen()
+        assertPicker("Garden")
+        val handles = listOf(
+            Triple("hibi-space-picker", "Spaces", true),
+            Triple("hibi-account", "Account", false),
+            Triple("hibi-shopping-actions-toggle", "Actions", true),
+            Triple("hibi-sections-toggle", "Sections", false),
+        )
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        device.waitForIdle(2_000)
+        captureVerificationImage("labelled-wheel-handles-closed", screen)
+        for ((tag, label, atStart) in handles) {
+            val handle = compose.onNodeWithTag(tag).assertTextEquals(label).assertIsDisplayed()
+            fun anchor(): Offset {
+                val coordinates = handle.fetchSemanticsNode().layoutInfo.coordinates
+                return coordinates.positionOnScreen() + Offset(if (atStart) 0f else coordinates.size.width.toFloat(), 0f)
+            }
+            val closedAnchor = anchor()
+            handle.performClick()
+            handle.assertTextEquals("Close").assert(hasContentDescription("Close $label")).assertIsDisplayed()
+            val openAnchor = anchor()
+            assertEquals(closedAnchor.x, openAnchor.x, 1f)
+            assertEquals(closedAnchor.y, openAnchor.y, 1f)
+            if (label == "Sections") {
+                device.waitForIdle(2_000)
+                captureVerificationImage("labelled-wheel-handles-open", screen)
+            }
+            handle.performClick().assertTextEquals(label).assertIsDisplayed()
+        }
+    }
+
+    @Test fun shoppingRetryAndSpaceCommandsStayAlignedAndUsable() {
+        api.memberships[A] = "Garden"
+        api.failShoppingLoad = true
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.SHOPPING, A))
+        showScreen()
+        assertPicker("Garden")
+        val retry = compose.onNodeWithTag("hibi-shopping-refresh").assertTextEquals("Retry").assertIsDisplayed()
+        val message = compose.onNodeWithText("Could not load shopping carts. Try again.").assertIsDisplayed()
+        val retryBounds = retry.fetchSemanticsNode().boundsInRoot
+        val minTouch = with(compose.density) { 48.dp.roundToPx() }.toFloat()
+        assertEquals(message.fetchSemanticsNode().boundsInRoot.left, retryBounds.left, 1f)
+        assertTrue(retryBounds.width >= minTouch && retryBounds.height >= minTouch)
+
+        picker().performClick()
+        fun commandBounds(action: String) = compose.onNodeWithTag("hibi-space-$action")
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val create = commandBounds("create")
+        val join = commandBounds("join")
+        val refresh = commandBounds("refresh")
+        val leave = commandBounds("leave")
+        assertEquals(create.left, refresh.left, 1f)
+        assertEquals(join.left, leave.left, 1f)
+        assertEquals(create.center.y, join.center.y, 1f)
+        assertEquals(refresh.center.y, leave.center.y, 1f)
+        assertTrue(listOf(create, join, refresh, leave).all { it.width >= minTouch && it.height >= minTouch })
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.waitForIdle(2_000)
+        captureVerificationImage("shopping-retry-space-commands", compose.activity.windowManager.maximumWindowMetrics.bounds)
+        device.pressBack()
+        compose.runOnIdle { api.failShoppingLoad = false }
+        retry.performClick()
+        retry.assertTextEquals("Refresh carts")
+        message.assertDoesNotExist()
+    }
+
+    @Test fun largeTextSpaceSelectorOpensTheSameDialogAndBackKeepsTheSection() {
+        api.memberships[A] = "Garden"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
+        showScreen(fontScale = 1.6f)
+        assertPicker("Garden")
+        picker().performClick()
+        compose.onNodeWithTag("hibi-wheel-arc").assertDoesNotExist()
+        compose.onNodeWithTag("hibi-space-join").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Invitation code").performScrollTo().assertIsDisplayed()
+        val dismiss = compose.onNodeWithTag("hibi-dialog-dismiss").performScrollTo().assertIsDisplayed()
+        val minTouch = with(compose.density) { 48.dp.roundToPx() }.toFloat()
+        val dismissBounds = dismiss.fetchSemanticsNode().boundsInRoot
+        assertTrue(dismissBounds.width >= minTouch && dismissBounds.height >= minTouch)
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        compose.onNodeWithTag("hibi-dialog-dismiss").assertDoesNotExist()
+        assertPicker("Garden")
+        compose.onNodeWithTag("hibi-current-section").assertTextEquals("Notes")
+    }
+
+    @Test fun longSpaceNameStaysBetweenTheCornerControls() {
+        val longName = "The shared space for our garden plans and projects this summer"
+        api.memberships[A] = longName
+        showScreen()
+        assertPicker(longName)
+        val space = compose.onNodeWithTag("hibi-current-space").fetchSemanticsNode().boundsInRoot
+        val picker = picker().fetchSemanticsNode().boundsInRoot
+        val account = compose.onNodeWithContentDescription("Account").fetchSemanticsNode().boundsInRoot
+        assertTrue(space.left > picker.right && space.right < account.left)
+        compose.onNodeWithTag("hibi-current-section").assertTextEquals("Shopping").assertIsDisplayed()
+    }
+
+    @Test fun inwardSwipeFromSectionsOpensTheWheel() {
+        api.memberships[A] = "Garden"
+        showScreen()
+        assertPicker("Garden")
+        compose.onNodeWithTag("hibi-sections-toggle").performTouchInput {
+            swipe(start = center, end = Offset(-width * 0.3f, -height * 0.65f))
+        }
+        compose.onNodeWithTag("hibi-section-alarms").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("hibi-current-section").assert(hasText("Alarms")).assertIsDisplayed()
+        assertPicker("Garden")
+    }
+
+    @Test fun wheelDragMovesMembershipsAtFixedSpacingWithoutMovingCommands() {
+        api.memberships[A] = "Garden"
+        api.memberships[B] = "Kitchen"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
+        showScreen()
+        assertPicker("Garden")
+        picker().performTouchInput { click(center) }
+        val space = compose.onNodeWithTag("hibi-space-$A").assertIsSelected()
+        val other = compose.onNodeWithTag("hibi-space-$B").assertIsDisplayed()
+        val create = compose.onNodeWithTag("hibi-space-create").assertIsDisplayed()
+        fun spaceCenter() = space.fetchSemanticsNode().boundsInRoot.center
+        fun gap() = (spaceCenter() - other.fetchSemanticsNode().boundsInRoot.center).getDistance()
+        val oldCenter = spaceCenter()
+        val oldCommand = create.fetchSemanticsNode().boundsInRoot.center
+        val oldGap = gap()
+        val dx = with(compose.density) { 52.dp.toPx() }
+        val dy = with(compose.density) { 40.dp.toPx() }
+        space.performTouchInput { swipe(start = center, end = center + Offset(-dx, dy)) }
+        space.assertIsDisplayed()
+        assertTrue((spaceCenter() - oldCenter).getDistance() > dy / 2)
+        assertEquals(oldGap, gap(), 2f)
+        assertEquals(oldCommand, create.fetchSemanticsNode().boundsInRoot.center)
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        space.assertDoesNotExist()
+        assertPicker("Garden")
+    }
+
+    @Test fun accountWheelKeepsItsAnchorAndDoesNotExposeDiagnostics() {
+        showScreen()
+        val account = compose.onNodeWithTag("hibi-account")
+        fun anchor() = account.fetchSemanticsNode().layoutInfo.coordinates.positionOnScreen()
+        val closed = anchor()
+        account.performTouchInput { click(center) }
+        val signOut = compose.onNodeWithTag("hibi-sign-out").assertIsDisplayed()
+        compose.onNodeWithText("Diagnostics").assertDoesNotExist()
+        compose.onNodeWithText("Get server time").assertDoesNotExist()
+        val expanded = anchor()
+        assertEquals(closed.x, expanded.x, 1f)
+        assertEquals(closed.y, expanded.y, 1f)
+        val before = signOut.fetchSemanticsNode().boundsInRoot.center
+        val step = with(compose.density) { 56.dp.toPx() }
+        signOut.performTouchInput { swipe(start = center, end = center + Offset(step, step)) }
+        val after = signOut.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+        assertTrue((after - before).getDistance() > step / 2)
+        account.performTouchInput { click(center) }
+        compose.onNodeWithTag("hibi-sign-out").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Account").assertIsDisplayed()
+    }
+
+    private fun openSixItemWheel(): List<String> {
+        val tags = (1..6).map { index ->
+            val id = "10000000-0000-0000-0000-00000000000$index"
+            api.memberships[id] = "Space $index"
+            "hibi-space-$id"
+        }
+        showScreen()
+        assertPicker("Choose space")
+        picker().performClick()
+        return tags
+    }
+
+    private fun assertWheelOrder(tags: List<String>, vararg visible: Int) {
+        val xs = visible.map { compose.onNodeWithTag(tags[it - 1]).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center.x }
+        assertTrue(xs.zipWithNext().all { (first, next) -> first > next })
+        tags.filterIndexed { index, _ -> index + 1 !in visible }.forEach { compose.onNodeWithTag(it).assertDoesNotExist() }
+    }
+
+    @Test fun overflowWrapsBothWaysWithoutDragging() {
+        val tags = openSixItemWheel()
+        assertWheelOrder(tags, 1, 2, 3, 4)
+        compose.onNodeWithText("Previous").performClick()
+        assertWheelOrder(tags, 6, 1, 2, 3)
+        compose.onNodeWithText("Next").performClick()
+        assertWheelOrder(tags, 1, 2, 3, 4)
+        compose.onNodeWithText("Next").performClick()
+        assertWheelOrder(tags, 2, 3, 4, 5)
+    }
+
+    @Test fun overflowFollowsADragAndSettlesOnTheNextFourChoices() {
+        val tags = openSixItemWheel()
+        val distance = with(compose.density) { 49.dp.toPx() }
+        val middle = compose.onNodeWithTag(tags[2])
+        middle.performTouchInput { swipe(start = center, end = center + Offset(distance, -distance)) }
+        assertWheelOrder(tags, 2, 3, 4, 5)
+        middle.performTouchInput { swipe(start = center, end = center + Offset(-distance, distance)) }
+        assertWheelOrder(tags, 1, 2, 3, 4)
+    }
+
+    @Test fun destinationNeverRestoresAFormerMembership() {
+        api.memberships[A] = "Garden"
+        api.memberships[B] = "Kitchen"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, INVITE))
+        showScreen()
+        assertPicker("Choose space")
+        compose.runOnIdle {
+            assertEquals(null, auth.spaces?.view?.activeId)
+            assertEquals(HibiDestination(HibiSection.NOTES, null), navigation.read(ACCOUNT_1))
+        }
     }
 
     @Test fun inviteDraftIsNotSavedAndAccountChangeClearsSpaceState() {
         api.memberships[A] = "Garden"
-        val savedState = setUp()
-        select(A)
+        val savedState = showScreen()
+        assertPicker("Garden")
+        openSpaces("join")
         enter("hibi-invite-code", "unsubmitted-draft")
         savedState.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Active space: Garden").assertIsDisplayed()
-        openSpaces()
+        assertPicker("Garden")
+        openSpaces("join")
         compose.onNodeWithText("Confirm acceptance").performScrollTo().assertIsNotEnabled()
+        closeDialog()
+        openSpaces("invite")
         click("Create invitation")
         show(ISSUED_CODE)
+        closeDialog()
+        openSpaces("join")
         enter("hibi-invite-code", "second-unsubmitted-draft")
         val old = checkNotNull(auth.spaces)
-        click("Sign out")
+        compose.runOnIdle { auth.signOut() }
         compose.runOnIdle {
             assertEquals(HibiSpacesView(), old.view)
             assertTrue(auth.spaces == null)
         }
         signIn()
-        openSpaces()
-        show("You don’t belong to any spaces yet.")
-        show("No active space")
+        assertPicker("Choose space")
+        openSpaces("join")
         compose.onNodeWithText(ISSUED_CODE).assertDoesNotExist()
         compose.onNodeWithText("Confirm acceptance").performScrollTo().assertIsNotEnabled()
         compose.runOnIdle {
@@ -166,14 +644,20 @@ class HibiSpacesTest {
         val memberships = linkedMapOf<String, String>()
         var accepts = 0
         var leaves = 0
+        var issues = 0
         var revocations = 0
+        var shoppingFixture = false
+        var failShoppingLoad = false
+        var addedTo: String? = null
+        val addedName: String? get() = addedItem?.getString("name")
+        var cartDeletes = 0
+        private var addedItem: JSONObject? = null
         private var logins = 0
         private var pendingInvite = false
 
         override fun supportsOfflineAccess() = false
         override fun exchange(code: String, pending: PendingSignIn): HibiTokens = HibiTokens("fixture-${++logins}", 300_000)
         override fun refresh(credential: String): HibiTokens = error("Unexpected refresh")
-        override fun time(access: String): String = error("Unexpected time request")
 
         override fun api(access: String, call: HibiApiRequest): JSONObject = when (call.method to call.path) {
             "POST" to "/api/v1/account" -> JSONObject().put("account_id", if (logins == 1) ACCOUNT_1 else ACCOUNT_2)
@@ -187,7 +671,26 @@ class HibiSpacesTest {
             "GET" to "/api/v1/spaces/$B" -> space(B, memberships.getValue(B))
             "GET" to "/api/v1/spaces/$A/invitations", "GET" to "/api/v1/spaces/$B/invitations" ->
                 JSONObject().put("invitations", JSONArray().also { if (pendingInvite) it.put(invite()) })
-            "POST" to "/api/v1/spaces/$A/invitations" -> invite().put("code", ISSUED_CODE).also { pendingInvite = true }
+            "GET" to "/api/v1/spaces/$A/shopping/carts" -> {
+                if (failShoppingLoad) throw HibiApiFailure(hibiApiError(503, "unavailable"))
+                JSONObject().put("carts", JSONArray().also { list ->
+                    if (shoppingFixture) {
+                        if (cartDeletes == 0) list.put(cart(CART_A, "Esselunga", item(ITEM_A, "Mozzarella")))
+                        list.put(cart(CART_B, "Amazon", addedItem))
+                    }
+                })
+            }
+            "GET" to "/api/v1/spaces/$B/shopping/carts" -> JSONObject().put("carts", JSONArray())
+            "POST" to "/api/v1/spaces/$A/shopping/carts/$CART_B/items" ->
+                item(ITEM_B, checkNotNull(call.body).getString("name")).also {
+                    addedTo = CART_B
+                    addedItem = it
+                }
+            "DELETE" to "/api/v1/spaces/$A/shopping/carts/$CART_A" -> JSONObject().also { cartDeletes++ }
+            "POST" to "/api/v1/spaces/$A/invitations" -> invite().put("code", ISSUED_CODE).also {
+                issues++
+                pendingInvite = true
+            }
             "DELETE" to "/api/v1/spaces/$A/invitations/$INVITE" -> JSONObject().also {
                 check(pendingInvite)
                 revocations++
@@ -210,6 +713,10 @@ class HibiSpacesTest {
         }
 
         private fun space(id: String, name: String) = JSONObject().put("id", id).put("name", name)
+        private fun cart(id: String, name: String, item: JSONObject?) = space(id, name).put(
+            "items", JSONArray().also { if (item != null) it.put(item) },
+        )
+        private fun item(id: String, name: String) = space(id, name).put("quantity", JSONObject.NULL).put("note", JSONObject.NULL)
         private fun invite() = JSONObject().put("id", INVITE).put("expires_at", "2026-12-14T12:34:56Z")
     }
 
@@ -219,6 +726,20 @@ class HibiSpacesTest {
         const val A = "10000000-0000-0000-0000-000000000001"
         const val B = "10000000-0000-0000-0000-000000000002"
         const val INVITE = "20000000-0000-0000-0000-000000000001"
+        const val CART_A = "30000000-0000-0000-0000-000000000001"
+        const val CART_B = "30000000-0000-0000-0000-000000000002"
+        const val ITEM_A = "40000000-0000-0000-0000-000000000001"
+        const val ITEM_B = "40000000-0000-0000-0000-000000000002"
         const val ISSUED_CODE = "synthetic-share-code"
+    }
+}
+
+internal class TestHibiNavigationStore : HibiNavigationStore {
+    private val destinations = mutableMapOf<String, HibiDestination>()
+
+    override fun read(accountId: String): HibiDestination? = destinations[accountId]
+
+    override fun write(accountId: String, destination: HibiDestination) {
+        destinations[accountId] = destination
     }
 }
