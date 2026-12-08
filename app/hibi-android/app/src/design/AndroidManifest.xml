@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:networkSecurityConfig="@xml/hibi_design_tls">
+    <application android:icon="@mipmap/hibi_launcher"
+        android:networkSecurityConfig="@xml/hibi_design_tls">
         <activity android:name=".HibiPreviewActivity" android:label="@string/hibi_preview_name" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
