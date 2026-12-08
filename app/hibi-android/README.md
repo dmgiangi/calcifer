@@ -1,23 +1,27 @@
-# Hibi Android demo
+# Hibi Android
 
-This standalone project contains the offline `Hello World` activity and home-screen widget. It has no backend or Internet permission. `io.calcifer.hibi.demo` is only a demo ID; choose the final application ID before any Play upload. Do not use debug signing for distribution.
+| Build type | Package | Use |
+| --- | --- | --- |
+| `release` | `io.calcifer.hibi.demo.phone` | Signed owner APK using the production HTTPS App Link and real services. |
+| `integration` | `io.calcifer.hibi.demo.fixture` | Instrumentation and Gradle verification on disposable Android 16 and 17 emulators. |
+| `design` | `io.calcifer.hibi.demo.design` | Standalone UI preview with in-memory data. |
 
 ## Build and inspect
 
-Use a JDK compatible with Gradle 9.4.1 (verified using Temurin 25.0.2; AGP requires at least 17). Set explicit paths in the calling shell or CI environment; neither Android Studio nor an interactive shell startup is required. The project pins Gradle 9.4.1 with its distribution checksum, AGP 9.2.1, built-in Kotlin / Compose compiler 2.2.10, Compose BOM 2026.02.01, and Glance 1.1.1. The Compose test uses Espresso 3.7.0 because the older transitive release calls an InputManager method unavailable on Android 17.
+Use the checked-in Gradle wrapper and set `JAVA_HOME` to Eclipse Temurin 25 and `ANDROID_HOME` to the Android SDK. The Gradle daemon is pinned to the Adoptium JDK because the Android SDK `jlink` transform failed with GraalVM. The project targets and compiles against Android 17 and supports Android 16 and newer. Accept applicable SDK licenses before building. Android Studio is optional.
 
 ```sh
 export JAVA_HOME=/absolute/path/to/jdk
 export ANDROID_HOME=/absolute/path/to/android-sdk
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools'
-./gradlew assembleDebug
+./gradlew :app:assembleIntegration :app:assembleIntegrationAndroidTest
 ```
 
-Run from `app/hibi-android/`. Accept applicable SDK licenses using `sdkmanager --licenses` if needed. The output is `app/build/outputs/apk/debug/app-debug.apk` (code 1 by default). Check the demo ID, `application-label:'Hibi'`, `application-debuggable`, minimum API 36, compile/target API 37, and the `Android Debug` signer:
+Run commands from `app/hibi-android/`. The integration APK and its instrumentation APK use the Android Debug signer for disposable emulators, not the owner signing key.
 
 ```sh
-apk=app/build/outputs/apk/debug/app-debug.apk
+apk=app/build/outputs/apk/integration/app-integration.apk
 "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk"
 "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
 ```
@@ -27,14 +31,14 @@ apk=app/build/outputs/apk/debug/app-debug.apk
 Use `adb devices -l` to identify the intended emulator or one owner-authorized phone. Set `serial` to that exact serial before issuing commands; do not use an implicit device. On a fresh device:
 
 ```sh
-serial=emulator-5560   # Substitute the selected device's serial.
+serial=emulator-5560   # Substitute the selected disposable emulator's serial.
 adb -s "$serial" install "$apk"
-adb -s "$serial" shell am start -n io.calcifer.hibi.demo/.MainActivity
+adb -s "$serial" shell am start -n io.calcifer.hibi.demo.fixture/io.calcifer.hibi.demo.MainActivity
 ```
 
-Long-press unused Home space, choose **Widgets**, find **Hibi**, and add its widget. It should show **Hello World** and open Hibi when tapped. Rebuild with `./gradlew -PhibiVersionCode=2 assembleDebug` (or a higher code than is installed) and use `adb -s "$serial" install -r "$apk"` to update without removing the existing widget. Reuse the original application ID and signing certificate. Running `./gradlew assembleDebug` afterward restores the default version-code-1 build but cannot downgrade an installed version 2.
+On an owner-approved phone, use the signed release APK instead. Long-press unused Home space, choose **Widgets**, find **Hibi**, and add its widget. It should show **Hello World** and open Hibi when tapped. Use `adb -s "$serial" install -r "$apk"` to install a higher-version APK with the same signer and application ID without removing the widget.
 
-For `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, compare `apksigner verify --print-certs` on the new APK and the original or installed base APK (`adb -s "$serial" shell pm path io.calcifer.hibi.demo`, then pull the returned `base.apk` path). Different hosts usually have different debug keys. Use the original signer; do not silently uninstall. `INSTALL_FAILED_VERSION_DOWNGRADE` instead means the installed version code is higher. If the tester opts to discard the demo, remove its widget via the launcher and run `adb -s "$serial" uninstall io.calcifer.hibi.demo`. Uninstall removes the app and its local data, and also removes any remaining Hibi widget instances.
+For `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, compare the signing certificates of the new and installed APKs. Different hosts can use different debug keys. For `INSTALL_FAILED_VERSION_DOWNGRADE`, build with a higher `hibiVersionCode`. Do not silently uninstall to work around either error. With the device owner's approval, `adb -s "$serial" uninstall <application-id>` removes only the indicated app, its local data, and its widgets.
 
 ## Dedicated emulator profiles
 
@@ -63,26 +67,22 @@ Boot each in a separate terminal on an unused emulator port (examples below). Wa
 "$ANDROID_HOME/emulator/emulator" -avd hibi-api37 -port 5562 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072
 ```
 
-## Terminal verification
+## Offline widget and visual verification
+
+Use an explicitly selected, disposable AVD. These tasks can reset the test APKs and Pixel Launcher state on that AVD. They do not start network services. Run the widget checks separately from authenticated integration.
 
 ```sh
-./verification/run.sh emulator-5560 verify
-./verification/run.sh emulator-5562 verify
-./verification/run.sh emulator-5560 update
-./gradlew lintDebug
+./gradlew :app:verifyWidget -PhibiEmulatorSerial=emulator-5560 -PhibiAvdProfile=hibi-api36
+./gradlew :app:verifyWidget -PhibiEmulatorSerial=emulator-5562 -PhibiAvdProfile=hibi-api37
 ```
 
-Run the commands sequentially from this project root because they share APK build outputs. `verify` and `capture` are destructive **only on the selected, checked dedicated AVD**: they set offline/light mode, lock portrait orientation, disable UI animations for stable capture, remove the Hibi app and test package if present, and reset Pixel Launcher's local data to get an empty workspace. Both modes then clean-install code 1. Compose asserts visible `Hello World` and the resolved launcher activity's `Hibi` label. UI Automator finds Hibi through the picker, adds it, checks visible widget text, taps the widget, and checks that `Hello World` appears in the foreground Hibi activity. `update` uses the already placed widget without clearing anything, verifies the installed and replacement APKs have the same certificate, confirms the version increases and the widget ID is unchanged, then taps it again.
+For an in-place update, run `./gradlew :app:retainWidgetUpdateApk -PhibiVersionCode=1` to save the older test APK separately. Then run `./gradlew :app:verifyWidgetUpdate -PhibiVersionCode=2` with the same `hibiEmulatorSerial` and `hibiAvdProfile` options, once for each profile. The task checks the APK signer, increasing version code, existing widget ID, re-render and tap behavior. Do not run it on a physical phone.
 
-Each run prints its report directory under `build/verification/hibi-apiNN/`. A `verify` run records the profile and offline settings, raw instrumentation reports, actual PNGs, and visual comparison output (including a pink-highlighted PNG diff on mismatch). If an instrumented test fails, the runner also attempts to save the full emulator screen immediately afterward for local diagnosis. Use disposable AVDs with no signed-in accounts; check failure screenshots before sharing. The app capture is a fixed center crop, and the widget capture records the inside of the widget card, excluding its rounded corners and Home wallpaper. Neither crop includes the clock, status bar, or accounts. References are per profile under `verification/references/`. To propose new references, run `capture` in place of `verify`, review both PNGs for content and cropping, then copy them explicitly. Do not treat a capture-only run as a visual pass. To exercise a negative check without editing the bitmaps in source control, change a copy of a captured PNG and run:
+Reports and screenshot candidates are written under `app/build/reports/hibi-widget/`. Use `:app:captureWidgetReferences` with the same target options to capture candidates; review the crops and deliberately copy approved references into `build-logic/src/test/resources/widget-references/hibi-apiNN/`. A capture is not a visual pass. Use `:app:checkHibiBuildLogic` for host-side checks, including detection of changed pixels.
 
-```sh
-"$JAVA_HOME/bin/java" -Djava.awt.headless=true verification/CompareImages.java reference.png changed.png diff.png
-```
+Run the checks sequentially and use AVDs without an enabled prototype or owner Hibi APK: those APKs share the widget picker label. The reports distinguish signed-out app and widget outcomes. The app capture excludes the status and navigation bars; the widget crop excludes rounded corners and Home wallpaper. Use `:app:lintIntegration` for static Android checks.
 
-Expect exit status 1 and a readable `diff.png`. No Android Studio UI or MCP is needed.
-
-## Recorded verification
+## Historical prototype verification
 
 The independent verification rerun built and inspected version 1. The APK was debug-signed (`CN=Android Debug`, verified APK Signature Scheme v2), was debuggable, had no `INTERNET` permission, and reported `io.calcifer.hibi.demo`, minimum API 36, and compile and target API 37. `assembleDebug`, `assembleDebugAndroidTest`, and `lintDebug` passed. Lint reported eight warnings (dependency versions and manifest metadata), with no errors.
 
@@ -93,7 +93,7 @@ The independent verification rerun built and inspected version 1. The APK was de
 
 API 36 in-place update: `build/verification/hibi-api36/update.O8LUhu/`. The installed APK and its version-2 replacement had the same certificate. The widget ID was unchanged, and tapping the existing widget opened the updated activity. The receiver refreshes existing Glance widgets on package replacement; the test waits for the refresh so starting instrumentation does not interrupt it. The Android 17 picker required selecting the center of the identified widget-details row because UI Automator 2.3 could not consistently select its virtual Add button directly.
 
-Negative visual check: `build/verification/negative.M6frYu/`. A visible rectangle painted over a copy of the API 37 widget capture changed 1,230 pixels. The comparator exited 1 and produced a readable `diff.png` highlighting exactly that rectangle. The four reviewed reference PNGs are in `verification/references/`; all report paths above are generated locally and ignored by Git.
+Negative visual check: `build/verification/negative.M6frYu/`. A visible rectangle painted over a copy of the API 37 widget capture changed 1,230 pixels. The comparator exited 1 and produced a readable `diff.png` highlighting exactly that rectangle. That run used the now-retired prototype references. The current reviewed references are under `build-logic/src/test/resources/widget-references/`.
 
 ## Owner-operated Android 16 phone check
 
@@ -101,30 +101,75 @@ Negative visual check: `build/verification/negative.M6frYu/`. A visible rectangl
 
 For repeat runs, follow the explicit install and widget steps above on an owner-authorized phone only. If device policy blocks installation, record the blocker without changing security settings. Do not capture an account, credentials, or a personal desktop.
 
+## Signed release APK
+
+[`signing/owner-keystore.sops.yaml`](signing/owner-keystore.sops.yaml) holds the new release keystore and its unlock password as SOPS + Age ciphertext. The file's `certificateSha256` is public metadata for the new signing baseline. The approved recipient is the repo's existing SOPS Age recipient; anyone who can decrypt this file can sign a Hibi release. Keep the Age private identity and decrypted material outside Git. Do not enable signing in ordinary test builds or expose signing inputs in logs, Gradle properties, or command arguments.
+
+For the first APK under the new certificate, use version code 4 or later. The owner-only v3 APK cannot be updated in place with this signature. A separately approved rollout must publish the new certificate fingerprint in Digital Asset Links and verify the existing HTTPS App Link on a fresh install. Later updates keep the new signing key and increase the version code.
+
+With an authorized SOPS identity, configured Android SDK, and the documented JDK, run from `app/hibi-android/`. Replace `4` with the intended version code for later releases. This Bash example keeps decoded material in a private temporary directory and removes it when the build exits:
+
+```bash
+(
+  set -eu
+  umask 077
+  signing_dir=$(mktemp -d)
+  trap 'for f in inputs.json owner.p12; do [ ! -e "$signing_dir/$f" ] || unlink "$signing_dir/$f"; done; rmdir "$signing_dir"' EXIT
+  sops decrypt --output-type json --output "$signing_dir/inputs.json" signing/owner-keystore.sops.yaml
+  python3 - "$signing_dir" 4 <<'PY'
+import base64, json, os, subprocess, sys
+from pathlib import Path
+p = Path(sys.argv[1]); payload = json.loads((p / 'inputs.json').read_text())
+assert payload['format'] == 'hibi-android-signing-v1'
+key = p / 'owner.p12'
+with key.open('xb') as f:
+    f.write(base64.b64decode(payload['data']['keystorePkcs12'], validate=True))
+env = dict(os.environ, HIBI_RELEASE_KEYSTORE=str(key), HIBI_RELEASE_KEY_ALIAS=payload['alias'],
+           HIBI_RELEASE_STORE_PASSWORD=payload['data']['password'],
+           HIBI_RELEASE_KEY_PASSWORD=payload['data']['password'],
+           HIBI_RELEASE_CERT_SHA256=payload['certificateSha256'])
+subprocess.run(['./gradlew', ':app:assembleSignedRelease', '-PhibiIssuer=https://auth.calcifer.tech',
+                '-PhibiApi=https://hibi.calcifer.tech', '-PhibiLinkOrigin=https://hibi.calcifer.tech',
+                f'-PhibiVersionCode={int(sys.argv[2])}'], env=env, check=True)
+PY
+)
+```
+
+The task signs and verifies `app/build/outputs/apk/signed-release/hibi-release.apk`, including the application ID, version code, non-debuggable manifest, and certificate fingerprint. It never substitutes the debug key. `assembleRelease` alone builds an unsigned inspection APK. Neither command installs or publishes anything.
+
 ## Appearance
 
 Open **Account → Theme** to switch between **Terra** (default) and **Forest**. The change applies immediately to Hibi's native screens, follows Android's light or dark mode, and is saved only on that app installation. It is not synced to the Hibi account and does not recolor the launcher widget.
 
 ## Interactive design build
 
-**Hibi UI Preview** is a second launcher entry in the `design` APK for visual checks on an authorized phone. It opens Shopping with two sample spaces and in-memory carts. No sign-in, server, certificate, browser setup, or USB forwarding is required. Edits are lost when the preview closes. Invitation creation and sharing are not supported. It shares the Design APK, not the signed owner app's package or data.
-
-In Android Studio, choose the **design** build variant of `app`. It installs as **Hibi Design** (`io.calcifer.hibi.demo.design`) alongside the other builds, and uses the same Compose UI, login flow, and Rust API. It is debuggable for Live Edit and only points to the local test services at `https://localhost:18443`.
-
-1. Boot a dedicated `hibi-api36` or `hibi-api37` AVD with the pinned image described above. Enable airplane mode and turn Wi-Fi off. Use `adb devices` to identify its exact serial; use an AVD without any existing user CA trust.
-2. From `app/hibi-android/`, run `python3 verification/authenticated.py --design --serial emulator-5554`, substituting the actual serial. Add `--skip-build` if both local Rust binaries are already built and current. Enter a temporary, local-only password when prompted; do not reuse a real password.
-3. Keep that terminal open. In Android Studio, select the same AVD and press **Run**. Sign in as `member` with the password you chose. Use Live Edit for UI iterations.
-
-The command starts a disposable issuer, API, Redis, and PostgreSQL. It connects the selected AVD with `adb reverse`, adds a temporary local CA, and restarts Chrome so it can read that CA. It does not install or uninstall apps or clear app or browser data. Test spaces and their shopping carts survive subsequent Android Studio runs while the terminal session stays open. Press **Ctrl+C** to remove the test connectivity and stop the services; the temporary database is discarded. Do not run the acceptance suite alongside a design session: both use the same local port.
+In Android Studio, choose the **design** build variant of `app` and select your emulator or an authorized device. The single **Hibi Design** launcher entry (`io.calcifer.hibi.demo.design`) opens Shopping with two sample spaces and in-memory carts. No sign-in, server, certificate, browser setup, or USB forwarding is required. It is debuggable for Live Edit and installs separately from the signed owner APK. Edits are lost when the preview closes; invitation issuance and sharing are not supported.
 
 With an active space, open **Shopping** and use the lower-right **Actions** wheel to create a cart or add an item. The list expands one cart at a time without leaving Shopping. Long-press a cart or item for removal options; confirm explicitly before deleting an entire cart. The bottom-center **Sections** wheel changes sections independently.
 
-For a future rollout, the Shopping APK requires the migrated backend and explicit ingress routes for Shopping. The local design gateway handles those routes without changing any cluster configuration.
+To build the design instrumentation APK, run `./gradlew :app:assembleDesignAndroidTest -PhibiTestBuildType=design`. Integration remains the default instrumentation target.
+
+For a future rollout, the Shopping APK requires the migrated backend and explicit ingress routes for Shopping. The design preview does not contact the backend.
 
 ## Authenticated session integration
 
-Run `python3 verification/authenticated.py` from this directory to build and test the real browser flow on **both** pinned disposable AVDs above. Use `--serial emulator-5560` or `--serial emulator-5562` for one OS, and `--skip-build` only to reuse known fixture build outputs. Both emulators must be booted in airplane mode with Wi-Fi off; the harness refuses other targets. It installs only the fixture packages, temporarily trusts a disposable CA, and clears Chrome and fixture app data on the selected disposable emulators. Do not use an emulator containing valuable data or a physical device.
+Start both pinned disposable AVDs in airplane mode with Wi-Fi off, with no personal accounts. Select their exact ADB serials (substitute yours if using different ports):
 
-The suite uses local Rust issuer and API binaries, pinned Redis and PostgreSQL images already cached in local Docker, and disposable login inputs and signing keys. A fresh PostgreSQL database is used for each emulator profile. The harness does not pull these images or use production. Python 3, OpenSSL, `htpasswd`, local Docker, ADB, and the offline Gradle and Cargo toolchains are required. Use Temurin 25.0.2 for Gradle; GraalCE 25.0.2 failed the Android SDK `jlink` transform in local rehearsal. The scenarios cover interactive approval, creating a protected space from an empty membership list, and denial for a non-member without any protected API calls. They verify that the created space reappears after process death, both concurrent membership reads succeed after token expiry with one refresh, and a real issuer rejection returns to sign-in. They also cover sharing spaces between eligible accounts, switching the active space, and leaving as the last member. Evidence under `build/hibi-authenticated/` contains pass/fail, allowlisted API route names and statuses, safe counts, and Hibi-only sign-in result screenshots. It does not include browser logs, credentials, invite codes, or token data.
+```sh
+./gradlew --offline :app:verifyIntegration -PhibiIntegrationSerials=emulator-5560,emulator-5562
+```
 
-For compatibility rehearsals, `--code-only` uses the old catalog shape and runs only interactive sign-in and protected space access; `--sign-in-only` skips renewal and shared spaces without changing the catalog. Use `--issuer-binary` or `--apk-dir` with `--skip-build` to select locally built artifacts. The fixture APK and its test APK must support the space-based proof; older timestamp-only test APKs are not compatible.
+Gradle prepares isolated Redis, PostgreSQL, the real Rust issuer and API on the host, then runs instrumentation on the selected devices. It cleans up services, app/browser test state and temporary test trust on normal completion or handled failure. Only use these tasks on disposable AVDs. Before running, check that no other integration run owns localhost port 18443 and that no leftover ADB forwarding remains on either selected AVD. The task refuses to take over an existing mapping. After a forced termination, verify which resources belong to that run before removing any leftover containers, test apps, forwarding, or CA files. Prerequisites include local Docker with the pinned cached Redis and PostgreSQL images, OpenSSL, `htpasswd`, Rust/Cargo with offline dependencies, and the documented Android SDK tools. The task never pulls service images or contacts production. Logs and cropped evidence go under `app/build/reports/hibi-integration/`; host-side checks run with `:app:checkHibiBuildLogic`.
+
+The suite checks sign-in and denial, protected and shared spaces, silent restoration after process death, and refresh coordination and recovery. Results include Android verdicts and allowlisted issuer/API observations, not browser logs, passwords, invite codes, or tokens.
+
+## Migration from the prototype commands
+
+The prototype APK variants and scripts below are retired. Gradle no longer uses the old `verification/` directory.
+
+| Prototype command | Gradle replacement |
+| --- | --- |
+| `assembleDebug` or `assembleFixture` | `:app:assembleIntegration` |
+| `assemblePhoneTest` | `:app:assembleSignedRelease` (owner signing required) |
+| `verification/authenticated.py` | `:app:verifyIntegration` |
+| `verification/run.sh` | `:app:verifyWidget`, `:app:captureWidgetReferences`, `:app:verifyWidgetUpdate` |

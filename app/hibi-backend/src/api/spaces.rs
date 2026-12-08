@@ -148,6 +148,21 @@ pub(super) async fn lock_space(conn: &mut PgConnection, space: Uuid) -> Result<S
         .ok_or(ApiError::SpaceNotFound)
 }
 
+pub(super) async fn is_member(
+    conn: &mut PgConnection,
+    space: Uuid,
+    account: Uuid,
+) -> Result<bool, ApiError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM space_memberships \
+         WHERE space_id = $1 AND account_id = $2 AND left_at IS NULL)",
+    )
+    .bind(space)
+    .bind(account)
+    .fetch_one(conn)
+    .await?)
+}
+
 pub(super) async fn add_membership(
     conn: &mut PgConnection,
     space: Uuid,

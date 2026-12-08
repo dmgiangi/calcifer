@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** Standalone, in-memory UI preview. The design launcher's regular sign-in is unchanged. */
+/** Standalone design launcher with an in-memory transport and sample data. */
 class HibiPreviewActivity : ComponentActivity() {
     private val endpoints = HibiEndpoints("https://preview.invalid", "https://preview.invalid", "hibi-preview:/callback")
     private val session = HibiAuth(endpoints, PreviewTransport(), SystemClock::elapsedRealtime,

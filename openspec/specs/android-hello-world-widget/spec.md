@@ -2,50 +2,50 @@
 
 ## Purpose
 
-Establish a native Android sample that verifies APK installation and updates, home-screen widget behavior, and autonomous functional and visual testing on the supported Android versions.
+Define how to verify Hibi's APK installation and updates, offline signed-out screen, and home-screen widget behavior, including automated functional and visual checks on supported Android versions.
 
 ## Requirements
 
 ### Requirement: Installable Android sample
 
-The project SHALL produce a signed debug APK from the command line for Android 16 and 17. The sample SHALL display `Hello World` without a network connection. The project SHALL document first installation, in-place update, and removal for a selected emulator or an authorized phone.
+Hibi SHALL provide an installable Android APK for Android 16 and 17 and document first installation, in-place update, and removal for the selected emulator or an authorized phone. Offline verification SHALL exercise Hibi's current unauthenticated UI, not a separate Hello World activity. The project SHALL verify in-place updates on a disposable emulator without the owner signing key.
 
 #### Scenario: First install and launch offline
 
-- **WHEN** a tester installs the debug APK on a clean Android 16 or Android 17 test device and launches it with networking disabled
-- **THEN** the app opens and displays `Hello World`
+- **WHEN** a tester installs the documented verification APK on a clean Android 16 or Android 17 emulator and launches it with networking disabled
+- **THEN** Hibi SHALL open to its signed-out screen and SHALL NOT require live services simply to display that screen
 
 #### Scenario: Update an installed sample without removing the widget
 
-- **WHEN** a tester installs a newer APK with the same application ID and signing certificate over the current sample with its widget placed
-- **THEN** the update succeeds without uninstalling the old build and the existing widget still opens the app
+- **WHEN** the update check installs a higher-version APK with the same application ID and signing certificate over the installed test APK while its widget is placed
+- **THEN** the update SHALL succeed without uninstalling the old APK, the widget ID SHALL not change, and the existing widget SHALL still open Hibi
 
 ### Requirement: Discoverable home-screen widget
 
-The sample SHALL provide a widget that a user can add from the system launcher's widget picker. The widget SHALL display `Hello World` independently of network access and open the sample when tapped.
+Hibi SHALL provide a widget that a user can add from the system launcher's widget picker. The widget SHALL retain its `Hello World` content independently of network access or sign-in and open Hibi when tapped.
 
 #### Scenario: Add and tap widget
 
-- **WHEN** a user adds the sample's widget from the widget picker on a supported launcher
-- **THEN** `Hello World` is visible on the Home screen
-- **AND** tapping the widget opens the sample app
+- **WHEN** a user adds Hibi's widget from the widget picker on a supported launcher while offline
+- **THEN** `Hello World` SHALL be visible on the Home screen
+- **AND** tapping the widget SHALL open Hibi without requiring an authenticated session
 
 ### Requirement: Repeatable functional and visual verification
 
-The project SHALL provide automated command-line verification for the app and home-screen widget on Android 16 and 17 emulators. The verification SHALL expose actionable functional results and app and widget screenshots, and compare stable regions against approved visual references. The automated tests SHALL NOT require a physical phone, backend service, Android Studio UI, or MCP server.
+The project SHALL provide automated, offline Gradle verification of Hibi and its home-screen widget on Android 16 and 17 emulators. Verification SHALL report separate, actionable functional results, capture narrowly scoped app and widget screenshots, compare stable regions against approved per-profile references, and make visual differences available. It SHALL NOT require a physical phone, backend services, Android Studio UI, MCP server, or the legacy verification directory. Visual reference capture SHALL be an explicit operation and SHALL NOT silently replace approved references.
 
 #### Scenario: Agent verifies both Android versions
 
-- **WHEN** an agent runs the documented checks with the two prepared emulator profiles
-- **THEN** the results identify the Android version and report separate app and launcher-widget outcomes for each profile
-- **AND** the run makes the screenshots and any visual differences available for review
+- **WHEN** a tester runs the documented checks with both prepared emulator profiles
+- **THEN** the results SHALL identify the Android version and report separate app and widget outcomes for each profile
+- **AND** the run SHALL make the current Hibi screenshots and any visual differences available for review
 
 ### Requirement: Physical Android 16 verification
 
-The first iteration SHALL include a separate manual installation and widget smoke test on one owner-authorized physical Android 16 phone. Emulator results SHALL NOT substitute for this check. A physical Android 17 phone is not required.
+A later owner-approved Android rollout SHALL include a manual widget smoke test on one authorized physical Android 16 phone with the signed release APK. Emulator results SHALL NOT substitute for this acceptance. A physical Android 17 phone is not required.
 
 #### Scenario: Verify the widget on a physical phone
 
-- **WHEN** the tester installs the debug APK on the authorized Android 16 phone and adds the widget through the phone's launcher
-- **THEN** `Hello World` is visible on the Home screen and tapping the widget opens the app
-- **AND** the tester records the phone model, Android version, launcher, and outcome
+- **WHEN** the tester installs or updates the signed release APK on the authorized Android 16 phone and adds Hibi's widget through the phone's launcher
+- **THEN** `Hello World` SHALL be visible on the Home screen and tapping it SHALL open Hibi
+- **AND** the tester SHALL record the phone model, Android version, launcher, and outcome without collecting private device or account data

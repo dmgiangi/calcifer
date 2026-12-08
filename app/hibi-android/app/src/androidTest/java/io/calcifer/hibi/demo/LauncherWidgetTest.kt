@@ -13,6 +13,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,8 +104,10 @@ private class WidgetHome {
     }
 
     fun tapAndVerifyActivity(widget: Rect) {
+        assertEquals(OFFLINE_WIDGET_APP, app)
         assertTrue(device.click(widget.centerX(), widget.centerY()))
-        find(By.pkg(app).depth(0).hasDescendant(By.text("Hello World")), "Hello World in the foreground Hibi activity")
+        find(By.pkg(app).depth(0).hasDescendant(By.pkg(app).text("Sign in")), "Sign in in the foreground Hibi activity")
+        assertEquals(app, device.currentPackageName)
     }
 
     private fun find(selector: BySelector, description: String): UiObject2 =
@@ -119,8 +122,10 @@ private class WidgetHome {
 internal fun captureVerificationImage(name: String, bounds: Rect? = null) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val screenshot = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-    val crop = bounds ?: Rect(screenshot.width / 8, screenshot.height / 3,
-        screenshot.width * 7 / 8, screenshot.height * 2 / 3)
+    // Fit the signed-out panel while still excluding the status and navigation bars.
+    val margin = screenshot.width / 16
+    val crop = bounds ?: Rect(margin, screenshot.height / 3,
+        screenshot.width - margin, screenshot.height * 2 / 3)
     val image = Bitmap.createBitmap(screenshot, crop.left, crop.top, crop.width(), crop.height())
     val directory = File(instrumentation.targetContext.filesDir, "verification").apply { mkdirs() }
     File(directory, "$name.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }

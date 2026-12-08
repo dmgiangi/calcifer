@@ -12,6 +12,7 @@ use sqlx::{PgPool, types::Uuid};
 use std::sync::Arc;
 
 mod invitations;
+mod shopping;
 mod spaces;
 
 #[derive(Clone)]
@@ -25,6 +26,7 @@ pub(super) fn router(identity: Arc<dyn LoginIdentityProvider>, pool: PgPool) -> 
         .route("/api/v1/account", post(bootstrap))
         .merge(spaces::routes())
         .merge(invitations::routes())
+        .merge(shopping::routes())
         .layer(DefaultBodyLimit::max(4096))
         .layer(middleware::map_response(no_store))
         .with_state(Api { identity, pool })
@@ -48,6 +50,8 @@ enum ApiError {
     InvitationUnavailable,
     AlreadyMember,
     CodeUnavailable,
+    ShoppingNotFound,
+    InvalidShoppingInput,
 }
 
 impl From<sqlx::Error> for ApiError {
@@ -79,6 +83,10 @@ impl IntoResponse for ApiError {
                         StatusCode::SERVICE_UNAVAILABLE,
                         "invitation_code_unavailable",
                     ),
+                    Self::ShoppingNotFound => (StatusCode::NOT_FOUND, "shopping_not_found"),
+                    Self::InvalidShoppingInput => {
+                        (StatusCode::BAD_REQUEST, "invalid_shopping_input")
+                    }
                     Self::Unauthorized => unreachable!(),
                 };
                 (status, Json(json!({"error": code}))).into_response()
@@ -192,13 +200,30 @@ mod tests {
         bearer: Option<&str>,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        call_with_json(
+            router,
+            method,
+            path,
+            bearer,
+            body.map(|body| body.to_string()),
+        )
+        .await
+    }
+
+    async fn call_with_json(
+        router: &Router,
+        method: &str,
+        path: &str,
+        bearer: Option<&str>,
+        body: Option<String>,
+    ) -> (StatusCode, Value) {
         let mut request = Request::builder().method(method).uri(path);
         if let Some(bearer) = bearer {
             request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
         }
         let request_body = if let Some(body) = body {
             request = request.header(header::CONTENT_TYPE, "application/json");
-            Body::from(body.to_string())
+            Body::from(body)
         } else {
             Body::empty()
         };
@@ -347,6 +372,297 @@ mod tests {
         let recreated = create_space(&router, &a, "Casa").await;
         assert_eq!(recreated.0, StatusCode::CREATED);
         assert_ne!(recreated.1["id"], created.1["id"]);
+    }
+
+    fn shopping_path(space: &Value) -> String {
+        format!("{SPACES}/{}/shopping/carts", space["id"].as_str().unwrap())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an empty disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+    async fn postgres_shopping_membership_scope_and_cascade() {
+        let pool = fixture_pool("hibi_shopping_scope", "CREATE SCHEMA hibi_shopping_scope").await;
+        let (router, signing) = fixture_router(pool.clone());
+        let alice = bearer(&signing, "alice", "fixture");
+        let bob = bearer(&signing, "bob", "fixture");
+        let outsider = bearer(&signing, "unrelated", "fixture");
+        let (status, space) = create_space(&router, &alice, "Casa").await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, other_space) = create_space(&router, &alice, "Office").await;
+        assert_eq!(status, StatusCode::CREATED);
+        let space_id = space["id"].as_str().unwrap();
+        let carts = shopping_path(&space);
+        let other_carts = shopping_path(&other_space);
+        let not_found = (
+            StatusCode::NOT_FOUND,
+            json!({"error": "shopping_not_found"}),
+        );
+        assert_eq!(
+            call(&router, "GET", &carts, None, None).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(&router, "GET", &carts, Some(&bob), None).await,
+            not_found
+        );
+        assert_eq!(
+            call(&router, "GET", &carts, Some(&alice), None).await,
+            (StatusCode::OK, json!({"carts": []}))
+        );
+        let (_, code) =
+            issue_invite(&router, &format!("{SPACES}/{space_id}/invitations"), &alice).await;
+        assert_eq!(
+            accept_invite(&router, Some(&bob), &code).await.0,
+            StatusCode::OK
+        );
+
+        let (status, mut cart) = call(
+            &router,
+            "POST",
+            &carts,
+            Some(&alice),
+            Some(json!({"name": " Market　"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let cart_id = Uuid::parse_str(cart["id"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            cart,
+            json!({"id": cart_id.to_string(), "name": "Market", "items": []})
+        );
+        let (status, second_cart) = call(
+            &router,
+            "POST",
+            &carts,
+            Some(&bob),
+            Some(json!({"name": "Market"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(second_cart["name"], cart["name"]);
+        assert_ne!(second_cart["id"], cart["id"]);
+        let cart_path = format!("{carts}/{cart_id}");
+        let items = format!("{cart_path}/items");
+        let (status, item) = call(
+            &router,
+            "POST",
+            &items,
+            Some(&alice),
+            Some(json!({
+                "name": " Apples ", "quantity": " 2 kg　", "note": " Green "
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let item_id = Uuid::parse_str(item["id"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            item,
+            json!({"id": item_id.to_string(), "name": "Apples", "quantity": "2 kg", "note": "Green"})
+        );
+        let (status, second_item) = call(
+            &router,
+            "POST",
+            &items,
+            Some(&alice),
+            Some(json!({"name": "Apples"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let second_id = second_item["id"].as_str().unwrap();
+        assert_ne!(second_id, item_id.to_string());
+        assert_eq!(
+            second_item,
+            json!({"id": second_id, "name": "Apples", "quantity": null, "note": null})
+        );
+        let item_path = format!("{items}/{item_id}");
+
+        // A fresh router reads the same data from PostgreSQL in creation order.
+        let (reader, reader_signing) = fixture_router(pool.clone());
+        let reader_bob = bearer(&reader_signing, "bob", "reader");
+        cart["items"] = json!([item, second_item]);
+        assert_eq!(
+            call(&reader, "GET", &carts, Some(&reader_bob), None).await,
+            (StatusCode::OK, json!({"carts": [&cart, &second_cart]}))
+        );
+        assert_eq!(
+            call(&router, "GET", &other_carts, Some(&alice), None).await,
+            (StatusCode::OK, json!({"carts": []}))
+        );
+
+        let wrong_cart = format!("{other_carts}/{cart_id}");
+        let missing_cart = format!("{carts}/{}", Uuid::nil());
+        let wrong_item = format!(
+            "{carts}/{}/items/{item_id}",
+            second_cart["id"].as_str().unwrap()
+        );
+        for (method, path, body) in [
+            (
+                "GET",
+                format!("{SPACES}/{}/shopping/carts", Uuid::nil()),
+                None,
+            ),
+            ("DELETE", wrong_cart.clone(), None),
+            (
+                "POST",
+                format!("{wrong_cart}/items"),
+                Some(json!({"name": "Other"})),
+            ),
+            ("DELETE", format!("{wrong_cart}/items/{item_id}"), None),
+            ("DELETE", wrong_item, None),
+            ("DELETE", missing_cart, None),
+            ("DELETE", format!("{items}/invalid-id"), None),
+        ] {
+            assert_eq!(
+                call(&router, method, &path, Some(&alice), body).await,
+                not_found,
+                "{method} {path}"
+            );
+        }
+
+        assert_eq!(
+            call(&router, "DELETE", &item_path, Some(&bob), None).await,
+            (StatusCode::NO_CONTENT, Value::Null)
+        );
+        assert_eq!(
+            call(&router, "DELETE", &item_path, Some(&bob), None).await,
+            not_found
+        );
+        assert_eq!(
+            call(
+                &router,
+                "POST",
+                &format!("{SPACES}/{space_id}/leave"),
+                Some(&bob),
+                None
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
+        let remaining_item = format!("{items}/{second_id}");
+        for actor in [&bob, &outsider] {
+            for (method, path, body) in [
+                ("GET", &carts, None),
+                ("POST", &carts, Some(json!({"name": "Denied"}))),
+                ("DELETE", &cart_path, None),
+                ("POST", &items, Some(json!({"name": "Denied"}))),
+                ("DELETE", &remaining_item, None),
+            ] {
+                assert_eq!(
+                    call(&router, method, path, Some(actor), body).await,
+                    not_found,
+                    "{method} {path}"
+                );
+            }
+        }
+        cart["items"] = json!([second_item]);
+        assert_eq!(
+            call(&router, "GET", &carts, Some(&alice), None).await,
+            (StatusCode::OK, json!({"carts": [cart, &second_cart]}))
+        );
+        assert_eq!(
+            call(&router, "DELETE", &cart_path, Some(&alice), None).await,
+            (StatusCode::NO_CONTENT, Value::Null)
+        );
+        assert_eq!(
+            call(&router, "GET", &carts, Some(&alice), None).await,
+            (StatusCode::OK, json!({"carts": [second_cart]}))
+        );
+        let remaining: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM shopping_items WHERE cart_id = $1")
+                .bind(cart_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(remaining, 0, "cart deletion must cascade in the database");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an empty disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+    async fn postgres_shopping_input_validation() {
+        let pool = fixture_pool("hibi_shopping_input", "CREATE SCHEMA hibi_shopping_input").await;
+        let (router, signing) = fixture_router(pool);
+        let alice = bearer(&signing, "alice", "fixture");
+        let (_, space) = create_space(&router, &alice, "Casa").await;
+        let carts = shopping_path(&space);
+        let invalid = (
+            StatusCode::BAD_REQUEST,
+            json!({"error": "invalid_shopping_input"}),
+        );
+        for body in [
+            None,
+            Some(json!({})),
+            Some(json!({"name": "　 "})),
+            Some(json!({"name": "Market\n"})),
+            Some(json!({"name": "🥕".repeat(121)})),
+        ] {
+            assert_eq!(
+                call(&router, "POST", &carts, Some(&alice), body).await,
+                invalid
+            );
+        }
+        let (status, cart) = call(
+            &router,
+            "POST",
+            &carts,
+            Some(&alice),
+            Some(json!({"name": "Market"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        let items = format!("{carts}/{}/items", cart["id"].as_str().unwrap());
+        for body in [
+            json!({"name": " "}),
+            json!({"name": "🥕".repeat(121)}),
+            json!({"name": "Carrots", "quantity": 2}),
+            json!({"name": "Carrots", "quantity": "量".repeat(61)}),
+            json!({"name": "Carrots", "quantity": "\u{0085}2"}),
+            json!({"name": "Carrots", "note": "🥕".repeat(281)}),
+            json!({"name": "Carrots", "note": "first\u{007f}second"}),
+        ] {
+            assert_eq!(
+                call(&router, "POST", &items, Some(&alice), Some(body)).await,
+                invalid
+            );
+        }
+        assert_eq!(
+            call_with_json(&router, "POST", &items, Some(&alice), Some("{".into())).await,
+            invalid
+        );
+        // This valid request exceeds the general API body limit only because of JSON escaping.
+        let escaped_carrot = r"\ud83e\udd55";
+        let body = format!(
+            r#"{{"name":"　{} ","quantity":" {} ","note":" {}　"}}"#,
+            escaped_carrot.repeat(120),
+            escaped_carrot.repeat(60),
+            escaped_carrot.repeat(280)
+        );
+        let (status, item) =
+            call_with_json(&router, "POST", &items, Some(&alice), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(item["name"], "🥕".repeat(120));
+        assert_eq!(item["quantity"], "🥕".repeat(60));
+        assert_eq!(item["note"], "🥕".repeat(280));
+        let (status, empty) = call(
+            &router,
+            "POST",
+            &items,
+            Some(&alice),
+            Some(json!({
+                "name": "Milk", "quantity": "　 ", "note": null
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(empty["quantity"].is_null());
+        assert!(empty["note"].is_null());
+        assert_eq!(
+            call(&router, "GET", &carts, Some(&alice), None).await,
+            (
+                StatusCode::OK,
+                json!({"carts": [{"id": cart["id"], "name": "Market", "items": [item, empty]}]})
+            )
+        );
     }
 
     async fn issue_invite(router: &Router, path: &str, actor: &str) -> (String, String) {

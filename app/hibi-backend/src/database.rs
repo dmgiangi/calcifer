@@ -72,7 +72,7 @@ mod tests {
                 .fetch_all(&fresh)
                 .await
                 .unwrap();
-        assert_eq!(versions, [1, 2]);
+        assert_eq!(versions, [1, 2, 3]);
 
         let upgrade = open(options.clone().options([("search_path", "hibi_upgrade")]))
             .await
@@ -83,17 +83,24 @@ mod tests {
                 .fetch_one(&upgrade)
                 .await
                 .unwrap();
+        MIGRATOR.run_to(2, &upgrade).await.unwrap();
+        let space: sqlx::types::Uuid = sqlx::query_scalar(
+            "INSERT INTO spaces (name, name_key) VALUES ('Casa', 'casa') RETURNING id",
+        )
+        .fetch_one(&upgrade)
+        .await
+        .unwrap();
         migrate(&upgrade).await.unwrap();
         let preserved: sqlx::types::Uuid = sqlx::query_scalar("SELECT id FROM accounts")
             .fetch_one(&upgrade)
             .await
             .unwrap();
         assert_eq!(preserved, id);
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM spaces")
+        let preserved_space: sqlx::types::Uuid = sqlx::query_scalar("SELECT id FROM spaces")
             .fetch_one(&upgrade)
             .await
             .unwrap();
-        assert_eq!(count, 0);
+        assert_eq!(preserved_space, space);
 
         let broken = open(options.options([("search_path", "hibi_broken")]))
             .await

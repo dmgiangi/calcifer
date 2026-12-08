@@ -349,9 +349,13 @@ class HibiBrowserTest {
         val heading = By.pkg(CHROME).text("Approve offline access")
         val allowText = By.pkg(CHROME).text("Allow offline access")
         val allowDescription = By.pkg(CHROME).desc("Allow offline access")
+        val passwordPrompt = By.pkg(CHROME).text(Pattern.compile("(?i)^save password(?: to .*)?\\??$"))
+        val dismissLabel = Pattern.compile("(?i)^(never(?: save| for this site)?|not now|no thanks|cancel|dismiss)$")
+        val activeKeyboard = By.pkg("com.google.android.inputmethod.latin")
         val deadline = SystemClock.elapsedRealtime() + 25_000
         var approved = false
         var sawConsent = false
+        var dismissedWithBack = false
         var lastScroll = 0L
         while (SystemClock.elapsedRealtime() < deadline) {
             if (synchronizeCompose) compose.waitForIdle()
@@ -363,6 +367,26 @@ class HibiBrowserTest {
                     stage = "waiting for offline approval button"
                 }
                 val allow = device.findObject(allowText) ?: device.findObject(allowDescription)
+                // Chrome can show a native password sheet with no accessible dismiss control.
+                // Only use Back for a recognized sheet, once, while the issuer page is open.
+                if (device.hasObject(passwordPrompt)) {
+                    val dismiss = device.findObject(By.res(CHROME, "infobar_close_button"))
+                        ?: device.findObject(By.pkg(CHROME).text(dismissLabel))
+                        ?: device.findObject(By.pkg(CHROME).desc(dismissLabel))
+                    if (dismiss != null) {
+                        stage = "dismissing Chrome password prompt before approval"
+                        dismiss.click()
+                        SystemClock.sleep(250)
+                        continue
+                    }
+                    if (sawConsent && allow == null && !dismissedWithBack) {
+                        stage = "dismissing Chrome password prompt before approval"
+                        dismissedWithBack = true
+                        device.pressBack()
+                        SystemClock.sleep(250)
+                        continue
+                    }
+                }
                 if (allow != null) {
                     stage = "approving offline access"
                     allow.click()
@@ -370,13 +394,26 @@ class HibiBrowserTest {
                     stage = "waiting for Hibi callback after offline approval"
                 } else if (sawConsent && SystemClock.elapsedRealtime() - lastScroll >= 800) {
                     // The permissions list can put the real Chrome button below the fold.
-                    val x = device.displayWidth / 2
-                    val height = device.displayHeight
-                    device.swipe(x, height * 3 / 4, x, height / 3, 20)
+                    if (device.hasObject(activeKeyboard)) {
+                        device.pressBack()
+                    } else {
+                        val x = device.displayWidth / 2
+                        val height = device.displayHeight
+                        device.swipe(x, height * 2 / 3, x, height / 3, 20)
+                    }
                     lastScroll = SystemClock.elapsedRealtime()
                 }
             }
             SystemClock.sleep(150)
+        }
+        stage = when {
+            device.currentPackageName == app -> "callback timed out with Hibi foreground and no sign-in result"
+            device.currentPackageName != CHROME -> "callback timed out with neither Chrome nor Hibi foreground"
+            showsChromeCertError() -> "Chrome showed a certificate error before callback"
+            approved -> "waiting for Hibi callback after offline approval"
+            sawConsent -> stage
+            device.hasObject(activeKeyboard) -> "callback timed out with Chrome and the keyboard visible"
+            else -> "callback timed out with Chrome foreground and no offline approval visible"
         }
         error("issuer did not return to Hibi")
     }
@@ -418,16 +455,34 @@ class HibiBrowserTest {
         error("expected fixture app text unavailable")
     }
 
+    private fun showsChromeCertError(): Boolean = device.hasObject(By.pkg(CHROME).text("Your connection is not private")) ||
+        device.hasObject(By.pkg(CHROME).textStartsWith("NET::ERR_CERT_"))
+
     private fun loginFields(): List<UiObject2> {
         val end = SystemClock.elapsedRealtime() + 40_000
         val consent = listOf("Use without an account", "Continue without an account", "No thanks",
             "Accept & continue", "Got it", "Continue")
+        var sawChromeSetup = false
+        var sawEditableField = false
         while (SystemClock.elapsedRealtime() < end) {
             val fields = device.findObjects(By.pkg(CHROME).clazz("android.widget.EditText"))
                 .filter { it.resourceName != "$CHROME:id/url_bar" }
             if (fields.size == 2) return fields
-            consent.firstNotNullOfOrNull { device.findObject(By.pkg(CHROME).text(it)) }?.click()
+            sawEditableField = sawEditableField || fields.isNotEmpty()
+            consent.firstNotNullOfOrNull { device.findObject(By.pkg(CHROME).text(it)) }?.let {
+                sawChromeSetup = true
+                it.click()
+            }
             SystemClock.sleep(350)
+        }
+        // Only report fixed categories. Never record browser text, the UI tree or the current URL.
+        stage = when {
+            device.currentPackageName == app -> "login timed out with Hibi foreground"
+            device.currentPackageName != CHROME -> "login timed out with neither Chrome nor Hibi foreground"
+            showsChromeCertError() -> "Chrome showed a certificate error at login"
+            sawChromeSetup -> "Chrome setup appeared but the login form was not found"
+            sawEditableField -> "Chrome exposed editable fields but not the expected login form"
+            else -> "login timed out with Chrome foreground and no login fields"
         }
         error("issuer login form unavailable")
     }

@@ -1,4 +1,5 @@
 pluginManagement {
+    includeBuild("build-logic") { name = "hibi-build-logic" }
     repositories {
         google()
         mavenCentral()

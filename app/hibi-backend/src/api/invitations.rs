@@ -1,6 +1,6 @@
 use super::{
     Api, ApiError,
-    spaces::{add_membership, lock_account, lock_space, space_id, space_json},
+    spaces::{add_membership, is_member, lock_account, lock_space, space_id, space_json},
 };
 use aws_lc_rs::{digest, rand};
 use axum::{
@@ -45,11 +45,6 @@ fn new_code() -> Result<String, ApiError> {
 
 fn code_digest(code: &str) -> digest::Digest {
     digest::digest(&digest::SHA256, code.as_bytes())
-}
-
-async fn is_member(conn: &mut PgConnection, space: Uuid, account: Uuid) -> Result<bool, ApiError> {
-    Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM space_memberships WHERE space_id = $1 AND account_id = $2 AND left_at IS NULL)")
-        .bind(space).bind(account).fetch_one(conn).await?)
 }
 
 async fn require_member(
