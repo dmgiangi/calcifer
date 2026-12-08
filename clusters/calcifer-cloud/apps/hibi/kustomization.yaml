@@ -16,6 +16,6 @@ configMapGenerator:
     namespace: hibi
     literals:
       - >-
-        assetlinks.json=[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"io.calcifer.hibi.demo.phone","sha256_cert_fingerprints":["F3:86:AA:A7:13:8B:C6:ED:63:32:2C:4F:C6:6F:E6:37:B5:39:E4:FB:D3:54:D8:03:2A:E8:F5:76:B3:3C:AC:A5"]}}]
+        assetlinks.json=[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"io.calcifer.hibi.demo.phone","sha256_cert_fingerprints":["F3:86:AA:A7:13:8B:C6:ED:63:32:2C:4F:C6:6F:E6:37:B5:39:E4:FB:D3:54:D8:03:2A:E8:F5:76:B3:3C:AC:A5","AA:08:31:2C:EB:5A:24:71:7D:48:47:09:8F:AD:73:1A:C5:5D:2A:1C:8C:9E:16:F1:A4:E8:F6:9E:AF:22:05:C8"]}}]
     options:
       immutable: true
