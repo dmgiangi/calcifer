@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -31,6 +32,12 @@ internal fun DrawScope.shoppingCartGlyph(color: Color, add: Boolean = false) {
         glyphPath(color, 14f, 8f, 22f, 8f)
         glyphPath(color, 18f, 4f, 18f, 12f)
     }
+}
+
+internal fun DrawScope.languageGlyph(color: Color) {
+    drawCircle(color, 8f, Offset(12f, 12f), style = glyphStroke)
+    drawOval(color, Offset(8.5f, 4f), Size(7f, 16f), style = glyphStroke)
+    glyphPath(color, 4f, 12f, 20f, 12f)
 }
 
 internal fun DrawScope.glyphPath(color: Color, vararg xy: Float, closed: Boolean = false) {

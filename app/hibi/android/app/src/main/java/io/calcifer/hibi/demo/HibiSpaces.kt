@@ -20,10 +20,9 @@ internal class HibiApiRequest private constructor(
     val path: String,
     val success: Int = 200,
     val body: JSONObject? = null,
-    private val loadFailure: String = "Could not load spaces or invitations. Try again.",
+    private val loadFailure: HibiMessage = HibiMessage("spaces.error.load_memberships"),
 ) {
-    val failureMessage get() = if (method == "GET") loadFailure
-        else "Could not confirm the change. Refresh before trying again."
+    val failureMessage get() = if (method == "GET") loadFailure else HibiMessage("common.error.change_unconfirmed")
 
     companion object {
         private const val SPACES = "/api/v1/spaces"
@@ -36,7 +35,7 @@ internal class HibiApiRequest private constructor(
         fun issue(id: String) = HibiApiRequest("POST", invitesPath(id), 201)
         fun revoke(id: String, invite: String) = HibiApiRequest("DELETE", "${invitesPath(id)}/${uuid(invite)}", 204)
         fun accept(code: String) = HibiApiRequest("POST", "/api/v1/invitations/accept", body = JSONObject().put("code", code))
-        fun shoppingCarts(id: String) = HibiApiRequest("GET", cartsPath(id), loadFailure = "Could not load shopping carts. Try again.")
+        fun shoppingCarts(id: String) = HibiApiRequest("GET", cartsPath(id), loadFailure = HibiMessage("shopping.error.load_carts"))
         fun createCart(id: String, name: String) = HibiApiRequest("POST", cartsPath(id), 201, JSONObject().put("name", name))
         fun deleteCart(id: String, cart: String) = HibiApiRequest("DELETE", cartPath(id, cart), 204)
         fun addItem(id: String, cart: String, name: String, quantity: String?, note: String?) = HibiApiRequest(
@@ -60,15 +59,17 @@ private fun <T> JSONObject.list(field: String, read: (JSONObject) -> T): List<T>
     List(list.length()) { read(list.getJSONObject(it)) }
 }
 
-internal enum class HibiApiError(val message: String?) {
-    NAME_CONFLICT("You already belong to a space with that name."),
-    INVALID_NAME("Enter a valid space name."),
-    ALREADY_MEMBER("You already belong to this space."),
-    INVITATION_UNAVAILABLE("This invitation is unavailable."),
-    SPACE_NOT_FOUND("You no longer have access to this space."),
-    SHOPPING_NOT_FOUND("This cart or item is no longer available."),
-    INVALID_SHOPPING_INPUT("Check the shopping name, quantity, or note and try again."),
-    OTHER(null),
+internal enum class HibiApiError(messageKey: String?) {
+    NAME_CONFLICT("spaces.error.name_conflict"),
+    INVALID_NAME("spaces.error.invalid_name"),
+    ALREADY_MEMBER("spaces.error.already_member"),
+    INVITATION_UNAVAILABLE("invitations.error.unavailable"),
+    SPACE_NOT_FOUND("spaces.error.no_access"),
+    SHOPPING_NOT_FOUND("shopping.error.target_missing"),
+    INVALID_SHOPPING_INPUT("shopping.error.invalid_input"),
+    OTHER(null);
+
+    val uiMessage = messageKey?.let { HibiMessage(it) }
 }
 
 internal fun hibiApiError(status: Int, error: String?) = when (status to error) {
@@ -82,9 +83,10 @@ internal fun hibiApiError(status: Int, error: String?) = when (status to error) 
     else -> HibiApiError.OTHER
 }
 
-internal class HibiApiFailure(val error: HibiApiError) : Exception(error.message)
+internal class HibiApiFailure(val error: HibiApiError) : Exception(error.uiMessage?.key)
 
 internal data class HibiSpace(val id: String, val name: String)
+internal data class HibiSpaceLabel(val name: String, val position: Int?)
 internal data class HibiInvitation(val id: String, val expiresAt: String)
 // Only an issuance response contains a code. Do not include it in a generated toString().
 internal class HibiIssuedInvitation(val invitation: HibiInvitation, val code: String)
@@ -97,16 +99,15 @@ internal data class HibiSpacesView(
     val issued: HibiIssuedInvitation? = null,
     val membershipBusy: Boolean = false,
     val spaceBusy: Boolean = false,
-    val membershipMessage: String? = null,
-    val spaceMessage: String? = null,
+    val membershipMessage: HibiMessage? = null,
+    val spaceMessage: HibiMessage? = null,
 ) {
     val activeSpace get() = memberships?.firstOrNull { it.id == activeId }
 
-    fun label(space: HibiSpace): String {
+    fun label(space: HibiSpace): HibiSpaceLabel {
         val matching = memberships.orEmpty().filter { it.name.trim().equals(space.name.trim(), ignoreCase = true) }
-        val position = matching.indexOfFirst { it.id == space.id }
-        // Put the distinction first so it remains visible when a name is truncated in the wheel.
-        return if (matching.size > 1 && position >= 0) "${position + 1} · ${space.name}" else space.name
+        val index = matching.indexOfFirst { it.id == space.id }
+        return HibiSpaceLabel(space.name, (index + 1).takeIf { matching.size > 1 && index >= 0 })
     }
 }
 
@@ -142,13 +143,13 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
         }
     }
 
-    fun create(name: String, onAdded: (String) -> Unit = {}, onFailure: ((String) -> Unit)? = null) =
+    fun create(name: String, onAdded: (String) -> Unit = {}, onFailure: ((HibiMessage) -> Unit)? = null) =
         addMembership(HibiApiRequest.create(name), onAdded, onFailure)
 
-    fun accept(code: String, onAdded: (String) -> Unit = {}, onFailure: ((String) -> Unit)? = null) =
+    fun accept(code: String, onAdded: (String) -> Unit = {}, onFailure: ((HibiMessage) -> Unit)? = null) =
         addMembership(HibiApiRequest.accept(code.trim()), onAdded, onFailure)
 
-    private fun addMembership(call: HibiApiRequest, onAdded: (String) -> Unit, onFailure: ((String) -> Unit)?) =
+    private fun addMembership(call: HibiApiRequest, onAdded: (String) -> Unit, onFailure: ((HibiMessage) -> Unit)?) =
         changeMembership(call, onFailure = onFailure) { response ->
             val space = readSpace(response)
             replaceMemberships(view.memberships.orEmpty().filterNot { it.id == space.id } + space)
@@ -192,7 +193,7 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
     }
 
     suspend fun reloadInvitations(id: String): Boolean =
-        runForSpace(id, "Could not load the space or its invitations. Try again.") { current ->
+        runForSpace(id, HibiMessage("invitations.error.load")) { current ->
             val space = readSpace(request(HibiApiRequest.space(id)))
             if (!current()) return@runForSpace
             require(space.id == id)
@@ -211,7 +212,7 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
         dismissCode()
         // Capture this before dispatch: dismissal may happen even before the coroutine starts.
         val visible = codeVisibility
-        forSpace(id, "Could not confirm invitation creation. Refresh invitations before trying again.") { current ->
+        forSpace(id, HibiMessage("invitations.error.issue_unconfirmed")) { current ->
             val data = request(HibiApiRequest.issue(id))
             val invite = readInvite(data)
             val code = data.getString("code").also { require(it.isNotBlank()) }
@@ -226,7 +227,7 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
 
     fun revoke(id: String, invite: String) {
         if (view.membershipBusy) return
-        forSpace(id, "Could not confirm revocation. Refresh invitations before trying again.") { current ->
+        forSpace(id, HibiMessage("invitations.error.revoke_unconfirmed")) { current ->
             request(HibiApiRequest.revoke(id, invite))
             if (current()) view = view.copy(
                 invitations = view.invitations.orEmpty().filterNot { it.id == invite },
@@ -238,7 +239,7 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
     private fun changeMembership(
         call: HibiApiRequest,
         leaving: String? = null,
-        onFailure: ((String) -> Unit)? = null,
+        onFailure: ((HibiMessage) -> Unit)? = null,
         apply: (JSONObject) -> Unit,
     ) {
         val selected = selection
@@ -248,7 +249,7 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
     private suspend fun runMembershipChange(
         call: HibiApiRequest,
         leaving: String? = null,
-        onFailure: ((String) -> Unit)? = null,
+        onFailure: ((HibiMessage) -> Unit)? = null,
         selected: Long = selection,
         apply: (JSONObject) -> Unit,
     ): Boolean {
@@ -288,14 +289,14 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
         }
     }
 
-    private fun forSpace(id: String, fallback: String, action: suspend (current: () -> Boolean) -> Unit) {
+    private fun forSpace(id: String, fallback: HibiMessage, action: suspend (current: () -> Boolean) -> Unit) {
         val selected = selection
         scope.launch {
             if (selected == selection) runForSpace(id, fallback, action)
         }
     }
 
-    private suspend fun runForSpace(id: String, fallback: String, action: suspend (current: () -> Boolean) -> Unit): Boolean {
+    private suspend fun runForSpace(id: String, fallback: HibiMessage, action: suspend (current: () -> Boolean) -> Unit): Boolean {
         if (closed || view.activeSpace?.id != id || view.spaceBusy) return false
         val selected = selection
         val context = currentCoroutineContext()
@@ -312,7 +313,7 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
             if (current()) {
                 if (e is HibiApiFailure && e.error == HibiApiError.SPACE_NOT_FOUND) {
                     forgetMembership(id)
-                    view = view.copy(membershipMessage = e.error.message)
+                    view = view.copy(membershipMessage = e.error.uiMessage)
                 } else view = view.copy(spaceMessage = message(e, fallback))
             }
             return false
@@ -336,8 +337,9 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
         view = view.copy(activeId = id, invitations = null, issued = null, spaceBusy = false, spaceMessage = null)
     }
 
-    private fun message(error: Exception, fallback: String): String = when (error) {
-        is HibiApiFailure, is HibiSessionFailure -> error.message ?: fallback
+    private fun message(error: Exception, fallback: HibiMessage): HibiMessage = when (error) {
+        is HibiApiFailure -> error.error.uiMessage ?: fallback
+        is HibiSessionFailure -> error.uiMessage
         else -> fallback
     }
 

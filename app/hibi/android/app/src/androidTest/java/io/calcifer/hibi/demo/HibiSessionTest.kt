@@ -111,7 +111,7 @@ class HibiSessionTest {
         assertEquals(4, transport.requests.get()) // Initial read, stale 401, new read, retry.
         assertEquals(2, transport.renewals.get())
         transport.apiCall = { _, _ -> throw HibiForbidden() }
-        expectFailure("Access denied") { auth.listSpaces() }
+        expectFailure("auth.error.access_denied") { auth.listSpaces() }
         assertEquals(5, transport.requests.get())
         assertEquals(2, transport.renewals.get())
         assertTrue(auth.view.signedIn)
@@ -124,7 +124,7 @@ class HibiSessionTest {
         coroutineScope {
             auth.foreground()
             val call = async(start = CoroutineStart.UNDISPATCHED) {
-                expectFailure("Could not confirm session renewal. Sign in again.") { auth.listSpaces() }
+                expectFailure("auth.error.renewal") { auth.listSpaces() }
             }
             reply.entered.await()
             try {
@@ -134,7 +134,7 @@ class HibiSessionTest {
                 val restarted = HibiAuth(config, restartedTransport, now::get, snapshot, worker = Dispatchers.Unconfined)
                 restarted.foreground()
                 assertFalse(restarted.view.signedIn)
-                assertEquals("Could not confirm session renewal. Sign in again.", restarted.view.message)
+                assertEquals(HibiMessage("auth.error.renewal"), restarted.view.message)
                 assertEquals(0, restartedTransport.renewals.get())
             } finally {
                 reply.release()
@@ -149,12 +149,12 @@ class HibiSessionTest {
         val auth = owner()
         transport.renew = { throw HibiRefreshNotSent() }
         auth.foreground()
-        expectFailure("Network unavailable. Try again.") { auth.listSpaces() }
+        expectFailure("auth.error.network") { auth.listSpaces() }
         assertTrue(fakeStore.credential == credential(0))
         assertTrue(auth.view.signedIn)
         transport.renew = { throw HibiRefreshRejected() }
-        expectFailure("Session denied. Sign in again.") { auth.listSpaces() }
-        expectFailure("Session expired. Sign in again.") { auth.listSpaces() }
+        expectFailure("auth.error.denied") { auth.listSpaces() }
+        expectFailure("auth.error.expired") { auth.listSpaces() }
         assertEquals(2, transport.renewals.get())
         assertEquals(0, transport.requests.get())
         assertFalse(auth.view.signedIn)
@@ -167,7 +167,7 @@ class HibiSessionTest {
         coroutineScope {
             auth.foreground()
             val call = async(start = CoroutineStart.UNDISPATCHED) {
-                expectFailure("Could not confirm session renewal. Sign in again.") { auth.listSpaces() }
+                expectFailure("auth.error.renewal") { auth.listSpaces() }
             }
             try {
                 commit.entered.await()
@@ -188,7 +188,7 @@ class HibiSessionTest {
         coroutineScope {
             auth.foreground()
             val call = async(start = CoroutineStart.UNDISPATCHED) {
-                expectFailure("Session expired. Sign in again.") { auth.listSpaces() }
+                expectFailure("auth.error.expired") { auth.listSpaces() }
             }
             reply.entered.await()
             try {
@@ -312,7 +312,7 @@ class HibiSessionTest {
         }
         spaces.create("Denied")
         awaitMemberships(spaces) { calls.get() >= 1 }
-        assertEquals("You already belong to a space with that name.", spaces.view.membershipMessage)
+        assertEquals(HibiMessage("spaces.error.name_conflict"), spaces.view.membershipMessage)
         assertEquals(1, calls.get())
         assertEquals(1, transport.renewals.get())
 
@@ -324,7 +324,7 @@ class HibiSessionTest {
 
         spaces.create("Ambiguous")
         awaitMemberships(spaces) { calls.get() >= 4 }
-        assertEquals("Could not confirm the change. Refresh before trying again.", spaces.view.membershipMessage)
+        assertEquals(HibiMessage("common.error.change_unconfirmed"), spaces.view.membershipMessage)
         assertEquals(4, calls.get())
         assertEquals(2, transport.renewals.get())
         assertTrue(auth.view.signedIn)
@@ -406,9 +406,9 @@ class HibiSessionTest {
         while (!started() || spaces.view.membershipBusy) delay(10)
     }
 
-    private suspend fun expectFailure(message: String, action: suspend () -> Unit) {
+    private suspend fun expectFailure(key: String, action: suspend () -> Unit) {
         val error = runCatching { action() }.exceptionOrNull() as? HibiSessionFailure
-        assertEquals(message, error?.message)
+        assertEquals(HibiMessage(key), error?.uiMessage)
     }
 
     private class Gate {

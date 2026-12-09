@@ -15,7 +15,7 @@ object WidgetVerificationHostTest {
             requireRealInstrumentationPass()
             readWidgetInstances()
             refuseWrongTargetBeforeMutation(directory)
-            println("PASS: widget image comparison, instrumentation verdicts, widget IDs, and target preflight")
+            println("PASS: widget image comparison, instrumentation verdicts, widget IDs, target and locale preflight")
         } finally {
             directory.deleteRecursively()
         }
@@ -96,6 +96,7 @@ object WidgetVerificationHostTest {
 
     private fun refuseWrongTargetBeforeMutation(directory: File) {
         val calls = directory.resolve("fake-adb-calls")
+        val pinnedImage = directory.resolve("pinned-image")
         val adb = directory.resolve("fake-adb").apply {
             writeText("""
                 #!/bin/sh
@@ -106,19 +107,38 @@ object WidgetVerificationHostTest {
                     'emu avd name') printf 'hibi-api36\r\nOK\r\n' ;;
                     'shell getprop ro.kernel.qemu'|'shell getprop sys.boot_completed') echo 1 ;;
                     'shell getprop ro.build.version.sdk') echo 36 ;;
-                    'shell getprop ro.build.id') echo unpinned ;;
+                    'shell getprop ro.build.id') if [ -f '${pinnedImage.absolutePath}' ]; then echo BE2A.250530.026.F3; else echo unpinned; fi ;;
+                    'shell getprop ro.build.version.incremental') echo 13894323 ;;
+                    'shell getprop persist.sys.locale') echo it-IT ;;
+                    'shell am instrument') exit 0 ;;
                     *) exit 2 ;;
                 esac
             """.trimIndent() + "\n")
             check(setExecutable(true))
         }
         fun rejected(check: () -> Unit) = runCatching(check).exceptionOrNull()?.message.orEmpty()
-        check("explicit emulator" in rejected { WidgetDevice(adb, "physical-device", WidgetAvdProfile.API_36) })
+        fun target(profile: WidgetAvdProfile, locale: WidgetLocale = WidgetLocale.ENGLISH) =
+            WidgetDevice(adb, "emulator-5560", profile, locale)
+        check("explicit emulator" in rejected {
+            WidgetDevice(adb, "physical-device", WidgetAvdProfile.API_36, WidgetLocale.ENGLISH)
+        })
         check(!calls.exists())
-        check("expected the dedicated hibi-api37" in rejected { WidgetDevice(adb, "emulator-5560", WidgetAvdProfile.API_37).preflight() })
+        check("expected the dedicated hibi-api37" in rejected { target(WidgetAvdProfile.API_37).preflight() })
         check(calls.readLines() == listOf("-s emulator-5560 get-state", "-s emulator-5560 emu avd name"))
-        check("Wrong pinned Android system image" in rejected { WidgetDevice(adb, "emulator-5560", WidgetAvdProfile.API_36).preflight() })
+        val english = target(WidgetAvdProfile.API_36)
+        check("Wrong pinned Android system image" in rejected { english.preflight() })
         check(calls.readLines().all { it.startsWith("-s emulator-5560 ") })
         check(calls.readLines().last() == "-s emulator-5560 shell getprop ro.build.id")
+
+        pinnedImage.writeText("pinned")
+        check("Expected the AVD system locale en-US" in rejected { english.preflight() })
+        check(calls.readLines().last() == "-s emulator-5560 shell getprop persist.sys.locale")
+        check("Select en-US or it-IT" in rejected { WidgetLocale.named("fr-FR") })
+        val italian = target(WidgetAvdProfile.API_36, WidgetLocale.named("it-IT"))
+        // This fake stops at screen checks, so reaching wm means Italian cleared the locale gate.
+        check("adb shell wm failed" in rejected { italian.preflight() })
+        check(calls.readLines().last() == "-s emulator-5560 shell wm size")
+        check(italian.instrument(WidgetTest("Example", "example")).exitCode == 0)
+        check("-e hibiWidgetLocale it-IT -e class io.calcifer.hibi.demo.Example#example" in calls.readLines().last())
     }
 }

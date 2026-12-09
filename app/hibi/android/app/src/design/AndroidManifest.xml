@@ -4,7 +4,8 @@
         <activity android:name=".MainActivity" android:exported="false" tools:replace="android:exported">
             <intent-filter tools:node="removeAll" />
         </activity>
-        <activity android:name=".HibiPreviewActivity" android:exported="true">
+        <activity android:name=".HibiPreviewActivity" android:exported="true"
+            android:configChanges="locale|layoutDirection">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

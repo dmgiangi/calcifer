@@ -3,8 +3,10 @@ package io.calcifer.hibi.build
 import java.io.EOFException
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
@@ -19,6 +21,7 @@ import java.util.HexFormat
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import kotlin.io.path.isExecutable
 import kotlin.io.path.isRegularFile
@@ -187,7 +190,7 @@ internal class LocalDocker(private val host: HostCommands) {
     }
 }
 
-internal data class RustBinaries(val issuer: Path, val api: Path)
+internal data class RustBinaries(val issuer: Path, val api: Path, val catalogDirectory: Path)
 
 internal fun prepareIntegrationHost(host: HostCommands, root: Path): RustBinaries {
     LocalDocker(host).preflight()
@@ -204,7 +207,7 @@ internal fun prepareIntegrationHost(host: HostCommands, root: Path): RustBinarie
         }
     }
     return RustBinaries(build("app/authorization-server", "calcifer-authorization-server", "Rust issuer"),
-        build("app/hibi/backend", "hibi-backend", "Rust API"))
+        build("app/hibi/backend", "hibi-backend", "Rust API"), root.resolve("app/hibi/localization"))
 }
 
 internal enum class Login(val username: String, val group: String = "hibi-users") {
@@ -217,9 +220,64 @@ internal class FixtureSession(
     val redis: RedisFixture,
     val observations: Observations,
     private val inputs: Map<Login, String>,
+    private val proxy: FixtureProxy,
+    private val catalogDirectory: Path,
 ) {
     fun stage(device: IntegrationDevice, vararg logins: Login) =
         device.stageLogins(logins.map { it.username to inputs.getValue(it) })
+
+    fun verifyPublishedCatalogs(): Long = safeStep("Verify real Rust catalogs over fixture TLS") {
+        verifyFixtureCatalogs(tls.tls, catalogDirectory)
+    }
+
+    fun checkWithCatalogPublication(revision: Long, check: () -> Unit) {
+        proxy.catalogPublication = FixtureCatalogPublication(revision)
+        try { check() } finally { proxy.catalogPublication = null }
+    }
+}
+
+internal fun verifyFixtureCatalogs(tls: SSLContext, directory: Path, origin: String = FIXTURE_ORIGIN): Long {
+    val revisions = mutableSetOf<Long>()
+    val etags = mutableSetOf<String>()
+    for (locale in listOf("it", "en")) {
+        val expected = Files.newInputStream(directory.resolve("$locale.json")).use { it.readNBytes(65_537) }
+        requireIntegration(expected.size in 1..65_536, "Unexpected bundled $locale catalog size")
+        val revision = Regex("\"revision\"\\s*:\\s*([1-9][0-9]*)").find(expected.decodeToString())
+            ?.groupValues?.get(1)?.toLongOrNull()
+        requireIntegration(revision != null && revision <= Long.MAX_VALUE - 2, "Invalid bundled $locale catalog revision")
+        revisions += checkNotNull(revision)
+        fun request(validator: String?, check: (HttpsURLConnection) -> Unit) {
+            val connection = URI.create("$origin$ANDROID_CATALOG_PATH?locale=$locale").toURL()
+                .openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+            try {
+                connection.sslSocketFactory = tls.socketFactory
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                connection.connectTimeout = 2_000
+                connection.readTimeout = 5_000
+                if (validator != null) connection.setRequestProperty("If-None-Match", validator)
+                check(connection)
+            } finally { connection.disconnect() }
+        }
+        lateinit var etag: String
+        request(null) { connection ->
+            requireIntegration(connection.responseCode == 200 && connection.getHeaderField("Content-Language") == locale &&
+                connection.contentType == "application/json" && connection.getHeaderField("Cache-Control") == "public, no-cache",
+                "Unexpected unauthenticated $locale catalog response")
+            requireIntegration(connection.inputStream.use { it.readNBytes(expected.size + 1) }.contentEquals(expected),
+                "Rust $locale catalog differs from the checked-in document")
+            val tag = connection.getHeaderField("ETag")
+            requireIntegration(tag != null && Regex("\"[!#-~]+\"").matches(tag) && etags.add(tag),
+                "Missing or reused $locale catalog validator")
+            etag = checkNotNull(tag)
+        }
+        request(etag) { connection ->
+            requireIntegration(connection.responseCode == 304 && connection.getHeaderField("ETag") == etag &&
+                connection.inputStream.use { it.read() } == -1, "Expected bodyless $locale catalog revalidation")
+        }
+    }
+    requireIntegration(revisions.size == 1, "Catalog publication revisions differ by locale")
+    return revisions.single()
 }
 
 internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: OwnedResources): FixtureSession {
@@ -322,7 +380,7 @@ internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: Own
     awaitReady("Local Rust API over validated TLS", 20_000, processAlive = api::isAlive) { remaining ->
         apiReady(tls.tls, (remaining / 2).coerceIn(1, 750).toInt())
     }
-    return FixtureSession(tls, redis, observations, loginInputs)
+    return FixtureSession(tls, redis, observations, loginInputs, proxy, binaries.catalogDirectory)
 }
 
 private fun apiReady(tls: SSLContext, timeoutMs: Int): Boolean {

@@ -150,25 +150,25 @@ private class RefreshScrollObserver : NestedScrollConnection {
 
 /** Reserve only the visible part of the pill, without changing the user's scroll position. */
 @Composable
-internal fun HibiProgressReveal(pull: HibiPullState, label: String?, colors: ShellColors, topGap: Dp = 0.dp) {
+internal fun HibiProgressReveal(pull: HibiPullState, message: HibiMessage?, colors: ShellColors, topGap: Dp = 0.dp) {
     val dragFraction = pull.fraction
     val pulling = dragFraction > 0f
-    val target = if (pulling) dragFraction else if (label != null) 1f else 0f
-    val visibleLabel = label ?: "Release to refresh".takeIf { dragFraction == 1f }
+    val target = if (pulling) dragFraction else if (message != null) 1f else 0f
+    val visibleMessage = message ?: if (dragFraction == 1f) HibiMessage("common.release_to_refresh") else null
     val settle = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
     val fraction by animateFloatAsState(target, if (pulling) snap() else settle, label = "progress gap")
-    val opacity by animateFloatAsState(if (visibleLabel == null) 0f else 1f,
+    val opacity by animateFloatAsState(if (visibleMessage == null) 0f else 1f,
         if (pulling) snap() else settle, label = "progress opacity")
-    var lastLabel by remember { mutableStateOf(visibleLabel ?: "Refreshing…") }
-    SideEffect { if (visibleLabel != null) lastLabel = visibleLabel }
+    var lastMessage by remember { mutableStateOf(visibleMessage ?: HibiMessage("common.refreshing")) }
+    SideEffect { if (visibleMessage != null) lastMessage = visibleMessage }
     if (target == 0f && fraction == 0f) return
 
     Layout(
         modifier = Modifier.fillMaxWidth().clipToBounds(),
         content = {
-            val visibility = if (visibleLabel == null) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
-            HibiProgressIndicator(colors, visibleLabel ?: lastLabel, visibility.graphicsLayer { alpha = opacity },
-                announcing = label != null)
+            val visibility = if (visibleMessage == null) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
+            HibiProgressIndicator(colors, hibiText(visibleMessage ?: lastMessage), visibility.graphicsLayer { alpha = opacity },
+                announcing = message != null)
         },
     ) { measurables, constraints ->
         val pill = measurables.single().measure(constraints.copy(minHeight = 0))

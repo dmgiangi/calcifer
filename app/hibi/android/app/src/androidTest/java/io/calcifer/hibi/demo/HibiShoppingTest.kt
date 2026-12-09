@@ -74,7 +74,7 @@ class HibiShoppingTest {
         shopping.refresh()
         assertFalse(shopping.deleteCart(CART))
         assertEquals(listOf(OTHER_CART), shopping.view.carts?.map { it.id })
-        assertEquals("This cart or item is no longer available.", shopping.view.message)
+        assertEquals(HibiMessage("shopping.error.target_missing"), shopping.view.message)
         assertFalse(shopping.view.busy)
         assertEquals(2, reads)
     }
@@ -82,9 +82,9 @@ class HibiShoppingTest {
     @Test
     fun deniedMembershipOrSessionDoesNotLeaveAnyCartsVisible() = onMain {
         val denied = listOf(
-            failure(404, "space_not_found") to "You no longer have access to this space.",
-            failure(404, "shopping_not_found") to "You no longer have access to this space.",
-            HibiSessionFailure("Session denied. Sign in again.") to "Session denied. Sign in again.",
+            failure(404, "space_not_found") to HibiMessage("spaces.error.no_access"),
+            failure(404, "shopping_not_found") to HibiMessage("spaces.error.no_access"),
+            HibiSessionFailure(HibiMessage("auth.error.denied")) to HibiMessage("auth.error.denied"),
         )
         for ((error, message) in denied) {
             var reads = 0
@@ -107,7 +107,7 @@ class HibiShoppingTest {
         shopping.refresh()
         val before = shopping.view
         assertFalse(shopping.createCart(" "))
-        assertEquals(before.copy(message = "Check the shopping name, quantity, or note and try again."), shopping.view)
+        assertEquals(before.copy(message = HibiMessage("shopping.error.invalid_input")), shopping.view)
     }
 
     @Test

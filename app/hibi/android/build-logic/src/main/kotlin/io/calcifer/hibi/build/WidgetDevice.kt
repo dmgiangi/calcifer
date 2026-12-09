@@ -120,7 +120,19 @@ internal enum class WidgetAvdProfile(val api: Int, val release: Int, val buildId
     }
 }
 
-internal class WidgetDevice(private val adb: File, val serial: String, val profile: WidgetAvdProfile) {
+internal enum class WidgetLocale(val tag: String) {
+    ENGLISH("en-US"), ITALIAN("it-IT");
+
+    companion object {
+        fun named(tag: String): WidgetLocale = checkNotNull(entries.singleOrNull { it.tag == tag }) {
+            "Select en-US or it-IT with --widget-locale"
+        }
+    }
+}
+
+internal class WidgetDevice(
+    private val adb: File, val serial: String, val profile: WidgetAvdProfile, val locale: WidgetLocale,
+) {
     private var installAttempted = false
 
     init {
@@ -147,7 +159,9 @@ internal class WidgetDevice(private val adb: File, val serial: String, val profi
         check(prop("ro.kernel.qemu") == "1" && prop("sys.boot_completed") == "1") { "Wait for the AVD to boot" }
         check(prop("ro.build.version.sdk") == "${profile.api}" && prop("ro.build.id") == profile.buildId &&
             prop("ro.build.version.incremental") == profile.incremental) { "Wrong pinned Android system image for ${profile.avdName}" }
-        check(prop("persist.sys.locale").ifEmpty { prop("ro.product.locale") } == "en-US") { "Expected the English (US) AVD locale" }
+        check(prop("persist.sys.locale").ifEmpty { prop("ro.product.locale") } == locale.tag) {
+            "Expected the AVD system locale ${locale.tag}; set it in Android Settings before running the check"
+        }
         check(shell("wm", "size").lineSequence().last().trim().endsWith(": 1080x1920") &&
             shell("wm", "density").lineSequence().last().trim().endsWith(": 420")) { "Expected 1080x1920 at 420 dpi" }
         check(shell("settings", "get", "system", "font_scale") == "1.0") { "Expected AVD font scale 1.0" }
@@ -239,8 +253,9 @@ internal class WidgetDevice(private val adb: File, val serial: String, val profi
     }
 
     fun instrument(test: WidgetTest): WidgetCommandResult = run("instrument ${test.simpleClass}",
-        "shell", "am", "instrument", "--user", "0", "-w", "-r", "-e", "class",
-        "$TEST_NAMESPACE.${test.simpleClass}#${test.method}", "$WIDGET_TEST_APP/$WIDGET_RUNNER", timeout = 120)
+        "shell", "am", "instrument", "--user", "0", "-w", "-r", "-e", "hibiWidgetLocale", locale.tag,
+        "-e", "class", "$TEST_NAMESPACE.${test.simpleClass}#${test.method}",
+        "$WIDGET_TEST_APP/$WIDGET_RUNNER", timeout = 120)
 
     fun screenshot(surface: String): ByteArray = run("read $surface crop", "exec-out", "run-as", WIDGET_APP,
         "cat", "files/verification/$surface.png").requireSuccess("Read $surface crop").output

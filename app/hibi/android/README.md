@@ -36,7 +36,7 @@ adb -s "$serial" install "$apk"
 adb -s "$serial" shell am start -n io.calcifer.hibi.demo.fixture/io.calcifer.hibi.demo.MainActivity
 ```
 
-On an owner-approved phone, use the signed release APK instead. Long-press unused Home space, choose **Widgets**, find **Hibi**, and add its widget. It should show **Hello World** and open Hibi when tapped. Use `adb -s "$serial" install -r "$apk"` to install a higher-version APK with the same signer and application ID without removing the widget.
+On an owner-approved phone, use the signed release APK instead. Long-press unused Home space, choose **Widgets**, find **Hibi**, and add its widget. It should show **Hello World** in English or **Ciao mondo** in Italian, using Android's resource selection, and open Hibi when tapped. Use `adb -s "$serial" install -r "$apk"` to install a higher-version APK with the same signer and application ID without removing the widget.
 
 For `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, compare the signing certificates of the new and installed APKs. Different hosts can use different debug keys. For `INSTALL_FAILED_VERSION_DOWNGRADE`, build with a higher `hibiVersionCode`. Do not silently uninstall to work around either error. With the device owner's approval, `adb -s "$serial" uninstall <application-id>` removes only the indicated app, its local data, and its widgets.
 
@@ -75,6 +75,8 @@ Use an explicitly selected, disposable AVD. These tasks can reset the test APKs 
 ./gradlew :app:verifyWidget -PhibiEmulatorSerial=emulator-5560 -PhibiAvdProfile=hibi-api36
 ./gradlew :app:verifyWidget -PhibiEmulatorSerial=emulator-5562 -PhibiAvdProfile=hibi-api37
 ```
+
+The default run requires `en-US` and compares against the approved English screenshots. To verify Italian on either AVD, set **Italian (Italy)** as the primary system language in Android Settings, leave Hibi set to follow the system, and rerun `:app:verifyWidget --widget-locale=it-IT` with the same target options. Review `app.png` and `widget.png` in the `verify-it-IT-*` report; Italian screenshots are not compared against the English references. Return the AVD to `en-US` before running reference capture, in-place update, or integration checks.
 
 For an in-place update, run `./gradlew :app:retainWidgetUpdateApk -PhibiVersionCode=1` to save the older test APK separately. Then run `./gradlew :app:verifyWidgetUpdate -PhibiVersionCode=2` with the same `hibiEmulatorSerial` and `hibiAvdProfile` options, once for each profile. The task checks the APK signer, increasing version code, existing widget ID, re-render and tap behavior. Do not run it on a physical phone.
 
@@ -137,6 +139,12 @@ PY
 
 The task signs and verifies `app/build/outputs/apk/signed-release/hibi-release.apk`, including the application ID, version code, non-debuggable manifest, and certificate fingerprint. It never substitutes the debug key. `assembleRelease` alone builds an unsigned inspection APK. Neither command installs or publishes anything.
 
+## Language and catalog updates
+
+In a signed-in Hibi session, open **Account → Language** to choose **Follow system**, **English**, or **Italiano**. This is the same preference as **Android Settings → App languages → Hibi** and does not change the device language. Without an override, Hibi uses the first supported language in the device's language preferences. Italian and English are available, with English as the fallback. The selection is independent of sign-in and is usable offline on a fresh install. The system widget greeting uses packaged Android resources; names, notes, and text on the external login page are not translated by the Hibi catalog.
+
+Both catalog snapshots are included in the APK. To inspect the bundled Italian revision, run `unzip -p "$apk" assets/hibi-localization/it.json | jq '{locale,schemaVersion,revision}'`; use `en.json` for English. A configured Hibi app uses its newest valid local copy immediately and checks for new wording in the background on foreground entry or a language change. The design build always uses its snapshot and does not fetch catalogs. See [backend operations](../backend/OPERATIONS.md) for catalog publication and rollback; a wording-only backend release does not require distributing a new APK.
+
 ## Appearance
 
 Open **Account → Theme** to switch between **Terra** (default) and **Forest**. The change applies immediately to Hibi's native screens, follows Android's light or dark mode, and is saved only on that app installation. It is not synced to the Hibi account and does not recolor the launcher widget.
@@ -149,7 +157,7 @@ With an active space, open **Shopping** and use the lower-right **Actions** whee
 
 To build the design instrumentation APK, run `./gradlew :app:assembleDesignAndroidTest -PhibiTestBuildType=design`. Integration remains the default instrumentation target.
 
-For a future rollout, the Shopping APK requires the migrated backend and explicit ingress routes for Shopping. The design preview does not contact the backend.
+The production Shopping APK uses the migrated Hibi backend through the existing Cloud Hibi ingress. The design preview does not contact the backend.
 
 ## Authenticated session integration
 
@@ -161,7 +169,9 @@ Start both pinned disposable AVDs in airplane mode with Wi-Fi off, with no perso
 
 Gradle prepares isolated Redis, PostgreSQL, the real Rust issuer and API on the host, then runs instrumentation on the selected devices. It cleans up services, app/browser test state and temporary test trust on normal completion or handled failure. Only use these tasks on disposable AVDs. Before running, check that no other integration run owns localhost port 18443 and that no leftover ADB forwarding remains on either selected AVD. The task refuses to take over an existing mapping. After a forced termination, verify which resources belong to that run before removing any leftover containers, test apps, forwarding, or CA files. Prerequisites include local Docker with the pinned cached Redis and PostgreSQL images, OpenSSL, `htpasswd`, Rust/Cargo with offline dependencies, and the documented Android SDK tools. The task never pulls service images or contacts production. Logs and cropped evidence go under `app/build/reports/hibi-integration/`; host-side checks run with `:app:checkHibiBuildLogic`.
 
-The suite checks sign-in and denial, protected and shared spaces, silent restoration after process death, and refresh coordination and recovery. Results include Android verdicts and allowlisted issuer/API observations, not browser logs, passwords, invite codes, or tokens.
+On these disposable AVDs, the runner temporarily enables Chrome automation to suppress the password-save prompt. It refuses to overwrite an existing Chrome command line and removes only its own file at teardown. The tests still submit the issuer's real login and offline consent forms.
+
+The suite checks both public catalogs and their conditional responses over the fixture HTTPS origin. It then simulates a newer publication through the disposable proxy and checks that reopening Hibi applies the new wording without reinstalling and that the wording survives a process restart. It also checks sign-in and denial, protected and shared spaces, silent restoration, and refresh coordination and recovery. Results include Android verdicts and allowlisted issuer/API observations, not browser logs, passwords, invite codes, or tokens.
 
 ## Migration from the prototype commands
 

@@ -81,6 +81,29 @@ android {
     }
 }
 
+@CacheableTask
+abstract class PackageHibiCatalogs : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val english: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val italian: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copySnapshots() {
+        val assets = output.get().asFile.resolve("hibi-localization")
+        english.get().asFile.copyTo(assets.resolve("en.json"), overwrite = true)
+        italian.get().asFile.copyTo(assets.resolve("it.json"), overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val catalogs = rootProject.layout.projectDirectory.dir("../localization")
+    val packageCatalogs = tasks.register<PackageHibiCatalogs>("package${variant.name.replaceFirstChar(Char::uppercaseChar)}HibiCatalogs") {
+        english.set(catalogs.file("en.json"))
+        italian.set(catalogs.file("it.json"))
+    }
+    checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(packageCatalogs, PackageHibiCatalogs::output)
+}
+
 // Keep AGP's debug build type as a template, but do not produce a debug APK.
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("debug")) {
     it.enable = false

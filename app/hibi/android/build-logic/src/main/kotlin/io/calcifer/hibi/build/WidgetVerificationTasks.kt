@@ -16,6 +16,7 @@ import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.options.Option
 import org.gradle.work.DisableCachingByDefault
 
 /** Capture stages candidates for review; only verify compares against approved references. */
@@ -26,6 +27,7 @@ abstract class WidgetVerificationTask : DefaultTask() {
     @get:Input abstract val mode: Property<WidgetCheckMode>
     @get:Input abstract val serial: Property<String>
     @get:Input abstract val avdName: Property<String>
+    @get:Input abstract val widgetLocale: Property<String>
     @get:InputFile abstract val adbExecutable: RegularFileProperty
     @get:InputFile abstract val aaptExecutable: RegularFileProperty
     @get:InputFile abstract val apksignerExecutable: RegularFileProperty
@@ -37,12 +39,22 @@ abstract class WidgetVerificationTask : DefaultTask() {
 
     init {
         outputs.upToDateWhen { false }
+        widgetLocale.convention(WidgetLocale.ENGLISH.tag)
+    }
+
+    @Option(option = "widget-locale", description = "Require this AVD system locale (en-US or it-IT); Italian is verify-only.")
+    fun chooseWidgetLocale(tag: String) {
+        widgetLocale.set(tag)
     }
 
     @TaskAction
     fun verifyWidget() {
         try {
             val checkMode = mode.get()
+            val locale = WidgetLocale.named(widgetLocale.get())
+            check(checkMode == WidgetCheckMode.VERIFY || locale == WidgetLocale.ENGLISH) {
+                "Widget reference capture and APK update checks require en-US"
+            }
             val profile = WidgetAvdProfile.named(avdName.get())
             val references = referenceDirectory.asFile.orNull
             val olderApk = previousApk.asFile.orNull
@@ -52,7 +64,7 @@ abstract class WidgetVerificationTask : DefaultTask() {
             check((checkMode == WidgetCheckMode.UPDATE) == (olderApk != null)) {
                 "Set previousApk only for widget UPDATE mode"
             }
-            val profileReferences = references?.resolve(profile.avdName)
+            val profileReferences = references?.takeIf { locale == WidgetLocale.ENGLISH }?.resolve(profile.avdName)
             profileReferences?.let { directory ->
                 val missing = listOf("app.png", "widget.png").filterNot { directory.resolve(it).isFile }
                 check(missing.isEmpty()) {
@@ -73,13 +85,13 @@ abstract class WidgetVerificationTask : DefaultTask() {
                     check(previous.certificate == current.certificate) { "Widget update requires the same debug signer" }
                 }
             }
-            val device = WidgetDevice(adbExecutable.get().asFile, serial.get(), profile)
+            val device = WidgetDevice(adbExecutable.get().asFile, serial.get(), profile, locale)
             takeHostLock().use {
                 device.preflight()
                 val root = reportDirectory.dir(profile.avdName).get().asFile.apply { mkdirs() }
-                val report = Files.createTempDirectory(root.toPath(), "${checkMode.name.lowercase()}-").toFile()
-                logger.lifecycle("Widget evidence ({}): {}", profile.avdName, report)
-                val run = WidgetRun(device, report) { logger.lifecycle("{} {}", profile.avdName, it) }
+                val report = Files.createTempDirectory(root.toPath(), "${checkMode.name.lowercase()}-${locale.tag}-").toFile()
+                logger.lifecycle("Widget evidence ({} {}): {}", profile.avdName, locale.tag, report)
+                val run = WidgetRun(device, report) { logger.lifecycle("{} {} {}", profile.avdName, locale.tag, it) }
                 run.writeProfile()
                 device.withInstalledWidgetApps {
                     device.prepareOffline()

@@ -1,6 +1,7 @@
 package io.calcifer.hibi.demo
 
 import android.app.Activity
+import android.app.LocaleManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -8,11 +9,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.PixelCopy
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -28,6 +31,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -54,7 +58,8 @@ class HibiBrowserTest {
     private val compose = createEmptyComposeRule()
     @get:Rule val spacesCompose = TestRule { statement, description ->
         // Only cases that inspect Compose semantics need the Compose rule.
-        if (description.methodName in setOf("member", "sharedSpaces", "restoreAndRenewConcurrently", "restoreAgain")) {
+        if (description.methodName in setOf("catalogUpdate", "catalogRelaunch", "member", "sharedSpaces",
+                "restoreAndRenewConcurrently", "restoreAgain")) {
             compose.apply(statement, description)
         } else statement
     }
@@ -67,6 +72,41 @@ class HibiBrowserTest {
 
     @Test fun member() = flow(true)
     @Test fun nonMember() = flow(false)
+
+    @Test fun catalogUpdate() = fixtureCheck("catalog") {
+        stage = "opening Hibi with the pinned English locale"
+        launchHibi()
+        stage = "waiting for the first published catalog"
+        // This hint is only rendered after installation. Until the second publication,
+        // the sign-in label remains unchanged; there is no need to race the first request.
+        waitForNode(hasText("Fixture catalog ready")).assertIsDisplayed()
+        compose.onNode(hasText("Sign in")).assertIsDisplayed()
+        val activity = checkNotNull(activityAt(Stage.RESUMED))
+        stage = "leaving Hibi in the background"
+        instrumentation.runOnMainSync { activity.moveTaskToBack(true) }
+        check(device.wait({ activityAt(Stage.STOPPED) === activity }, 15_000) == true)
+        stage = "applying a newer catalog on foreground return"
+        launchHibi()
+        waitForNode(hasText(NEW_CATALOG_SIGN_IN)).assertIsDisplayed()
+        check(activityAt(Stage.RESUMED) === activity)
+        compose.onNode(hasText("Sign in")).assertDoesNotExist()
+    }
+
+    @Test fun catalogRelaunch() = fixtureCheck("catalog") {
+        stage = "restoring catalog wording after process death"
+        launchHibi()
+        waitForNode(hasText(NEW_CATALOG_SIGN_IN)).assertIsDisplayed()
+        compose.onNode(hasText("Sign in")).assertDoesNotExist()
+    }
+
+    private fun activityAt(stage: Stage): MainActivity? {
+        var activity: MainActivity? = null
+        instrumentation.runOnMainSync {
+            activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage)
+                .filterIsInstance<MainActivity>().singleOrNull()
+        }
+        return activity
+    }
 
     @Test fun sharedSpaces() = fixtureCheck("shared-spaces") {
         synchronizeCompose = true
@@ -194,6 +234,10 @@ class HibiBrowserTest {
     private fun fixtureCheck(result: String, checkOutcome: () -> Unit) {
         fixtureOnly()
         try {
+            stage = "opening Hibi with the pinned English locale"
+            val locales = checkNotNull(context.getSystemService(LocaleManager::class.java)).applicationLocales
+            check(locales.toLanguageTags() == "en")
+            stage = "reading fixture input"
             checkOutcome()
             instrumentation.sendStatus(Activity.RESULT_OK, Bundle().apply { putString("hibiResult", result) })
         } catch (_: Exception) {
@@ -221,6 +265,15 @@ class HibiBrowserTest {
             stage = "creating and displaying a protected space"
             createSpace(AUTHORIZED_SPACE)
             assertProtectedSpaceDisplayed()
+            stage = "opening the fixture Shopping cart"
+            waitForNode(hasText("No carts yet")).assertIsDisplayed()
+            compose.onNodeWithTag("hibi-shopping-actions-toggle").performClick()
+            compose.onNodeWithTag("hibi-shopping-new-cart").performClick()
+            enterInSpaces("hibi-shopping-cart-name", "Fixture market")
+            compose.onNodeWithTag("hibi-shopping-submit").performClick()
+            waitForNode(hasText("Fixture market")).performClick()
+            stage = "changing the app language without leaving Shopping"
+            verifyLanguagePicker()
         } else {
             stage = "checking denied sign in cannot reach spaces"
             assertSignedOut()
@@ -228,6 +281,50 @@ class HibiBrowserTest {
         stage = "capturing only the Hibi result screen"
         check(device.currentPackageName == app)
         captureHibiWindow()
+    }
+
+    private fun verifyLanguagePicker() {
+        val activity = checkNotNull(activityAt(Stage.RESUMED))
+        val manager = checkNotNull(context.getSystemService(LocaleManager::class.java))
+        val original = manager.applicationLocales
+        val system = manager.systemLocales
+        val systemLanguage = selectHibiLocale(emptyList(), List(system.size(), system::get))
+        fun openLanguage(title: String) {
+            compose.onNodeWithTag("hibi-account").performClick()
+            waitForNode(hasTestTag("hibi-open-language") and (hasContentDescription(title) or hasText(title)))
+                .assertIsDisplayed().performClick()
+        }
+        fun assertOpenCart(italian: Boolean) {
+            waitForNode(hasText(if (italian) "Questo carrello è vuoto." else "This cart is empty.")).assertIsDisplayed()
+            waitForNode(hasText("Fixture market") and SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription, if (italian) "Aperto" else "Expanded",
+            )).assertIsDisplayed()
+            assertProtectedSpaceDisplayed()
+            check(activityAt(Stage.RESUMED) === activity && manager.systemLocales == system)
+        }
+        try {
+            assertOpenCart(false)
+            openLanguage("Language")
+            compose.onNodeWithTag("hibi-language-en").assertIsSelected()
+            compose.onNodeWithTag("hibi-language-it").performClick()
+            assertOpenCart(true)
+            check(manager.applicationLocales.toLanguageTags() == "it")
+            openLanguage("Lingua")
+            compose.onNodeWithTag("hibi-language-it").assertIsSelected()
+            compose.onNodeWithTag("hibi-dialog-dismiss").performClick()
+            check(manager.applicationLocales.toLanguageTags() == "it")
+            openLanguage("Lingua")
+            compose.onNodeWithTag("hibi-language-system").performClick()
+            assertOpenCart(systemLanguage == "it")
+            check(manager.applicationLocales.isEmpty)
+            openLanguage(if (systemLanguage == "it") "Lingua" else "Language")
+            compose.onNodeWithTag("hibi-language-system").assertIsSelected()
+            compose.onNodeWithTag("hibi-language-en").performClick()
+            assertOpenCart(false)
+            check(manager.applicationLocales.toLanguageTags() == "en")
+        } finally {
+            if (manager.applicationLocales != original) instrumentation.runOnMainSync { manager.applicationLocales = original }
+        }
     }
 
     private fun readFixtureInputs(count: Int): List<List<String>> {
@@ -251,7 +348,17 @@ class HibiBrowserTest {
         stage = "submitting issuer login in Chrome"
         chromeButton("Sign in").click()
         stage = "waiting for Hibi callback"
-        val result = waitForCallback()
+        val config = Configurator.getInstance()
+        val previousIdleTimeout = config.waitForIdleTimeout
+        val result = try {
+            // Chrome emits accessibility events during navigation. Don't let a single
+            // lookup wait for ten seconds of quiet before inspecting the consent page.
+            config.waitForIdleTimeout = 500
+            device.setCompressedLayoutHierarchy(false)
+            waitForCallback()
+        } finally {
+            config.waitForIdleTimeout = previousIdleTimeout
+        }
         stage = when (result) {
             "Sign-in failed" -> "exchanging or validating the returned tokens"
             "Sign-in canceled" -> "returning from the browser without a callback"
@@ -289,7 +396,9 @@ class HibiBrowserTest {
     )
 
     private fun waitForNode(matcher: SemanticsMatcher) = compose.onNode(matcher).also {
-        compose.waitUntil(timeoutMillis = 15_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodes(matcher).fetchSemanticsNodes(atLeastOneRootRequired = false).size == 1
+        }
     }
 
     private fun openSpaceAction(action: String) {
@@ -347,59 +456,53 @@ class HibiBrowserTest {
             "Access denied|Sign-in failed|Sign-in canceled|Invalid sign-in response",
         ))
         val heading = By.pkg(CHROME).text("Approve offline access")
+        val permissions = By.pkg(CHROME).text("Requested permissions")
+        val webPage = By.pkg(CHROME).clazz("android.webkit.WebView")
         val allowText = By.pkg(CHROME).text("Allow offline access")
         val allowDescription = By.pkg(CHROME).desc("Allow offline access")
         val passwordPrompt = By.pkg(CHROME).text(Pattern.compile("(?i)^save password(?: to .*)?\\??$"))
-        val dismissLabel = Pattern.compile("(?i)^(never(?: save| for this site)?|not now|no thanks|cancel|dismiss)$")
         val activeKeyboard = By.pkg("com.google.android.inputmethod.latin")
-        val deadline = SystemClock.elapsedRealtime() + 25_000
+        val deadline = SystemClock.elapsedRealtime() + 40_000
         var approved = false
         var sawConsent = false
-        var dismissedWithBack = false
-        var lastScroll = 0L
+        var lastScroll = SystemClock.elapsedRealtime()
+        var scrolledForApproval = false
         while (SystemClock.elapsedRealtime() < deadline) {
-            if (synchronizeCompose) compose.waitForIdle()
-            if (findAccountButton() != null) return ACCOUNT
-            device.findObject(result)?.let { return it.text }
-            if (!approved && device.currentPackageName == CHROME) {
-                if (device.hasObject(heading)) {
+            val foreground = device.currentPackageName
+            if (foreground == app) {
+                if (synchronizeCompose) compose.waitForIdle()
+                if (findAccountButton() != null) return ACCOUNT
+                device.findObject(result)?.let { return it.text }
+            }
+            if (!approved && foreground == CHROME) {
+                if (!sawConsent && (device.hasObject(heading) || device.hasObject(permissions))) {
                     sawConsent = true
                     stage = "waiting for offline approval button"
                 }
                 val allow = device.findObject(allowText) ?: device.findObject(allowDescription)
-                // Chrome can show a native password sheet with no accessible dismiss control.
-                // Only use Back for a recognized sheet, once, while the issuer page is open.
+                // The fixture configures Chrome not to show this prompt. Back can navigate away
+                // from the real consent page instead of dismissing the prompt.
                 if (device.hasObject(passwordPrompt)) {
-                    val dismiss = device.findObject(By.res(CHROME, "infobar_close_button"))
-                        ?: device.findObject(By.pkg(CHROME).text(dismissLabel))
-                        ?: device.findObject(By.pkg(CHROME).desc(dismissLabel))
-                    if (dismiss != null) {
-                        stage = "dismissing Chrome password prompt before approval"
-                        dismiss.click()
-                        SystemClock.sleep(250)
-                        continue
-                    }
-                    if (sawConsent && allow == null && !dismissedWithBack) {
-                        stage = "dismissing Chrome password prompt before approval"
-                        dismissedWithBack = true
-                        device.pressBack()
-                        SystemClock.sleep(250)
-                        continue
-                    }
+                    stage = "unexpected Chrome password prompt in isolated fixture"
+                    error("Fixture Chrome showed its password prompt")
                 }
                 if (allow != null) {
                     stage = "approving offline access"
                     allow.click()
                     approved = true
                     stage = "waiting for Hibi callback after offline approval"
-                } else if (sawConsent && SystemClock.elapsedRealtime() - lastScroll >= 800) {
-                    // The permissions list can put the real Chrome button below the fold.
-                    if (device.hasObject(activeKeyboard)) {
-                        device.pressBack()
-                    } else {
-                        val x = device.displayWidth / 2
-                        val height = device.displayHeight
-                        device.swipe(x, height * 2 / 3, x, height / 3, 20)
+                } else if (SystemClock.elapsedRealtime() - lastScroll >= 1_000 &&
+                    !device.hasObject(activeKeyboard) && !showsChromeCertError()) {
+                    val bounds = device.findObject(webPage)?.visibleBounds
+                    if (bounds != null && bounds.height() >= 200) {
+                        // The page can be scrolled below its heading. Scroll the document,
+                        // then advance keyboard focus if Chrome has not exposed the button.
+                        if (scrolledForApproval) device.pressKeyCode(KeyEvent.KEYCODE_TAB)
+                        else {
+                            val x = bounds.centerX()
+                            device.swipe(x, bounds.bottom - bounds.height() / 4, x, bounds.top + bounds.height() / 4, 20)
+                            scrolledForApproval = true
+                        }
                     }
                     lastScroll = SystemClock.elapsedRealtime()
                 }
@@ -490,6 +593,7 @@ class HibiBrowserTest {
     private companion object {
         const val CHROME = "com.android.chrome"
         const val ACCOUNT = "Account"
+        const val NEW_CATALOG_SIGN_IN = "Sign in to fixture Hibi"
         const val AUTHORIZED_SPACE = "Fixture protected space"
         const val EMPTY_SPACES = "Make a space for what matters"
         val INVITE_CODE = Regex("[a-f0-9]{48}")

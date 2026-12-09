@@ -11,6 +11,7 @@ private const val TEST_CLASS = "io.calcifer.hibi.demo.HibiBrowserTest"
 private const val RUNNER = "$HIBI_TEST_APP/androidx.test.runner.AndroidJUnitRunner"
 
 internal enum class Scenario(val verdict: String, val test: String, val refreshPhase: Boolean = false) {
+    CATALOG("catalog", "catalogUpdate"),
     AUTHORIZED("authorized", "member"),
     CONCURRENT("concurrent", "restoreAndRenewConcurrently", true),
     RESTORED("restored", "restoreAgain", true),
@@ -21,7 +22,10 @@ internal enum class Scenario(val verdict: String, val test: String, val refreshP
 
 // Failure text is never trusted even when it begins with the Android test's diagnostic prefix.
 private val safeStages = setOf(
-    "reading fixture input", "creating the shared space", "issuing a share code",
+    "reading fixture input", "opening Hibi with the pinned English locale", "waiting for the first published catalog",
+    "leaving Hibi in the background",
+    "applying a newer catalog on foreground return", "restoring catalog wording after process death",
+    "creating the shared space", "issuing a share code",
     "checking a denied recipient cannot reach invitations", "checking the new recipient starts without memberships",
     "entering the share code", "checking no membership before confirmation", "confirming the invitation",
     "checking the accepted space identifier", "creating the recipient private space", "checking shared space selection in the section",
@@ -29,11 +33,12 @@ private val safeStages = setOf(
     "restoring the protected space after process death", "waiting for access expiry", "running concurrent protected requests",
     "restoring the protected space with the replacement credential", "requiring sign in after renewal denial",
     "checking the protected empty membership list", "creating and displaying a protected space",
+    "opening the fixture Shopping cart", "changing the app language without leaving Shopping",
     "checking denied sign in cannot reach spaces", "capturing only the Hibi result screen", "opening Hibi",
     "waiting for issuer login in Chrome", "entering fixture credentials in Chrome", "submitting issuer login in Chrome",
     "waiting for Hibi callback", "exchanging or validating the returned tokens", "returning from the browser without a callback",
     "validating callback state", "checking authorization outcome", "signing out of Hibi", "signing out of the isolated issuer",
-    "waiting for offline approval button", "dismissing Chrome password prompt before approval",
+    "waiting for offline approval button", "unexpected Chrome password prompt in isolated fixture",
     "approving offline access", "waiting for Hibi callback after offline approval",
     "callback timed out with Hibi foreground and no sign-in result",
     "callback timed out with neither Chrome nor Hibi foreground", "Chrome showed a certificate error before callback",
@@ -45,7 +50,7 @@ private val safeStages = setOf(
     "login timed out with Chrome foreground and no login fields",
 )
 
-internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario) {
+internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario, test: String = scenario.test) {
     var starts = 0
     var finishes = 0
     var verdicts = 0
@@ -65,7 +70,7 @@ internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario
             }
             line.startsWith("INSTRUMENTATION_STATUS_CODE: ") -> {
                 val code = line.removePrefix("INSTRUMENTATION_STATUS_CODE: ")
-                val expectedTest = status["class"] == TEST_CLASS && status["test"] == scenario.test && status["numtests"] == "1"
+                val expectedTest = status["class"] == TEST_CLASS && status["test"] == test && status["numtests"] == "1"
                 if (finalCode != 0) invalid = true
                 when {
                     status["hibiResult"] != null -> {
@@ -93,15 +98,16 @@ internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario
         }
     }
     if (invalid || starts != 1 || finishes != 1 || verdicts != 1 || summary != 1 || finalCode != 1 || status.isNotEmpty()) {
-        throw IntegrationFailure(stage?.let { "${scenario.test}: failed at $it" }
-            ?: "${scenario.test}: missing or failed instrumentation verdict")
+        throw IntegrationFailure(stage?.let { "$test: failed at $it" }
+            ?: "$test: missing or failed instrumentation verdict")
     }
 }
 
 private fun membershipCalls(calls: List<ApiCall>) = calls.filter { it.method != GET || it.route in setOf(ACCOUNT, SPACES) }
 
 internal fun requireServiceVerdict(scenario: Scenario, events: List<ServiceEvent>) {
-    val calls = events.filterIsInstance<ApiCall>()
+    val allCalls = events.filterIsInstance<ApiCall>()
+    val calls = allCalls.filter { it.route != ANDROID_CATALOG }
     val tokens = events.filterIsInstance<TokenCall>()
     val auth = events.filterIsInstance<Authorization>()
     val approvals = auth.filter { it.method == POST }.map { it.status }
@@ -110,11 +116,23 @@ internal fun requireServiceVerdict(scenario: Scenario, events: List<ServiceEvent
     val listSpaces = ApiCall(GET, SPACES, 200)
     val createSpace = ApiCall(POST, SPACES, 201)
     fun requireScenario(ok: Boolean, detail: String) = requireIntegration(ok, "${scenario.verdict}: $detail")
+    // In particular, a signed-in foreground request must still be credential-free.
+    requireScenario(allCalls.none { it.route == ANDROID_CATALOG && it.status == 400 }, "catalog request rejected")
     fun successfulCode() = TokenCall(TokenGrant.CODE, 200)
     fun refresh(status: Int) = TokenCall(TokenGrant.REFRESH, status)
     when (scenario) {
+        Scenario.CATALOG -> {
+            requireScenario(calls.isEmpty() && tokens.isEmpty() && auth.isEmpty(), "catalog check reached protected services")
+            // Real Italian and English GET/304 pairs, followed by two in-app publications.
+            // No cookies or auth are allowed on this route.
+            requireScenario(allCalls == listOf(200, 304, 200, 304, 200, 200).map { ApiCall(GET, ANDROID_CATALOG, it) },
+                "unexpected catalog delivery or revalidation traffic")
+        }
         Scenario.AUTHORIZED -> {
-            requireScenario(membershipCalls(calls) == listOf(bootstrap, listSpaces, createSpace), "unexpected protected API calls")
+            val createCart = ApiCall(POST, SHOPPING_CARTS, 201)
+            requireScenario(membershipCalls(calls) == listOf(bootstrap, listSpaces, createSpace, createCart) &&
+                calls.filter { it.route == SHOPPING_CARTS } == listOf(ApiCall(GET, SHOPPING_CARTS, 200), createCart),
+                "unexpected protected API calls")
             requireScenario(tokens == listOf(successfulCode()), "expected exactly one successful code exchange and no refresh")
             requireScenario(consentShown && approvals == listOf(302), "expected one offline approval")
         }
@@ -191,6 +209,7 @@ internal fun runFixtureScenarios(
     record: (ScenarioResult) -> Unit,
 ) = runScenarioMatrix(session.observations, record) { scenario ->
     when (scenario) {
+        Scenario.CATALOG -> device.pinFixtureEnglish()
         Scenario.AUTHORIZED -> session.stage(device, Login.MEMBER)
         Scenario.DENIED -> session.stage(device, Login.NONMEMBER)
         Scenario.SHARED_SPACES -> session.stage(device, Login.CREATOR, Login.RECIPIENT, Login.NONMEMBER)
@@ -201,11 +220,24 @@ internal fun runFixtureScenarios(
         else -> device.stopApp()
     }
     val start = session.observations.mark()
-    val lifetime = if (scenario.refreshPhase) listOf("-e", "hibiAccessSeconds", "$ACCESS_SECONDS") else emptyList()
-    host.read(device.command("instrumentation ${scenario.test}", "shell", "am", "instrument", "-w", "-r",
-        "-e", "hibiIsolatedFixture", "true", *lifetime.toTypedArray(), "-e", "class", "$TEST_CLASS#${scenario.test}", RUNNER,
-        timeoutMs = if (scenario == Scenario.SHARED_SPACES) 300_000 else 120_000)) { requireInstrumentationVerdict(it, scenario) }
-    requireServiceVerdict(scenario, session.observations.since(start))
+    fun runTest(test: String = scenario.test) {
+        val lifetime = if (scenario.refreshPhase) listOf("-e", "hibiAccessSeconds", "$ACCESS_SECONDS") else emptyList()
+        host.read(device.command("instrumentation $test", "shell", "am", "instrument", "-w", "-r",
+            "-e", "hibiIsolatedFixture", "true", *lifetime.toTypedArray(), "-e", "class", "$TEST_CLASS#$test", RUNNER,
+            timeoutMs = if (scenario == Scenario.SHARED_SPACES) 300_000 else 120_000)) { requireInstrumentationVerdict(it, scenario, test) }
+    }
+    if (scenario == Scenario.CATALOG) {
+        val baseline = session.verifyPublishedCatalogs()
+        session.checkWithCatalogPublication(baseline) { runTest() }
+        requireServiceVerdict(scenario, session.observations.since(start))
+        // Disable the override before force-stopping. The next process must display the
+        // cached wording even though the only server now offers the older real catalog.
+        device.stopApp()
+        runTest("catalogRelaunch")
+    } else {
+        runTest()
+        requireServiceVerdict(scenario, session.observations.since(start))
+    }
     if (scenario in setOf(Scenario.AUTHORIZED, Scenario.DENIED)) {
         writeAppScreenshot(host, device, report.resolve("${device.profile.serial}-${scenario.verdict}.png"))
     }

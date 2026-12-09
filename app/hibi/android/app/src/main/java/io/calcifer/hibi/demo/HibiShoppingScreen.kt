@@ -110,7 +110,7 @@ internal fun HibiShoppingScreen(
         ShoppingCartList(listModifier, list, view, openCart, ui, colors, quantityMaxWidth,
             onRefresh, canRefresh, refreshing, membershipFeedback)
         addedTo?.let { cartName ->
-            HibiStatus("Added to $cartName", colors,
+            HibiStatus(hibiText("shopping.added", "cart" to cartName), colors,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(8.dp)).background(colors.tint).padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("hibi-shopping-added"))
@@ -144,13 +144,13 @@ private fun ShoppingCartList(
                 Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     when {
                         message != null -> {
-                            ShoppingStatus(message, colors, isError = true)
-                            HibiButton("Retry", colors, Modifier.testTag("hibi-shopping-refresh"),
+                            ShoppingStatus(hibiText(message), colors, isError = true)
+                            HibiButton(hibiText("common.retry"), colors, Modifier.testTag("hibi-shopping-refresh"),
                                 variant = HibiButtonVariant.Quiet, enabled = canRefresh, onClick = onRefresh)
                         }
                         empty -> {
-                            BodyText("No carts yet", colors)
-                            ShoppingStatus("Open Actions to create a cart for this space.", colors)
+                            BodyText(hibiText("shopping.no_carts"), colors)
+                            ShoppingStatus(hibiText("shopping.open_actions"), colors)
                         }
                     }
                 }
@@ -169,7 +169,7 @@ private fun ShoppingCartList(
             if (expanded) {
                 if (cart.items.isEmpty()) {
                     item("empty:${cart.id}") {
-                        BodyText("This cart is empty.", colors, Modifier.padding(start = 26.dp, top = 12.dp, bottom = 12.dp))
+                        BodyText(hibiText("shopping.empty_cart"), colors, Modifier.padding(start = 26.dp, top = 12.dp, bottom = 12.dp))
                     }
                 } else {
                     cart.items.forEach { shoppingItem ->
@@ -189,7 +189,7 @@ private fun ShoppingCartList(
 @Composable
 private fun CartListHeading(colors: ShellColors) {
     Box(Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-        ContentHeading("Carts", colors, align = TextAlign.Center)
+        ContentHeading(hibiText("shopping.carts"), colors, align = TextAlign.Center)
     }
 }
 
@@ -198,18 +198,21 @@ private fun CartHeader(
     cart: HibiShoppingCart, expanded: Boolean, colors: ShellColors,
     onToggle: () -> Unit, onActions: () -> Unit,
 ) {
+    val expansionDescription = hibiExpansionDescription(expanded)
+    val optionsLabel = hibiText("shopping.cart_options")
+    val toggleLabel = hibiText(if (expanded) "shopping.collapse_cart" else "shopping.expand_cart")
     Row(
         Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(6.dp))
             .then(if (expanded) Modifier.background(colors.tint) else Modifier)
             .testTag("hibi-shopping-cart-${cart.id}")
             .semantics {
                 heading()
-                stateDescription = if (expanded) "Expanded" else "Collapsed"
-                customActions = listOf(CustomAccessibilityAction("Cart options") { onActions(); true })
+                stateDescription = expansionDescription
+                customActions = listOf(CustomAccessibilityAction(optionsLabel) { onActions(); true })
             }
             .combinedClickable(
-                role = Role.Button, onClickLabel = if (expanded) "Collapse cart" else "Expand cart", onClick = onToggle,
-                onLongClickLabel = "Cart options", onLongClick = onActions,
+                role = Role.Button, onClickLabel = toggleLabel, onClick = onToggle,
+                onLongClickLabel = optionsLabel, onLongClick = onActions,
             )
             .heightIn(min = 62.dp).padding(end = 4.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -221,7 +224,7 @@ private fun CartHeader(
         Column(Modifier.weight(1f)) {
             BasicText(cart.name, style = TextStyle(color = colors.ink, fontSize = 17.sp, lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold))
-            BasicText(itemCount(cart.items.size), style = detailStyle(colors.muted))
+            BasicText(hibiText("shopping.item_count", "count" to cart.items.size), style = detailStyle(colors.muted))
         }
         Glyph(Modifier.size(16.dp)) {
             val outer = if (expanded) 15f else 9f
@@ -233,10 +236,11 @@ private fun CartHeader(
 @Composable
 private fun CartItemRow(item: HibiShoppingItem, colors: ShellColors, quantityMaxWidth: Dp, onActions: () -> Unit) {
     val dotBaselineOffset = with(LocalDensity.current) { 4.sp.toPx().roundToInt() }
+    val optionsLabel = hibiText("shopping.item_options")
     Column(
         Modifier.fillMaxWidth().testTag("hibi-shopping-item-${item.id}")
-            .combinedClickable(role = Role.Button, onClickLabel = "Item options", onClick = onActions,
-                onLongClickLabel = "Item options", onLongClick = onActions)
+            .combinedClickable(role = Role.Button, onClickLabel = optionsLabel, onClick = onActions,
+                onLongClickLabel = optionsLabel, onLongClick = onActions)
             .heightIn(min = hibiMinTouchTarget).padding(start = shoppingItemInset, top = 10.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
@@ -277,7 +281,7 @@ private fun ShoppingDialogContent(
     val scope = rememberCoroutineScope()
     var submitting by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    var failure by remember { mutableStateOf<HibiMessage?>(null) }
     val enabled = !view.busy && !submitting && !refreshing
     fun submit(addedCart: String? = null, action: suspend () -> Boolean) {
         if (submitting || refreshing || shopping.view.busy) return
@@ -289,7 +293,7 @@ private fun ShoppingDialogContent(
                     addedCart?.let(onItemAdded)
                     close()
                 } else {
-                    failure = shopping.view.message ?: "Could not confirm the change. Refresh before trying again."
+                    failure = shopping.view.message ?: HibiMessage("common.error.change_unconfirmed")
                 }
             } finally {
                 submitting = false
@@ -308,13 +312,13 @@ private fun ShoppingDialogContent(
             }
         }
     }
-    val title = when (destination) {
-        ShoppingDialog.NewCart -> "New cart"
-        is ShoppingDialog.AddItem -> "Add item"
-        is ShoppingDialog.CartActions -> "Cart options"
-        is ShoppingDialog.ItemActions -> "Item options"
-        is ShoppingDialog.ConfirmCartDelete -> "Delete cart?"
-    }
+    val title = hibiText(when (destination) {
+        ShoppingDialog.NewCart -> "shopping.new_cart"
+        is ShoppingDialog.AddItem -> "shopping.add_item"
+        is ShoppingDialog.CartActions -> "shopping.cart_options"
+        is ShoppingDialog.ItemActions -> "shopping.item_options"
+        is ShoppingDialog.ConfirmCartDelete -> "shopping.confirm_delete_title"
+    })
     val context = when (destination) {
         is ShoppingDialog.CartActions -> destination.cartName
         is ShoppingDialog.ItemActions -> destination.itemName
@@ -325,10 +329,10 @@ private fun ShoppingDialogContent(
     val carts = view.carts
     val cart = carts?.firstOrNull { it.id == cartId }
     val confirm = when (destination) {
-        ShoppingDialog.NewCart -> HibiDialogAction("Create cart", "hibi-shopping-submit", enabled) {
+        ShoppingDialog.NewCart -> HibiDialogAction(hibiText("shopping.create_cart"), "hibi-shopping-submit", enabled) {
             draft.submit { name, _, _ -> submit { shopping.createCart(name) } }
         }
-        is ShoppingDialog.AddItem -> HibiDialogAction("Add item", "hibi-shopping-submit", enabled && cart != null) {
+        is ShoppingDialog.AddItem -> HibiDialogAction(hibiText("shopping.add_item"), "hibi-shopping-submit", enabled && cart != null) {
             val currentCart = shopping.view.carts?.firstOrNull { it.id == cartId }
             if (currentCart != null) draft.submit { name, quantity, note ->
                 submit(addedCart = currentCart.name) { shopping.addItem(currentCart.id, name, quantity, note) }
@@ -336,12 +340,12 @@ private fun ShoppingDialogContent(
         }
         is ShoppingDialog.CartActions -> null
         is ShoppingDialog.ItemActions -> HibiDialogAction(
-            "Delete item", "hibi-shopping-delete-item",
+            hibiText("shopping.delete_item"), "hibi-shopping-delete-item",
             enabled = enabled && carts?.any { it.id == destination.cartId && it.items.any { item -> item.id == destination.itemId } } == true,
             variant = HibiButtonVariant.DangerPrimary,
         ) { submit { shopping.deleteItem(destination.cartId, destination.itemId) } }
         is ShoppingDialog.ConfirmCartDelete -> HibiDialogAction(
-            "Delete cart and items", "hibi-shopping-confirm-delete",
+            hibiText("shopping.confirm_delete"), "hibi-shopping-confirm-delete",
             enabled = enabled && carts?.any { it.id == destination.cartId } == true,
             variant = HibiButtonVariant.DangerPrimary,
         ) { submit { shopping.deleteCart(destination.cartId) } }
@@ -351,35 +355,36 @@ private fun ShoppingDialogContent(
     HibiDialog(title, colors, onDismiss = { scope.cancel(); close() }, context = context, dismissEnabled = !submitting,
         primaryAction = confirm, refresh = if (addItem) HibiDialogRefresh(enabled, refreshing, ::refresh) else null) {
         if (!refreshing && error != null) {
-            ShoppingStatus(error, colors, isError = true)
-            HibiButton("Retry", colors, variant = HibiButtonVariant.Quiet, enabled = enabled, onClick = ::refresh)
+            ShoppingStatus(hibiText(error), colors, isError = true)
+            HibiButton(hibiText("common.retry"), colors, variant = HibiButtonVariant.Quiet, enabled = enabled, onClick = ::refresh)
         }
         when (destination) {
             ShoppingDialog.NewCart -> ShoppingForm(draft, item = false, enabled = enabled, colors = colors)
             is ShoppingDialog.AddItem -> {
                 CartDestinationPicker(carts.orEmpty(), cart, enabled, colors) { cartId = it }
                 if (carts != null && cartId != null && cart == null) {
-                    ShoppingStatus(if (carts.isEmpty()) "This cart is no longer available."
-                        else "This cart is no longer available. Choose another cart.", colors, isError = true)
+                    val messageKey = if (carts.isEmpty()) "shopping.error.cart_missing"
+                        else "shopping.error.choose_another_cart"
+                    ShoppingStatus(hibiText(messageKey), colors, isError = true)
                 }
                 when {
-                    carts == null && view.busy && !refreshing -> ShoppingStatus("Loading shopping carts…", colors)
-                    carts?.isEmpty() == true -> ShoppingStatus("Create a cart from Actions before adding an item.", colors)
+                    carts == null && view.busy && !refreshing -> ShoppingStatus(hibiText("shopping.loading_carts"), colors)
+                    carts?.isEmpty() == true -> ShoppingStatus(hibiText("shopping.cart_required"), colors)
                 }
                 ShoppingForm(draft, item = true, enabled = enabled || refreshing, colors = colors)
             }
             is ShoppingDialog.CartActions -> {
-                HibiButton("Delete cart", colors, Modifier.testTag("hibi-shopping-delete-cart"),
+                HibiButton(hibiText("shopping.delete_cart"), colors, Modifier.testTag("hibi-shopping-delete-cart"),
                     variant = HibiButtonVariant.Danger, enabled = enabled) {
                     next(ShoppingDialog.ConfirmCartDelete(destination.cartId, destination.cartName))
                 }
             }
             is ShoppingDialog.ItemActions -> Unit
             is ShoppingDialog.ConfirmCartDelete -> {
-                BodyText("Delete “${destination.cartName}” and all its items for everyone in this space? This can’t be undone.", colors)
+                BodyText(hibiText("shopping.confirm_delete_body", "cart" to destination.cartName), colors)
             }
         }
-        if (submitting || (refreshing && !addItem)) ShoppingStatus("Updating shopping…", colors)
+        if (submitting || (refreshing && !addItem)) ShoppingStatus(hibiText("shopping.updating"), colors)
     }
 }
 
@@ -390,7 +395,7 @@ private fun CartDestinationPicker(
     var expanded by remember { mutableStateOf(false) }
     val showList = expanded && carts.isNotEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HibiButton(if (cart == null) "Choose a cart" else "Cart: ${cart.name}", colors,
+        HibiButton(if (cart == null) hibiText("shopping.choose_cart") else hibiText("shopping.selected_cart", "cart" to cart.name), colors,
             Modifier.fillMaxWidth().testTag("hibi-shopping-cart-destination"),
             enabled = enabled && carts.isNotEmpty(), expanded = showList) { expanded = !expanded }
         if (showList) {
@@ -410,7 +415,8 @@ private class ShoppingDraft {
     var quantity by mutableStateOf("")
     var note by mutableStateOf("")
     private var submitted by mutableStateOf(false)
-    private val nameError get() = textError(name, name.trim(), 120) ?: if (name.isBlank()) "Enter a name." else null
+    private val nameError get() = textError(name, name.trim(), 120)
+        ?: if (name.isBlank()) HibiMessage("shopping.validation.name_required") else null
     val visibleNameError get() = nameError.takeIf { name.isNotEmpty() || submitted }
     val quantityError get() = textError(quantity, quantity.trim(), 60)
     val noteError get() = textError(note, note.trim(), 280)
@@ -425,20 +431,20 @@ private class ShoppingDraft {
 
 @Composable
 private fun ShoppingForm(draft: ShoppingDraft, item: Boolean, enabled: Boolean, colors: ShellColors) {
-    HibiField(if (item) "Item name" else "Cart name", if (item) "hibi-shopping-item-name" else "hibi-shopping-cart-name",
-        draft.name, { draft.name = it }, colors, enabled = enabled, validation = draft.visibleNameError)
+    HibiField(hibiText(if (item) "shopping.item_name" else "shopping.cart_name"),
+        if (item) "hibi-shopping-item-name" else "hibi-shopping-cart-name",
+        draft.name, { draft.name = it }, colors, enabled = enabled, validation = draft.visibleNameError?.let { hibiText(it) })
     if (item) {
-        HibiField("Quantity (optional)", "hibi-shopping-item-quantity", draft.quantity, { draft.quantity = it }, colors,
-            enabled = enabled, validation = draft.quantityError)
-        HibiField("Note (optional)", "hibi-shopping-item-note", draft.note, { draft.note = it }, colors,
-            enabled = enabled, validation = draft.noteError, multiline = true)
+        HibiField(hibiText("shopping.quantity"), "hibi-shopping-item-quantity", draft.quantity, { draft.quantity = it }, colors,
+            enabled = enabled, validation = draft.quantityError?.let { hibiText(it) })
+        HibiField(hibiText("shopping.note"), "hibi-shopping-item-note", draft.note, { draft.note = it }, colors,
+            enabled = enabled, validation = draft.noteError?.let { hibiText(it) }, multiline = true)
     }
 }
 
 private fun detailStyle(color: Color) = TextStyle(color = color, fontSize = 14.sp, lineHeight = 18.sp)
-private fun itemCount(count: Int) = if (count == 1) "1 item" else "$count items"
-private fun textError(value: String, trimmed: String, limit: Int): String? = when {
-    value.any { Character.isISOControl(it) } -> "Remove line breaks and other control characters."
-    trimmed.codePointCount(0, trimmed.length) > limit -> "Use $limit characters or fewer."
+private fun textError(value: String, trimmed: String, limit: Int): HibiMessage? = when {
+    value.any { Character.isISOControl(it) } -> HibiMessage("shopping.validation.control_characters")
+    trimmed.codePointCount(0, trimmed.length) > limit -> HibiMessage("shopping.validation.length", mapOf("limit" to limit))
     else -> null
 }

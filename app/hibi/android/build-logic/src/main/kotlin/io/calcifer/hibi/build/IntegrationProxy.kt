@@ -19,7 +19,10 @@ import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 
+internal const val ANDROID_CATALOG_PATH = "/api/v1/i18n/android"
+
 internal enum class ApiRoute(val label: String, path: String) {
+    ANDROID_CATALOG("android_catalog", ANDROID_CATALOG_PATH),
     ACCOUNT("account", "/api/v1/account"),
     SPACES("spaces", "/api/v1/spaces"),
     DETAIL("detail", "/api/v1/spaces/{id}"),
@@ -83,6 +86,28 @@ internal fun fixtureTls(ca: Certificate, server: Certificate? = null, key: Priva
     return SSLContext.getInstance("TLS").apply { init(keyManagers, trustManagers.trustManagers, null) }
 }
 
+/** Test-only publication, enabled after both real backend representations have been checked. */
+internal class FixtureCatalogPublication(baseRevision: Long) {
+    internal class Representation(revision: Long, key: String, text: String) {
+        val etag = "\"hibi-fixture-$revision\""
+        val body = """{"locale":"en","schemaVersion":1,"revision":$revision,"messages":{${jsonString(key)}:${jsonString(text)}}}"""
+            .encodeToByteArray()
+    }
+
+    // The first download leaves the Sign in label unchanged. Its visible hint confirms
+    // the initial check finished before the test backgrounds the Activity.
+    private val first = Representation(baseRevision + 1, "auth.browser_hint", "Fixture catalog ready")
+    private val newer = Representation(baseRevision + 2, "auth.sign_in", "Sign in to fixture Hibi")
+    private var published = first
+
+    @Synchronized fun select(validator: String?): Representation {
+        // The first foreground revalidation with the installed validator advances the
+        // publication. If Android never sends it, the new wording won't appear.
+        if (validator == first.etag) published = newer
+        return published
+    }
+}
+
 internal class FixtureProxy(
     tls: SSLContext,
     private val issuer: Int,
@@ -95,6 +120,7 @@ internal class FixtureProxy(
         Thread(task, "hibi-fixture-proxy").apply { isDaemon = true }
     })
     val localPort: Int get() = server.address.port
+    @Volatile var catalogPublication: FixtureCatalogPublication? = null
 
     init {
         try {
@@ -115,14 +141,27 @@ internal class FixtureProxy(
     private fun forward(exchange: HttpExchange) {
         try {
             val method = FixtureMethod.entries.firstOrNull { it.name == exchange.requestMethod }
-            if (method == null) return exchange.sendResponseHeaders(405, -1)
             val uri = exchange.requestURI
             val path = uri.rawPath ?: return exchange.sendResponseHeaders(400, -1)
             if (uri.isAbsolute || !path.startsWith("/") || path.startsWith("//")) return exchange.sendResponseHeaders(400, -1)
             val route = ApiRoute.match(path)
+            if (route == ApiRoute.ANDROID_CATALOG && method != FixtureMethod.GET) {
+                exchange.responseHeaders.set("Allow", "GET")
+                return exchange.sendResponseHeaders(405, -1)
+            }
+            if (method == null) return exchange.sendResponseHeaders(405, -1)
             val body = exchange.requestBody.readNBytes(REQUEST_LIMIT + 1)
             if (body.size > REQUEST_LIMIT) return exchange.sendResponseHeaders(413, -1)
             if (method == FixtureMethod.GET && body.isNotEmpty()) return exchange.sendResponseHeaders(400, -1)
+            if (route == ApiRoute.ANDROID_CATALOG) {
+                // Refuse, rather than silently strip, accidental session credentials from
+                // a fixture request so the integration test detects an auth/transport regression.
+                if (listOf("Authorization", "Cookie", "Cookie2").any(exchange.requestHeaders::containsKey)) {
+                    observations.record(ApiCall(method, route, 400))
+                    return exchange.sendResponseHeaders(400, -1)
+                }
+                if (uri.rawQuery == "locale=en") catalogPublication?.let { return serveCatalog(exchange, it) }
+            }
             val target = if (route != null) api else issuer
             // Follow no redirects. Chrome must see original redirects and cookies from the real issuer.
             val connection = URI.create("http://127.0.0.1:$target$uri").toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
@@ -165,6 +204,19 @@ internal class FixtureProxy(
         } finally {
             exchange.close()
         }
+    }
+
+    private fun serveCatalog(exchange: HttpExchange, publication: FixtureCatalogPublication) {
+        val validator = exchange.requestHeaders["If-None-Match"]?.singleOrNull()
+        val catalog = publication.select(validator)
+        val status = if (validator == catalog.etag) 304 else 200
+        exchange.responseHeaders.set("ETag", catalog.etag)
+        exchange.responseHeaders.set("Content-Language", "en")
+        exchange.responseHeaders.set("Cache-Control", "public, no-cache")
+        if (status == 200) exchange.responseHeaders.set("Content-Type", "application/json")
+        observations.record(ApiCall(FixtureMethod.GET, ApiRoute.ANDROID_CATALOG, status))
+        exchange.sendResponseHeaders(status, if (status == 200) catalog.body.size.toLong() else -1)
+        if (status == 200) exchange.responseBody.write(catalog.body)
     }
 
     private fun record(method: FixtureMethod, route: ApiRoute?, path: String, status: Int, body: ByteArray, response: ByteArray) {

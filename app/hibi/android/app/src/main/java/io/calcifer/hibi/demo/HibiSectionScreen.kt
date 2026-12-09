@@ -56,11 +56,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 
-internal enum class HibiSection(val key: String, val label: String, val title: String, val body: String) {
-    SHOPPING("shopping", "Shopping", "", ""),
-    TASKS("tasks", "Tasks", "Tasks for your space", "Keep track of what needs doing and what’s already done."),
-    NOTES("notes", "Notes", "Notes for your space", "Jot down ideas and details you want everyone in this space to find."),
-    ALARMS("alarms", "Alarms", "Alarms for your space", "Set reminders for the things you don’t want to miss."),
+internal enum class HibiSection(val key: String, val labelKey: String, val preview: Preview? = null) {
+    SHOPPING("shopping", "sections.shopping.label"),
+    TASKS("tasks", "sections.tasks.label", Preview("sections.tasks.title", "sections.tasks.body")),
+    NOTES("notes", "sections.notes.label", Preview("sections.notes.title", "sections.notes.body")),
+    ALARMS("alarms", "sections.alarms.label", Preview("sections.alarms.title", "sections.alarms.body"));
+
+    data class Preview(val titleKey: String, val bodyKey: String)
 }
 
 @Composable
@@ -74,6 +76,7 @@ internal fun HibiSectionScreen(
     reloadMemberships: suspend () -> Boolean,
     refreshBlocked: Boolean,
     onTheme: () -> Unit,
+    onLanguage: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val activeSpaceLabel = view.activeSpace?.let(view::label)
@@ -96,12 +99,13 @@ internal fun HibiSectionScreen(
     val menu = openMenu?.takeIf { it in corners }
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    val progressLabel = when {
+    val progressMessage = when {
         refreshBlocked || shoppingUi?.dialog != null -> null
-        refreshing -> "Refreshing…"
-        view.memberships == null && (view.membershipBusy || view.membershipMessage == null) -> "Loading spaces…"
+        refreshing -> HibiMessage("common.refreshing")
+        view.memberships == null && (view.membershipBusy || view.membershipMessage == null) ->
+            HibiMessage("spaces.loading")
         hasActiveSpace && section == HibiSection.SHOPPING && shoppingView?.carts == null && shoppingView?.message == null ->
-            "Loading…"
+            HibiMessage("common.loading")
         else -> null
     }
     val canRefresh = !refreshBlocked && shoppingUi?.dialog == null && !refreshing &&
@@ -122,39 +126,44 @@ internal fun HibiSectionScreen(
     val shoppingRefreshEnabled = shoppingList != null && canRefresh && menu == null
     val items = when (menu) {
         CornerMenu.Spaces -> view.memberships.orEmpty().map { space ->
-            HibiWheelItem("hibi-space-${space.id}", view.label(space), view.activeId == space.id, Role.RadioButton,
+            HibiWheelItem("hibi-space-${space.id}", hibiSpaceLabel(view.label(space)), view.activeId == space.id, Role.RadioButton,
                 icon = DrawScope::spaceGlyph,
             ) { onSpace(space.id) }
         }
         CornerMenu.Account -> listOf(
-            HibiWheelItem("hibi-open-theme", "Theme", icon = DrawScope::themeGlyph, action = onTheme),
-            HibiWheelItem("hibi-sign-out", "Sign out", icon = DrawScope::signOutGlyph, destructive = true, action = onSignOut),
+            HibiWheelItem("hibi-open-theme", hibiText("appearance.theme"), icon = DrawScope::themeGlyph, action = onTheme),
+            HibiWheelItem("hibi-open-language", hibiText("appearance.language"), icon = DrawScope::languageGlyph,
+                action = onLanguage),
+            HibiWheelItem("hibi-sign-out", hibiText("auth.sign_out"), icon = DrawScope::signOutGlyph,
+                destructive = true, action = onSignOut),
         )
         CornerMenu.Sections -> HibiSection.entries.map { destination ->
-            HibiWheelItem("hibi-section-${destination.key}", destination.label, destination == section, Role.Tab,
+            HibiWheelItem("hibi-section-${destination.key}", hibiText(destination.labelKey), destination == section, Role.Tab,
                 icon = { sectionGlyph(destination, it) },
             ) { onSection(destination) }
         }
         CornerMenu.Actions -> listOf(
-            HibiWheelItem("hibi-shopping-new-cart", "New cart", icon = { shoppingCartGlyph(it, add = true) }) {
+            HibiWheelItem("hibi-shopping-new-cart", hibiText("shopping.new_cart"), icon = { shoppingCartGlyph(it, add = true) }) {
                 shoppingUi?.newCart()
             },
-            HibiWheelItem("hibi-shopping-add-item", "Add item", icon = DrawScope::addItemGlyph,
-                detail = openCart?.let { "in ${it.name}" },
+            HibiWheelItem("hibi-shopping-add-item", hibiText("shopping.add_item"), icon = DrawScope::addItemGlyph,
+                detail = openCart?.let { hibiText("shopping.add_item_cart_detail", "cart" to it.name) },
+                contentDescription = openCart?.let { hibiText("shopping.add_item_in_cart", "cart" to it.name) },
             ) { shoppingUi?.addItem(openCart) },
         )
         null -> emptyList()
     }
     val spaceCommands = if (menu == CornerMenu.Spaces) {
-        fun command(action: HibiSpaceAction): HibiWheelItem? {
-            if (action.scoped && !hasActiveSpace) return null
-            return HibiWheelItem(action.tag, action.label, destructive = action == HibiSpaceAction.Leave,
-                enabled = action.scoped || !view.membershipBusy) { onSpaceAction(action) }
+        val command: @Composable (HibiSpaceAction) -> HibiWheelItem? = { action ->
+            if (action.scoped && !hasActiveSpace) null else HibiWheelItem(
+                action.tag, hibiText(action.labelKey), destructive = action == HibiSpaceAction.Leave,
+                enabled = action.scoped || !view.membershipBusy,
+            ) { onSpaceAction(action) }
         }
-        HibiWheelCommands("Space actions", listOf(
+        HibiWheelCommands(hibiText("spaces.actions"), listOf(
             command(HibiSpaceAction.Create), command(HibiSpaceAction.Join),
             command(HibiSpaceAction.Invite), command(HibiSpaceAction.Invitations),
-            HibiWheelItem("hibi-space-refresh", "Refresh spaces", enabled = canRefresh, action = refreshSpaces),
+            HibiWheelItem("hibi-space-refresh", hibiText("spaces.refresh"), enabled = canRefresh, action = refreshSpaces),
             command(HibiSpaceAction.Leave),
         ))
     } else null
@@ -170,10 +179,10 @@ internal fun HibiSectionScreen(
             val expanded = corner == menu
             key(corner) {
                 HibiWheel(
-                    corner.anchor, colors, expanded, if (expanded) items else emptyList(),
+                    corner.anchor(), colors, expanded, if (expanded) items else emptyList(),
                     anchorModifier = Modifier.zIndex(cornerZIndex),
                     commands = spaceCommands.takeIf { expanded },
-                    collapsedPrompt = "Choose space".takeIf { corner == CornerMenu.Spaces && !hasActiveSpace },
+                    collapsedPrompt = if (corner == CornerMenu.Spaces && !hasActiveSpace) hibiText("spaces.choose_prompt") else null,
                     scrimAlpha = if (corner == CornerMenu.Actions) 0.72f else 0.86f,
                 ) { openMenu = if (it) corner else null }
             }
@@ -188,14 +197,14 @@ internal fun HibiSectionScreen(
         )
         Column(Modifier.fillMaxSize().then(pagePull), horizontalAlignment = Alignment.CenterHorizontally) {
             if (activeSpaceLabel != null) {
-                SectionHeader(activeSpaceLabel, section, colors, refreshShopping.takeIf { shoppingRefreshEnabled })
+                SectionHeader(hibiSpaceLabel(activeSpaceLabel), section, colors, refreshShopping.takeIf { shoppingRefreshEnabled })
             } else {
                 Spacer(Modifier.height(cornerClearance))
             }
             val gutter = if (availableWidth < 480.dp) 4.dp else 16.dp
             val page = Modifier.weight(1f).padding(horizontal = gutter).widthIn(max = 600.dp).fillMaxWidth()
             Column(page) {
-                HibiProgressReveal(pull, progressLabel, colors, topGap = if (hasActiveSpace) 8.dp else 0.dp)
+                HibiProgressReveal(pull, progressMessage, colors, topGap = if (hasActiveSpace) 8.dp else 0.dp)
                 val body = Modifier.weight(1f).fillMaxWidth()
                 if (shopping != null && shoppingUi != null && shoppingList != null) {
                     HibiShoppingScreen(
@@ -222,6 +231,7 @@ internal fun HibiSectionScreen(
 
 @Composable
 private fun SectionHeader(space: String, section: HibiSection, colors: ShellColors, refreshShopping: (() -> Unit)?) {
+    val refreshLabel = if (refreshShopping != null) hibiText("shopping.refresh") else null
     Box(
         Modifier.fillMaxWidth().padding(top = hibiWheelInset).padding(horizontal = hibiWheelLabelWidth())
             .heightIn(min = hibiMinTouchTarget),
@@ -239,10 +249,10 @@ private fun SectionHeader(space: String, section: HibiSection, colors: ShellColo
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             BasicText(
-                section.label, Modifier.testTag("hibi-current-section").semantics {
+                hibiText(section.labelKey), Modifier.testTag("hibi-current-section").semantics {
                     heading()
-                    if (refreshShopping != null) {
-                        customActions = listOf(CustomAccessibilityAction("Refresh shopping") { refreshShopping(); true })
+                    if (refreshShopping != null && refreshLabel != null) {
+                        customActions = listOf(CustomAccessibilityAction(refreshLabel) { refreshShopping(); true })
                     }
                 },
                 hibiTitleStyle(colors, TextAlign.Center),
@@ -263,29 +273,28 @@ private fun SectionContent(
     val message = view.membershipMessage
     val memberships = view.memberships
     if (view.activeSpace != null) {
-        if (section != HibiSection.SHOPPING) SectionPreview(section, colors)
+        section.preview?.let { SectionPreview(section, it, colors) }
     } else {
         Column(Modifier.fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when {
                 memberships == null -> if (message != null && !view.membershipBusy) {
-                    ContentHeading("Could not load spaces", colors)
-                    BodyText(message, colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    HibiButton("Retry", colors, variant = HibiButtonVariant.Quiet, onClick = onRefresh)
+                    ContentHeading(hibiText("spaces.load_failed_title"), colors)
+                    BodyText(hibiText(message), colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    HibiButton(hibiText("common.retry"), colors, variant = HibiButtonVariant.Quiet, onClick = onRefresh)
                 }
                 memberships.isEmpty() -> {
-                    ContentHeading("Make a space for what matters", colors)
-                    BodyText("Start a space on your own, or join one with an invitation.", colors)
+                    ContentHeading(hibiText("spaces.empty_title"), colors)
+                    BodyText(hibiText("spaces.empty_body"), colors)
                     Spacer(Modifier.height(4.dp))
-                    HibiButton("Create a space", colors, variant = HibiButtonVariant.Primary, enabled = !view.membershipBusy) {
-                        onSpaceAction(HibiSpaceAction.Create)
-                    }
-                    HibiButton("I have an invitation", colors, enabled = !view.membershipBusy) {
+                    HibiButton(hibiText("spaces.create_first"), colors, variant = HibiButtonVariant.Primary,
+                        enabled = !view.membershipBusy) { onSpaceAction(HibiSpaceAction.Create) }
+                    HibiButton(hibiText("invitations.have_code"), colors, enabled = !view.membershipBusy) {
                         onSpaceAction(HibiSpaceAction.Join)
                     }
                 }
                 else -> {
-                    ContentHeading("Choose a space", colors)
-                    BodyText("Use the space picker above to choose where you want to work.", colors)
+                    ContentHeading(hibiText("spaces.choose_title"), colors)
+                    BodyText(hibiText("spaces.choose_body"), colors)
                 }
             }
         }
@@ -297,16 +306,16 @@ private fun SectionContent(
 private fun MembershipFeedback(view: HibiSpacesView, colors: ShellColors, onRefresh: () -> Unit, refreshing: Boolean) {
     if (view.memberships != null && !refreshing) {
         if (view.membershipBusy) {
-            BodyText("Updating memberships…", colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            BodyText(hibiText("spaces.updating_memberships"), colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         } else if (view.membershipMessage != null) {
-            BodyText(view.membershipMessage, colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            HibiButton("Retry", colors, variant = HibiButtonVariant.Quiet, onClick = onRefresh)
+            BodyText(hibiText(view.membershipMessage), colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            HibiButton(hibiText("common.retry"), colors, variant = HibiButtonVariant.Quiet, onClick = onRefresh)
         }
     }
 }
 
 @Composable
-private fun SectionPreview(section: HibiSection, colors: ShellColors) {
+private fun SectionPreview(section: HibiSection, preview: HibiSection.Preview, colors: ShellColors) {
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -329,32 +338,45 @@ private fun SectionPreview(section: HibiSection, colors: ShellColors) {
             }
             Glyph(Modifier.size(36.dp).offset(x = (-2).dp)) { sectionGlyph(section, colors.detail) }
         }
-        ContentHeading(section.title, colors, align = TextAlign.Center)
-        BodyText(section.body, colors, Modifier.widthIn(max = 310.dp), align = TextAlign.Center)
+        ContentHeading(hibiText(preview.titleKey), colors, align = TextAlign.Center)
+        BodyText(hibiText(preview.bodyKey), colors, Modifier.widthIn(max = 310.dp), align = TextAlign.Center)
         BasicText(
-            "Not available yet",
+            hibiText("sections.unavailable"),
             Modifier.background(colors.tint, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
             TextStyle(color = colors.detail, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
         )
     }
 }
 
-private enum class CornerMenu(val anchor: HibiWheelAnchor) {
-    Spaces(HibiWheelAnchor("Spaces", "hibi-space-picker", HibiWheelPlacement.TopStart,
-        contentDescription = "Spaces", icon = DrawScope::spaceGlyph)),
-    Account(HibiWheelAnchor("Account", "hibi-account", HibiWheelPlacement.TopEnd, contentDescription = "Account") { color ->
-        drawCircle(color, radius = 3.2f, center = Offset(12f, 8f), style = glyphStroke)
-        drawArc(color, 200f, 140f, false, Offset(5f, 13f), Size(14f, 12f), style = glyphStroke)
-    }),
-    Sections(HibiWheelAnchor("Sections", "hibi-sections-toggle", HibiWheelPlacement.BottomCenter) { color ->
-        for (x in listOf(5f, 14f)) for (y in listOf(5f, 14f)) {
-            drawRoundRect(color, Offset(x, y), Size(5f, 5f), CornerRadius(1f), style = glyphStroke)
-        }
-    }),
-    Actions(HibiWheelAnchor("Actions", "hibi-shopping-actions-toggle", HibiWheelPlacement.BottomEnd) { color ->
-        glyphPath(color, 5f, 12f, 19f, 12f)
-        glyphPath(color, 12f, 5f, 12f, 19f)
-    }),
+private enum class CornerMenu(
+    val labelKey: String, val closeLabelKey: String, val tag: String, val placement: HibiWheelPlacement,
+    val describeIcon: Boolean = false, val icon: HibiWheelIcon,
+) {
+    Spaces("shell.spaces", "shell.close_spaces", "hibi-space-picker", HibiWheelPlacement.TopStart,
+        describeIcon = true, icon = DrawScope::spaceGlyph),
+    Account("shell.account", "shell.close_account", "hibi-account", HibiWheelPlacement.TopEnd,
+        describeIcon = true, icon = { color ->
+            drawCircle(color, radius = 3.2f, center = Offset(12f, 8f), style = glyphStroke)
+            drawArc(color, 200f, 140f, false, Offset(5f, 13f), Size(14f, 12f), style = glyphStroke)
+        }),
+    Sections("shell.sections", "shell.close_sections", "hibi-sections-toggle", HibiWheelPlacement.BottomCenter,
+        icon = { color ->
+            for (x in listOf(5f, 14f)) for (y in listOf(5f, 14f)) {
+                drawRoundRect(color, Offset(x, y), Size(5f, 5f), CornerRadius(1f), style = glyphStroke)
+            }
+        }),
+    Actions("shell.actions", "shell.close_actions", "hibi-shopping-actions-toggle", HibiWheelPlacement.BottomEnd,
+        icon = { color ->
+            glyphPath(color, 5f, 12f, 19f, 12f)
+            glyphPath(color, 12f, 5f, 12f, 19f)
+        });
+
+    @Composable
+    fun anchor(): HibiWheelAnchor {
+        val label = hibiText(labelKey)
+        return HibiWheelAnchor(label, tag, placement, contentDescription = label.takeIf { describeIcon },
+            closeDescription = hibiText(closeLabelKey), icon = icon)
+    }
 }
 
 @Composable

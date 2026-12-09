@@ -18,8 +18,10 @@ public object HibiIntegrationSelfTest {
     public fun main(args: Array<String>) {
         selectionAndReadOnlyPreflight()
         partialDeviceStartupCleansUp()
+        failedFixtureInstallRemovesChromeFlags()
         failedContainerStartCleansOnlyOwnedContainer()
         successfulAndFailedInstrumentationCleanUp()
+        stagingPinsOnlyFixtureLocale()
         cleanupPreservesFailureAndRunsAllFinalizers()
         readinessHonorsDeadlineAndEarlyProcessExit()
         redisStartupRetriesAnEarlyClose()
@@ -64,6 +66,7 @@ public object HibiIntegrationSelfTest {
             FakeDevice(api36, wrong = mapOf("reverse list" to "UsbFfs tcp:$FIXTURE_PORT tcp:9999")),
             FakeDevice(api36, wrong = mapOf("fixture packages" to "package:$HIBI_TEST_APP")),
             FakeDevice(api37, wrong = mapOf("Chrome package" to "")),
+            FakeDevice(api37, wrong = mapOf("Chrome command line" to "present")),
         )
         for (invalid in wrongTargets) {
             failure("${invalid.profile.serial}") {
@@ -87,6 +90,15 @@ public object HibiIntegrationSelfTest {
         }
         check(host.mutations.takeLast(5) == listOf("remove fixture CA", "restore non-root ADB", "wait for ADB", "stop API", "stop issuer"))
         check("remove fixture reverse" !in host.mutations && "uninstall fixture package" !in host.mutations)
+    }
+
+    private fun failedFixtureInstallRemovesChromeFlags() {
+        val host = FakeDevice(api36, failedMutation = "install fixture package")
+        failure("install fixture package") {
+            OwnedResources().use { host.device.prepare(it, fakeCa, "0123abcd.0", fakeApk, fakeApk) }
+        }
+        check(host.mutations.filter { "Chrome command line" in it } ==
+            listOf("install fixture Chrome command line", "remove fixture Chrome command line"))
     }
 
     private fun failedContainerStartCleansOnlyOwnedContainer() {
@@ -141,9 +153,16 @@ public object HibiIntegrationSelfTest {
             }.exceptionOrNull()
             check((error is IntegrationFailure) == instrumentationFails)
             check(host.uninstalled == listOf(HIBI_TEST_APP, HIBI_APP))
-            check(host.mutations.takeLast(6) == listOf("clear fixture app data", "remove fixture reverse", "remove fixture CA",
-                "restore non-root ADB", "wait for ADB", "remove disposable container"))
+            check(host.mutations.takeLast(7) == listOf("clear fixture app data", "remove fixture Chrome command line",
+                "remove fixture reverse", "remove fixture CA", "restore non-root ADB", "wait for ADB", "remove disposable container"))
         }
+    }
+
+    private fun stagingPinsOnlyFixtureLocale() {
+        val host = FakeDevice(api37)
+        host.device.stageLogins(emptyList())
+        check(host.mutations == listOf("clear fixture app data", "clear fixture app data",
+            "pin fixture app language", "stage fixture logins"))
     }
 
     private fun cleanupPreservesFailureAndRunsAllFinalizers() {
@@ -246,7 +265,8 @@ public object HibiIntegrationSelfTest {
         }
         val outcomes = mutableListOf<ScenarioResult>()
         runScenarioMatrix(Observations(), outcomes::add) { if (it == scenario) throw IntegrationFailure("test fail") }
-        check(outcomes.map { it.outcome } == listOf(Outcome.FAIL, Outcome.SKIP, Outcome.SKIP, Outcome.SKIP, Outcome.PASS, Outcome.PASS))
+        check(outcomes.map { it.outcome } == listOf(Outcome.PASS, Outcome.FAIL, Outcome.SKIP, Outcome.SKIP,
+            Outcome.SKIP, Outcome.PASS, Outcome.PASS))
         val passing = Scenario.entries.map { ScenarioResult(it, Outcome.PASS) }
         check(!hasCompleteMatrix(outcomes) && hasCompleteMatrix(passing) && !hasCompleteMatrix(passing.dropLast(1)))
         check(!hasCompleteMatrix(passing.dropLast(1) + passing.first()))
@@ -260,13 +280,22 @@ public object HibiIntegrationSelfTest {
         val account = ApiCall(POST, ACCOUNT, 200)
         val read = ApiCall(GET, SPACES, 200)
         val create = ApiCall(POST, SPACES, 201)
-        val initial = listOf<ServiceEvent>(auth, approval, code, account, read, create)
-        requireServiceVerdict(Scenario.AUTHORIZED, initial)
+        val catalog = ApiCall(GET, ANDROID_CATALOG, 200)
+        val catalogCalls = listOf(200, 304, 200, 304, 200, 200).map { ApiCall(GET, ANDROID_CATALOG, it) }
+        requireServiceVerdict(Scenario.CATALOG, catalogCalls)
+        failure("catalog delivery") { requireServiceVerdict(Scenario.CATALOG, catalogCalls.dropLast(1)) }
+        failure("protected services") { requireServiceVerdict(Scenario.CATALOG, catalogCalls + account) }
+        val shoppingRead = ApiCall(GET, SHOPPING_CARTS, 200)
+        val shoppingWrite = ApiCall(POST, SHOPPING_CARTS, 201)
+        val initial = listOf<ServiceEvent>(auth, approval, code, account, read, create, shoppingRead, shoppingWrite)
+        requireServiceVerdict(Scenario.AUTHORIZED, initial + catalog)
+        failure("unexpected protected API calls") { requireServiceVerdict(Scenario.AUTHORIZED, initial + shoppingRead) }
+        failure("catalog request rejected") { requireServiceVerdict(Scenario.AUTHORIZED, initial + catalog.copy(status = 400)) }
         failure("code exchange") { requireServiceVerdict(Scenario.AUTHORIZED, initial - code) }
         failure("offline approval") { requireServiceVerdict(Scenario.AUTHORIZED, initial - approval) }
         failure("denied login") { requireServiceVerdict(Scenario.DENIED, listOf(code)) }
         failure("no issuer") { requireServiceVerdict(Scenario.DENIED, emptyList()) }
-        requireServiceVerdict(Scenario.DENIED, listOf(Authorization(GET, 302, false)))
+        requireServiceVerdict(Scenario.DENIED, listOf(Authorization(GET, 302, false), catalog))
         val concurrent = listOf(refresh, account, read, refresh, read, read)
         requireServiceVerdict(Scenario.CONCURRENT, concurrent)
         failure("refresh") { requireServiceVerdict(Scenario.CONCURRENT, concurrent + refresh) }
@@ -312,9 +341,40 @@ public object HibiIntegrationSelfTest {
                     exchange.close()
                 }
             }
+            val catalogs = listOf("en", "it").associateWith { locale ->
+                val body = """{"locale":"$locale","schemaVersion":1,"revision":17,"messages":{"auth.sign_in":"$locale"}}"""
+                Files.writeString(dir.resolve("$locale.json"), body)
+                body.encodeToByteArray()
+            }
             val apiPort = upstream("test API") { api ->
+                api.createContext("/") { exchange ->
+                    exchange.sendResponseHeaders(418, -1) // Makes accidental API exposure distinguishable from an issuer 404.
+                    exchange.close()
+                }
                 api.createContext("/api/v1/spaces") { exchange ->
                     exchange.sendResponseHeaders(401, -1)
+                    exchange.close()
+                }
+                api.createContext(ANDROID_CATALOG_PATH) { exchange ->
+                    val locale = exchange.requestURI.rawQuery?.removePrefix("locale=")
+                    val bytes = catalogs[locale]
+                    val etag = "\"test-$locale\""
+                    when {
+                        exchange.requestMethod != "GET" || exchange.requestURI.rawPath != ANDROID_CATALOG_PATH ->
+                            exchange.sendResponseHeaders(418, -1)
+                        bytes == null -> exchange.sendResponseHeaders(404, -1)
+                        else -> {
+                            exchange.responseHeaders.set("ETag", etag)
+                            exchange.responseHeaders.set("Content-Language", locale)
+                            exchange.responseHeaders.set("Cache-Control", "public, no-cache")
+                            exchange.responseHeaders.set("Content-Type", "application/json")
+                            if (exchange.requestHeaders.getFirst("If-None-Match") == etag) exchange.sendResponseHeaders(304, -1)
+                            else {
+                                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                                exchange.responseBody.write(bytes)
+                            }
+                        }
+                    }
                     exchange.close()
                 }
             }
@@ -349,6 +409,47 @@ public object HibiIntegrationSelfTest {
                 check(calls == listOf(Authorization(GET, 302, false), TokenCall(TokenGrant.REFRESH, 400), ApiCall(GET, SHOPPING_ITEM, 401)))
                 check("test-value" !in calls.toString() && id !in calls.toString())
                 check(ApiRoute.match("/api/v1/spaces/not-an-id") == null)
+
+                val catalogStart = events.mark()
+                check(verifyFixtureCatalogs(tls.tls, dir, origin) == 17L)
+                check(events.since(catalogStart) == listOf(200, 304, 200, 304).map { ApiCall(GET, ANDROID_CATALOG, it) })
+                val english = "$ANDROID_CATALOG_PATH?locale=en"
+                for (method in listOf("HEAD", "POST", "DELETE")) request(english) {
+                    it.requestMethod = method
+                    check(it.responseCode == 405 && it.getHeaderField("Allow") == "GET")
+                }
+                for (path in listOf("$ANDROID_CATALOG_PATH/?locale=en", "/api/v1/i18n/%61ndroid?locale=en",
+                    "/api/v1/i18n/nearby", "/healthz", "/oauth2/callback")) request(path) {
+                    check(it.responseCode == 404)
+                }
+                request("$ANDROID_CATALOG_PATH?locale=fr") { check(it.responseCode == 404) }
+                for (name in listOf("Authorization", "Cookie")) request(english) {
+                    it.setRequestProperty(name, "test-value")
+                    check(it.responseCode == 400)
+                }
+                proxy.catalogPublication = FixtureCatalogPublication(17)
+                fun publication(validator: String?, expected: String): String {
+                    var etag: String? = null
+                    request(english) {
+                        if (validator != null) it.setRequestProperty("If-None-Match", validator)
+                        check(it.responseCode == 200 && expected in it.inputStream.use { body -> body.readAllBytes().decodeToString() })
+                        etag = it.getHeaderField("ETag")
+                    }
+                    return checkNotNull(etag)
+                }
+                val first = publication(null, "\"revision\":18")
+                check(publication(null, "Fixture catalog ready") == first)
+                val newer = publication(first, "\"revision\":19")
+                check(publication(null, "Sign in to fixture Hibi") == newer && newer != first)
+                request(english) {
+                    it.setRequestProperty("If-None-Match", newer)
+                    check(it.responseCode == 304 && it.inputStream.use { body -> body.read() } == -1)
+                }
+                request("$ANDROID_CATALOG_PATH?locale=it") {
+                    check(it.responseCode == 200 && it.getHeaderField("ETag") == "\"test-it\"")
+                }
+                proxy.catalogPublication = null
+                check(publication(newer, "\"revision\":17") == "\"test-en\"")
             }
         }
     }
@@ -362,6 +463,7 @@ public object HibiIntegrationSelfTest {
         private val installed = mutableListOf<String>()
         private var root = false
         private var reverse = false
+        private var chromeFlags: String? = null
 
         private fun label(command: Command): String {
             check(command.args.take(3) == listOf(fakeAdb.toString(), "-s", profile.serial))
@@ -381,12 +483,29 @@ public object HibiIntegrationSelfTest {
                 "restore non-root ADB" -> root = false
                 "install fixture reverse" -> reverse = true
                 "remove fixture reverse" -> reverse = false
+                "install fixture Chrome command line" -> {
+                    val script = command.args.last()
+                    val file = checkNotNull(Regex("/data/local/tmp/chrome-command-line\\.hibi-[0-9a-f-]{36}")
+                        .find(script)).value
+                    check(chromeFlags == null && root && script.startsWith("set -C;") &&
+                        "'hibi-fixture --enable-automation' > $file && ln -T $file /data/local/tmp/chrome-command-line" in script)
+                    chromeFlags = file
+                }
+                "remove fixture Chrome command line" -> {
+                    val script = command.args.last()
+                    val file = checkNotNull(chromeFlags)
+                    check(root && "[ /data/local/tmp/chrome-command-line -ef $file ]" in script &&
+                        script.endsWith("rm -f $file"))
+                    chromeFlags = null
+                }
                 "install fixture package" -> {
                     val pkg = if (installed.isEmpty()) HIBI_APP else HIBI_TEST_APP
                     check(command.args.takeLast(3) == listOf("--pkg", pkg, fakeApk.toString()))
                     installed += pkg
                 }
                 "uninstall fixture package" -> uninstalled += command.args.last()
+                "pin fixture app language" -> check(command.args.drop(3) == listOf("shell", "cmd", "locale",
+                    "set-app-locales", HIBI_APP, "--user", "current", "--locales", "en"))
             }
         }
 
@@ -405,6 +524,7 @@ public object HibiIntegrationSelfTest {
                 "reverse list", "fixture packages" -> ""
                 "check owned fixture reverse" -> if (reverse) "UsbFfs tcp:$FIXTURE_PORT tcp:$FIXTURE_PORT" else ""
                 "Chrome package" -> "package:$CHROME"
+                "Chrome command line" -> if (chromeFlags != null) "present" else "absent"
                 "ADB user" -> if (root) "0" else "2000"
                 "check owned fixture package" -> installed.filter { it.startsWith(command.args.last()) }.joinToString("\n") { "package:$it" }
                 "clear fixture app data" -> { mutations += label; "Success" }

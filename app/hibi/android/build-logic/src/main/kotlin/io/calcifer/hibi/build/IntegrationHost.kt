@@ -8,6 +8,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE
 import java.nio.file.StandardOpenOption.WRITE
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.UUID
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
@@ -17,6 +18,8 @@ internal const val CHROME = "com.android.chrome"
 internal const val FIXTURE_PORT = 18443
 internal const val FIXTURE_ORIGIN = "https://localhost:$FIXTURE_PORT"
 private const val CA_DIR = "/data/misc/user/0/cacerts-added"
+private const val CHROME_COMMAND_LINE = "/data/local/tmp/chrome-command-line"
+private const val CHROME_FIXTURE_FLAGS = "hibi-fixture --enable-automation"
 private const val REVERSE_PORT = "tcp:$FIXTURE_PORT"
 internal val PRIVATE_FILE = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
 internal val PRIVATE_DIR = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))
@@ -251,6 +254,9 @@ internal class IntegrationDevice(private val host: HostCommands, private val adb
         requireIntegration(matches("Chrome package", "shell", "pm", "list", "packages", CHROME) { output ->
             output.lineSequence().any { it == "package:$CHROME" }
         }, "$serial has no Chrome package")
+        requireIntegration(matches("Chrome command line", "shell",
+            "if [ -e $CHROME_COMMAND_LINE ] || [ -L $CHROME_COMMAND_LINE ]; then echo present; else echo absent; fi",
+        ) { it == "absent" }, "$serial already has a Chrome command line; check ownership before rerunning")
         // A non-root adb shell cannot inspect the CA directory. Rooted emulators can be checked now.
         if (isRoot()) requireEmptyTrustStore()
     }
@@ -292,6 +298,19 @@ internal class IntegrationDevice(private val host: HostCommands, private val adb
             if (ownedMapping) run("remove fixture reverse", "reverse", "--remove", REVERSE_PORT)
         }
         run("install fixture reverse", "reverse", "--no-rebind", REVERSE_PORT, REVERSE_PORT)
+        // Chrome on these userdebug images loads flags from this file. Automation suppresses
+        // its password-save UI without changing the login, consent, redirects, or TLS.
+        val flagsFile = "$CHROME_COMMAND_LINE.hibi-${UUID.randomUUID()}"
+        owned.own("remove fixture Chrome command line") {
+            run("remove fixture Chrome command line", "shell",
+                "if [ ! -L $CHROME_COMMAND_LINE ] && [ $CHROME_COMMAND_LINE -ef $flagsFile ]; " +
+                    "then rm $CHROME_COMMAND_LINE || exit 1; fi; rm -f $flagsFile")
+        }
+        // Publish only the completed file and never replace an external command line. Keep
+        // the uniquely named link so teardown can prove ownership by matching file identity.
+        run("install fixture Chrome command line", "shell",
+            "set -C; umask 022; printf '%s\\n' '$CHROME_FIXTURE_FLAGS' > $flagsFile && " +
+                "ln -T $flagsFile $CHROME_COMMAND_LINE")
         owned.own("clear Chrome fixture state") { clear(CHROME) }
         for ((pkg, file) in listOf(HIBI_APP to apk, HIBI_TEST_APP to testApk)) {
             owned.own("uninstall $pkg") {
@@ -308,9 +327,14 @@ internal class IntegrationDevice(private val host: HostCommands, private val adb
         "$serial: could not clear fixture app data",
     )
 
+    fun pinFixtureEnglish() = run("pin fixture app language", "shell", "cmd", "locale", "set-app-locales", HIBI_APP,
+        "--user", "current", "--locales", "en")
+
     fun stageLogins(inputs: List<Pair<String, String>>) {
         clear(CHROME)
         clear(HIBI_APP)
+        // pm clear can reset the app language. Never modify the device or Chrome locale.
+        pinFixtureEnglish()
         val data = inputs.joinToString("") { (name, password) -> "$name\n$password\n" }.encodeToByteArray()
         try {
             run("stage fixture logins", "shell", "-T",

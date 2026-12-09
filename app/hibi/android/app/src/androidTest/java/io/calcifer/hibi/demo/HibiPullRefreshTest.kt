@@ -220,7 +220,8 @@ class HibiPullRefreshTest {
                     refreshing.value = true
                 }) {
                     Spacer(Modifier.fillMaxWidth().height(20.dp).testTag("pull-header"))
-                    HibiProgressReveal(pull, if (refreshing.value) "Refreshing…" else null, hibiColors(), topGap = 4.dp)
+                    HibiProgressReveal(pull, if (refreshing.value) HibiMessage("common.refreshing") else null,
+                        hibiColors(), topGap = 4.dp)
                     Column(Modifier.weight(1f).fillMaxWidth().testTag("pull-body").verticalScroll(scroll)) {
                         Spacer(Modifier.fillMaxWidth().height(560.dp))
                     }

@@ -11,7 +11,14 @@ private val updatedWidgetTest = WidgetTest("PlacedWidgetTest", "existingWidgetOp
 private val widgetCheckpoints = listOf(
     "Pixel Launcher workspace", "Widgets menu item", "widget search", "focused widget search field",
     "Hibi widget picker row", "Hibi widget preview", "Add Hibi widget button", "expanded Hibi widget details",
-    "workspace after adding Hibi", "Sign in in the foreground Hibi activity",
+    "workspace after adding Hibi", "localized sign-in button in the foreground Hibi activity",
+)
+private val widgetAssertions = listOf(
+    "Placed Hibi widget does not display the expected greeting",
+    "Wrong Android system locale for offline verification",
+    "Hibi must follow the system locale for offline verification",
+    "Sign-in button is smaller than the 48 dp touch target",
+    "Localized text does not fit",
 )
 
 internal class WidgetRun(private val device: WidgetDevice, private val report: File, private val log: (String) -> Unit) {
@@ -19,7 +26,8 @@ internal class WidgetRun(private val device: WidgetDevice, private val report: F
         val profile = device.profile
         file("profile.txt").writeText(
             "profile=${profile.avdName}\nserial=${device.serial}\napi=${profile.api}\nrelease=${profile.release}\n" +
-                "build-id=${profile.buildId}\nincremental=${profile.incremental}\nlauncher-version-code=907\n",
+                "build-id=${profile.buildId}\nincremental=${profile.incremental}\nlauncher-version-code=907\n" +
+                "system-locale=${device.locale.tag}\n",
         )
     }
 
@@ -31,7 +39,7 @@ internal class WidgetRun(private val device: WidgetDevice, private val report: F
         check(test.accepts(result)) {
             val output = result.text
             val checkpoint = widgetCheckpoints.firstOrNull { "Not found: $it (" in output }
-                ?: "Placed Hibi widget does not display Hello World".takeIf { it in output }
+                ?: widgetAssertions.firstOrNull { it in output }
             "${test.simpleClass}#${test.method} did not report one passing test (ADB exit ${result.exitCode})" +
                 (checkpoint?.let { "; checkpoint: $it" } ?: "")
         }
@@ -73,8 +81,10 @@ internal class WidgetRun(private val device: WidgetDevice, private val report: F
             passed = passed && captured
             if (!captured) continue
             if (references == null) {
-                log("$surface visual comparison NOT RUN (capture only; review candidate ${actual.name})")
-                file("results.txt").appendText("$surface visual NOT RUN: capture only\n")
+                val reason = if (device.locale == WidgetLocale.ITALIAN) "no approved Italian reference" else "capture only"
+                val entry = "$surface visual NOT RUN: $reason; review ${actual.name}"
+                log(entry)
+                file("results.txt").appendText("$entry\n")
             } else {
                 val visual = outcome("$surface visual") {
                     val reference = references.resolve(actual.name)

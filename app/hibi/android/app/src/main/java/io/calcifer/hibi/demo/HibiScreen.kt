@@ -72,9 +72,10 @@ private fun HibiScreenContent(
         }
     }
     if (view.signedIn && spaces != null) {
+        val chooserTitle = hibiText("invitations.share_title")
         HibiWorkspace(session, spaces, navStore, onSelectTheme, shareInvite ?: { code ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
-            context.startActivity(Intent.createChooser(send, "Share Hibi invitation"))
+            context.startActivity(Intent.createChooser(send, chooserTitle))
         })
         return
     }
@@ -82,24 +83,24 @@ private fun HibiScreenContent(
     SignInPanel(colors) {
         when {
             view.pending -> {
-                HibiStatus("Continue in your browser to sign in.", colors)
-                HibiButton("Cancel sign-in", colors, onClick = session::cancelBrowser)
+                HibiStatus(hibiText("auth.browser_pending"), colors)
+                HibiButton(hibiText("auth.cancel_sign_in"), colors, onClick = session::cancelBrowser)
             }
             view.restoring -> {
-                HibiStatus("Restoring session…", colors)
-                HibiButton("Sign out", colors, onClick = session::signOut)
+                HibiStatus(hibiText("auth.restoring"), colors)
+                HibiButton(hibiText("auth.sign_out"), colors, onClick = session::signOut)
             }
-            view.clearing -> HibiStatus("Clearing saved session…", colors)
-            view.busy -> HibiStatus("Signing in…", colors)
+            view.clearing -> HibiStatus(hibiText("auth.clearing"), colors)
+            view.busy -> HibiStatus(hibiText("auth.signing_in"), colors)
             else -> {
-                BodyText("Your shared spaces, all in one place.", colors, align = TextAlign.Center)
-                HibiButton("Sign in", colors, Modifier.fillMaxWidth(), variant = HibiButtonVariant.Primary) {
+                BodyText(hibiText("auth.tagline"), colors, align = TextAlign.Center)
+                HibiButton(hibiText("auth.sign_in"), colors, Modifier.fillMaxWidth(), variant = HibiButtonVariant.Primary) {
                     session.startBrowser(openBrowser)
                 }
-                HibiStatus("Sign-in opens in your browser.", colors)
+                HibiStatus(hibiText("auth.browser_hint"), colors)
             }
         }
-        view.message?.let { HibiStatus(it, colors, isError = true) }
+        view.message?.let { HibiStatus(hibiText(it), colors, isError = true) }
     }
 }
 
@@ -112,6 +113,7 @@ private fun HibiWorkspace(
     val accountId = view.accountId
     var dialog by remember(session, spaces) { mutableStateOf<HibiSpaceDialog?>(null) }
     var showThemePicker by remember(session, spaces) { mutableStateOf(false) }
+    var showLanguagePicker by remember(session, spaces) { mutableStateOf(false) }
     var section by remember(spaces) { mutableStateOf(HibiSection.SHOPPING) }
     var initialized by remember(spaces) { mutableStateOf(false) }
     LaunchedEffect(spaces) {
@@ -174,12 +176,14 @@ private fun HibiWorkspace(
             reloadMemberships = {
                 spaces.reloadMemberships() && (spaceId == null || spaces.view.activeSpace?.id == spaceId)
             },
-            refreshBlocked = dialog != null || showThemePicker,
+            refreshBlocked = dialog != null || showThemePicker || showLanguagePicker,
             onTheme = { showThemePicker = true },
+            onLanguage = { showLanguagePicker = true },
             onSignOut = session::signOut,
         )
     }
     if (showThemePicker) HibiThemeDialog(onSelectTheme) { showThemePicker = false }
+    if (showLanguagePicker) HibiLanguageDialog { showLanguagePicker = false }
     dialog?.let { opened ->
         fun closeDialog() {
             if (dialog !== opened) return

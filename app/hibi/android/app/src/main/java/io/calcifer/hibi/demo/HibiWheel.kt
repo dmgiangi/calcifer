@@ -103,6 +103,7 @@ internal data class HibiWheelAnchor(
     val tag: String,
     val placement: HibiWheelPlacement,
     val contentDescription: String? = null,
+    val closeDescription: String? = null,
     val icon: HibiWheelIcon,
 )
 
@@ -114,6 +115,7 @@ internal data class HibiWheelItem(
     val icon: HibiWheelIcon? = null,
     val destructive: Boolean = false,
     val detail: String? = null,
+    val contentDescription: String? = null,
     val enabled: Boolean = true,
     val action: () -> Unit,
 )
@@ -366,8 +368,8 @@ private fun WheelArc(
                 top = if (placement.atTop) overflowControlsInset else 0.dp,
                 bottom = if (placement.atTop) 0.dp else overflowControlsInset,
             ), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HibiButton("Previous", colors) { settleOnSlot((targetSlot ?: position.roundToInt()) - 1) }
-                HibiButton("Next", colors) { settleOnSlot((targetSlot ?: position.roundToInt()) + 1) }
+                HibiButton(hibiText("common.previous"), colors) { settleOnSlot((targetSlot ?: position.roundToInt()) - 1) }
+                HibiButton(hibiText("common.next"), colors) { settleOnSlot((targetSlot ?: position.roundToInt()) + 1) }
             }
         }
     }
@@ -405,7 +407,7 @@ private fun WheelBubble(item: HibiWheelItem, colors: ShellColors, modifier: Modi
     }
     val bubble = modifier.size(hibiMinTouchTarget)
     val hitTarget = Modifier.testTag(item.tag).semantics {
-        contentDescription = item.detail?.let { "${item.label} $it" } ?: item.label
+        contentDescription = item.contentDescription ?: item.label
     }
     val action = if (!interactive) Modifier.clearAndSetSemantics { }
         else hitTarget.hibiButtonTarget(source, role = item.role, enabled = item.enabled, selected = item.selected, onClick = onClick)
@@ -420,13 +422,16 @@ private fun WheelBubble(item: HibiWheelItem, colors: ShellColors, modifier: Modi
 @Composable
 private fun WheelRow(item: HibiWheelItem, colors: ShellColors, onClick: () -> Unit) {
     val color = if (item.destructive) colors.danger else colors.detail
-    Row(Modifier.fillMaxWidth().testTag(item.tag)
+    val description = item.contentDescription
+    val accessibility = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
+    Row(Modifier.fillMaxWidth().testTag(item.tag).then(accessibility)
         .hibiButtonSurface(colors, enabled = item.enabled, selected = item.selected, role = item.role, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         item.icon?.let { icon -> Glyph(Modifier.size(24.dp)) { icon(this, color) } }
-        Column(Modifier.weight(1f)) {
+        val textSemantics = if (description == null) Modifier else Modifier.clearAndSetSemantics { }
+        Column(Modifier.weight(1f).then(textSemantics)) {
             val labelStyle = hibiControlText(if (item.destructive) color else colors.ink)
             BasicText(item.label, style = if (item.selected == true) labelStyle.copy(fontWeight = FontWeight.Bold) else labelStyle)
             item.detail?.let { detail -> BasicText(detail, style = hibiControlText(colors.muted)) }
@@ -463,13 +468,16 @@ private fun WheelToggle(
             }
         }
     }
+    val expansionDescription = hibiExpansionDescription(expanded)
+    val closeLabel = if (expanded) hibiText("common.close") else null
+    val description = if (expanded) anchor.closeDescription ?: closeLabel
+        else anchor.contentDescription.takeIf { collapsedPrompt == null }
     CornerAction(
         colors, modifier.then(swipe).testTag(anchor.tag).semantics {
-            stateDescription = if (expanded) "Expanded" else "Collapsed"
-            if (expanded) contentDescription = "Close ${anchor.label}"
-            else if (collapsedPrompt == null) anchor.contentDescription?.let { contentDescription = it }
+            stateDescription = expansionDescription
+            if (description != null) contentDescription = description
         },
-        label = if (expanded) "Close" else collapsedPrompt ?: anchor.label,
+        label = closeLabel ?: collapsedPrompt ?: anchor.label,
         labelWidth = labelWidth,
         horizontalAlignment = placement.labelAlignment,
         expanded = expanded, hasDropdown = !expanded && collapsedPrompt != null,

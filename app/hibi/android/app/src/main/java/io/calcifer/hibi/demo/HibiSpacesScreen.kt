@@ -1,7 +1,8 @@
 package io.calcifer.hibi.demo
 
-import android.content.Context
-import android.text.format.DateUtils
+import android.icu.text.DateIntervalFormat
+import android.icu.util.DateInterval
+import android.text.format.DateFormat
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -14,28 +15,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.sp
+import java.text.FieldPosition
 import java.time.Instant
+import java.util.Locale
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-internal enum class HibiSpaceAction(val label: String, val tag: String, val scoped: Boolean = false) {
-    Create("New space", "hibi-space-create"),
-    Join("Accept invitation", "hibi-space-join"),
-    Invite("Invite someone", "hibi-space-invite", scoped = true),
-    Invitations("Pending invitations", "hibi-space-invitations", scoped = true),
-    Leave("Leave space", "hibi-space-leave", scoped = true),
+internal enum class HibiSpaceAction(val labelKey: String, val tag: String, val scoped: Boolean = false) {
+    Create("spaces.new", "hibi-space-create"),
+    Join("invitations.accept", "hibi-space-join"),
+    Invite("invitations.invite", "hibi-space-invite", scoped = true),
+    Invitations("invitations.pending", "hibi-space-invitations", scoped = true),
+    Leave("spaces.leave", "hibi-space-leave", scoped = true),
 }
 
 /** Each opening captures its own target. Never resolve a submit against a different active space. */
-internal class HibiSpaceDialog(val action: HibiSpaceAction, val spaceId: String?, val spaceLabel: String?)
+internal class HibiSpaceDialog(val action: HibiSpaceAction, val spaceId: String?, val spaceLabel: HibiSpaceLabel?)
+
+@Composable
+internal fun hibiSpaceLabel(label: HibiSpaceLabel): String =
+    // Put the distinction first so it remains visible when a name is truncated in the wheel.
+    if (label.position == null) label.name
+    else hibiText("spaces.numbered_name", "position" to label.position, "name" to label.name)
 
 @Composable
 internal fun HibiSpaceActionDialog(
@@ -54,7 +64,7 @@ internal fun HibiSpaceActionDialog(
     // A draft belongs to this opening only; invitation codes never enter saved instance state.
     var draft by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
-    var submissionError by remember { mutableStateOf<String?>(null) }
+    var submissionError by remember { mutableStateOf<HibiMessage?>(null) }
     if (action == HibiSpaceAction.Invite) {
         // Also invalidate codes if the host is disposed without an explicit dialog dismissal.
         DisposableEffect(spaces, dialog) { onDispose(spaces::dismissCode) }
@@ -91,110 +101,132 @@ internal fun HibiSpaceActionDialog(
     val creating = action == HibiSpaceAction.Create
     val confirm = when (action) {
         HibiSpaceAction.Create, HibiSpaceAction.Join -> HibiDialogAction(
-            if (creating) "Create space" else "Confirm acceptance", enabled = draft.isNotBlank() && !view.membershipBusy,
+            hibiText(if (creating) "spaces.create" else "invitations.confirm_accept"),
+            enabled = draft.isNotBlank() && !view.membershipBusy,
         ) {
             submitted = true
             submissionError = null
             if (creating) spaces.create(draft, onAdded) { submissionError = it }
             else spaces.accept(draft, onAdded) { submissionError = it }
         }
-        HibiSpaceAction.Invite -> if (!hasTarget || id == null) null else {
+        HibiSpaceAction.Invite -> if (!hasTarget) null else {
             val issued = view.issued
-            if (issued == null) HibiDialogAction("Create invitation", enabled = canUpdateSpace) {
+            if (issued == null) HibiDialogAction(hibiText("invitations.create"), enabled = canUpdateSpace) {
                 submitted = true
                 spaces.issue(id)
-            } else HibiDialogAction("Share code", enabled = !view.membershipBusy) { spaces.shareCode(id, issued, share) }
+            } else HibiDialogAction(hibiText("invitations.share_code"), enabled = !view.membershipBusy) {
+                spaces.shareCode(id, issued, share)
+            }
         }
         HibiSpaceAction.Invitations -> null
-        HibiSpaceAction.Leave -> if (!hasTarget || id == null) null else HibiDialogAction(
-            "Confirm leave", enabled = canUpdateSpace, variant = HibiButtonVariant.DangerPrimary,
+        HibiSpaceAction.Leave -> if (!hasTarget) null else HibiDialogAction(
+            hibiText("spaces.confirm_leave"), enabled = canUpdateSpace, variant = HibiButtonVariant.DangerPrimary,
         ) {
             submitted = true
             spaces.leave(id, onDismiss)
         }
     }
     HibiDialog(
-        title = action.label,
+        title = hibiText(action.labelKey),
         colors = colors,
-        context = dialog.spaceLabel?.let { "Space: $it" },
+        context = dialog.spaceLabel?.let { label ->
+            if (label.position == null) hibiText("spaces.dialog_name", "name" to label.name)
+            else hibiText("spaces.dialog_numbered_name", "position" to label.position, "name" to label.name)
+        },
         onDismiss = {
             invitationsScope?.cancel()
             onDismiss()
         },
-        dismissLabel = if (managesInvitations) "Close" else "Cancel",
+        dismissLabel = hibiText(if (managesInvitations) "common.close" else "common.cancel"),
         dismissEnabled = managesInvitations || !submitted || !view.membershipBusy,
         primaryAction = confirm,
         refresh = refresh,
     ) {
         if (action.scoped && !hasTarget) {
-            val message = if (view.memberships.orEmpty().any { it.id == id }) "This space is no longer selected."
-                else "You no longer have access to this space."
-            HibiStatus(message, colors, isError = true)
+            val messageKey = if (view.memberships.orEmpty().any { it.id == id }) "spaces.error.not_selected"
+                else "spaces.error.no_access"
+            HibiStatus(hibiText(messageKey), colors, isError = true)
             return@HibiDialog
         }
         when (action) {
             HibiSpaceAction.Create, HibiSpaceAction.Join -> {
                 if (creating) {
-                    HibiField("Space name", "hibi-space-name", draft, { draft = it }, colors, enabled = !view.membershipBusy)
+                    HibiField(hibiText("spaces.name"), "hibi-space-name", draft, { draft = it }, colors,
+                        enabled = !view.membershipBusy)
                 } else {
-                    HibiField("Invitation code", "hibi-invite-code", draft, { draft = it }, colors,
+                    HibiField(hibiText("invitations.code"), "hibi-invite-code", draft, { draft = it }, colors,
                         enabled = !view.membershipBusy,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                         visualTransformation = PasswordVisualTransformation())
-                    BodyText("Confirm to join the space this code was issued for.", colors)
+                    BodyText(hibiText("invitations.accept_body"), colors)
                 }
                 if (submitted) {
-                    if (view.membershipBusy) HibiStatus("Updating memberships…", colors)
-                    else submissionError?.let { HibiStatus(it, colors, isError = true) }
+                    if (view.membershipBusy) HibiStatus(hibiText("spaces.updating_memberships"), colors)
+                    else submissionError?.let { HibiStatus(hibiText(it), colors, isError = true) }
                 }
             }
             HibiSpaceAction.Invite -> {
                 val issued = view.issued
-                if (view.spaceBusy) HibiStatus(if (submitted) "Creating invitation…" else "Updating space…", colors)
-                else if (submitted) view.spaceMessage?.let { HibiStatus(it, colors, isError = true) }
+                if (view.spaceBusy) HibiStatus(hibiText(if (submitted) "invitations.creating" else "spaces.updating"), colors)
+                else if (submitted) view.spaceMessage?.let { HibiStatus(hibiText(it), colors, isError = true) }
                 if (issued == null) {
-                    BodyText("Create a one-time invitation code to share with someone you trust.", colors)
+                    BodyText(hibiText("invitations.create_body"), colors)
                 } else {
-                    BodyText("Share only with people you trust. Any eligible Hibi user who isn’t already a member can use this code once before it expires, even if it was forwarded.", colors)
+                    BodyText(hibiText("invitations.share_warning"), colors)
                     BasicText(issued.code, style = hibiTitleStyle(colors).copy(fontSize = 18.sp, lineHeight = 24.sp))
-                    HibiButton("Hide code", colors, variant = HibiButtonVariant.Quiet, onClick = spaces::dismissCode)
+                    HibiButton(hibiText("invitations.hide_code"), colors, variant = HibiButtonVariant.Quiet, onClick = spaces::dismissCode)
                 }
             }
             HibiSpaceAction.Invitations -> {
                 val target = checkNotNull(id)
                 if (!refreshingInvitations) {
-                    if (view.spaceBusy) HibiStatus("Updating invitations…", colors)
+                    if (view.spaceBusy) HibiStatus(hibiText("invitations.updating"), colors)
                     else view.spaceMessage?.let {
-                        HibiStatus(it, colors, isError = true)
-                        HibiButton("Retry", colors, Modifier.testTag("hibi-invitations-retry"),
+                        HibiStatus(hibiText(it), colors, isError = true)
+                        HibiButton(hibiText("common.retry"), colors, Modifier.testTag("hibi-invitations-retry"),
                             variant = HibiButtonVariant.Quiet, enabled = canUpdateSpace) {
                             reloadInvitations(userInitiated = true)
                         }
                     }
                 }
-                if (view.invitations?.isEmpty() == true) BodyText("No pending invitations.", colors)
-                val context = LocalContext.current
-                view.invitations.orEmpty().forEachIndexed { index, invite ->
-                    key(invite.id) {
-                        BodyText("Invitation ${index + 1} · Expires ${invitationExpiry(context, invite.expiresAt)}", colors)
-                        HibiButton("Revoke invitation", colors, Modifier.testTag("hibi-revoke-${invite.id}"),
-                            variant = HibiButtonVariant.Danger, enabled = canUpdateSpace) { spaces.revoke(target, invite.id) }
+                val invitations = view.invitations
+                if (invitations?.isEmpty() == true) BodyText(hibiText("invitations.empty"), colors)
+                if (!invitations.isNullOrEmpty()) {
+                    val expiryFormat = invitationExpiryFormat()
+                    invitations.forEachIndexed { index, invite ->
+                        key(invite.id) {
+                            BodyText(hibiText("invitations.expiry", "position" to (index + 1),
+                                "expiry" to invitationExpiry(expiryFormat, invite.expiresAt)), colors)
+                            HibiButton(hibiText("invitations.revoke"), colors, Modifier.testTag("hibi-revoke-${invite.id}"),
+                                variant = HibiButtonVariant.Danger, enabled = canUpdateSpace) { spaces.revoke(target, invite.id) }
+                        }
                     }
                 }
             }
             HibiSpaceAction.Leave -> {
-                BodyText("You’ll lose access. If you’re the last member, outstanding invitations will stop working.", colors)
+                BodyText(hibiText("spaces.leave_warning"), colors)
                 if (submitted) {
-                    if (view.membershipBusy) HibiStatus("Leaving space…", colors)
-                    else view.spaceMessage?.let { HibiStatus(it, colors, isError = true) }
+                    if (view.membershipBusy) HibiStatus(hibiText("spaces.leaving"), colors)
+                    else view.spaceMessage?.let { HibiStatus(hibiText(it), colors, isError = true) }
                 }
             }
         }
     }
 }
 
-private fun invitationExpiry(context: Context, expiresAt: String): String {
+@Composable
+private fun invitationExpiryFormat(): DateIntervalFormat {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val language = selectHibiLocale(context)
+    val preferences = configuration.locales
+    val locale = (0 until preferences.size()).asSequence().map(preferences::get)
+        .firstOrNull { it.language == language } ?: Locale.forLanguageTag(language)
+    val skeleton = if (DateFormat.is24HourFormat(context)) "yMMMMdHm" else "yMMMMdhm"
+    return DateIntervalFormat.getInstance(skeleton, locale)
+}
+
+private fun invitationExpiry(format: DateIntervalFormat, expiresAt: String): String {
     val millis = runCatching { Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return expiresAt
-    return DateUtils.formatDateTime(context, millis,
-        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME)
+    return format.format(DateInterval(millis, millis), StringBuffer(), FieldPosition(0)).toString()
 }

@@ -1,7 +1,9 @@
 package io.calcifer.hibi.demo
 
+import android.app.LocaleManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.LocaleList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -71,7 +74,7 @@ internal data class ShellColors(
 
 internal sealed interface HibiTheme {
     val id: String
-    val label: String
+    val labelKey: String
     val light: ShellColors
     val dark: ShellColors
 
@@ -80,7 +83,7 @@ internal sealed interface HibiTheme {
 
 internal object TerraTheme : HibiTheme {
     override val id = "terra"
-    override val label = "Terra"
+    override val labelKey = "appearance.terra"
     override val light = ShellColors(
         canvas = Color(0xFFFBF5E9), paper = Color(0xFFFFFAF0), ink = Color(0xFF2B211B), muted = Color(0xFF604D40),
         line = Color(0xFF95806C), tint = Color(0xFFF2E8D9), detail = Color(0xFF4F3A2B),
@@ -95,7 +98,7 @@ internal object TerraTheme : HibiTheme {
 
 internal object ForestTheme : HibiTheme {
     override val id = "forest"
-    override val label = "Forest"
+    override val labelKey = "appearance.forest"
     override val light = ShellColors(
         canvas = Color(0xFFF3F5EB), paper = Color(0xFFFBFCF6), ink = Color(0xFF172B20), muted = Color(0xFF465B4D),
         line = Color(0xFF6E806F), tint = Color(0xFFE3EDDF), detail = Color(0xFF2D513B),
@@ -145,11 +148,11 @@ internal fun hibiColors(): ShellColors = LocalHibiTheme.current.colors(isSystemI
 internal fun HibiThemeDialog(onSelect: (HibiTheme) -> Unit, onDismiss: () -> Unit) {
     val selected = LocalHibiTheme.current
     val colors = hibiColors()
-    HibiDialog("Theme", colors, onDismiss, dismissLabel = "Done") {
-        BodyText("Applies to Hibi on this device.", colors)
+    HibiDialog(hibiText("appearance.theme"), colors, onDismiss, dismissLabel = hibiText("common.done")) {
+        BodyText(hibiText("appearance.device_only"), colors)
         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             hibiThemes.forEach { theme ->
-                HibiButton(theme.label, colors, Modifier.testTag("hibi-theme-${theme.id}"), selected = theme == selected) {
+                HibiButton(hibiText(theme.labelKey), colors, Modifier.testTag("hibi-theme-${theme.id}"), selected = theme == selected) {
                     onSelect(theme)
                 }
             }
@@ -160,6 +163,31 @@ internal fun HibiThemeDialog(onSelect: (HibiTheme) -> Unit, onDismiss: () -> Uni
 internal fun hibiTitleStyle(colors: ShellColors, align: TextAlign = TextAlign.Start, wordmark: Boolean = false) =
     TextStyle(color = colors.ink, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
         fontSize = if (wordmark) 48.sp else 32.sp, lineHeight = if (wordmark) 54.sp else 38.sp, textAlign = align)
+
+@Composable
+internal fun HibiLanguageDialog(onDismiss: () -> Unit) {
+    val manager = LocalContext.current.getSystemService(LocaleManager::class.java)
+    val currentLanguage = manager.applicationLocales[0]?.language.orEmpty()
+    val colors = hibiColors()
+    HibiDialog(hibiText("appearance.language"), colors, onDismiss, dismissLabel = hibiText("common.cancel")) {
+        BodyText(hibiText("appearance.device_only"), colors)
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HibiLanguageChoice.entries.forEach { choice ->
+                val selected = currentLanguage == choice.localeTag
+                HibiButton(hibiText(choice.labelKey), colors, Modifier.testTag("hibi-language-${choice.id}"), selected = selected) {
+                    onDismiss()
+                    if (!selected) manager.applicationLocales = LocaleList.forLanguageTags(choice.localeTag)
+                }
+            }
+        }
+    }
+}
+
+private enum class HibiLanguageChoice(val id: String, val localeTag: String, val labelKey: String) {
+    SYSTEM("system", "", "appearance.language_system"),
+    ENGLISH("en", "en", "appearance.language_english"),
+    ITALIAN("it", "it", "appearance.language_italian"),
+}
 
 @Composable
 internal fun HibiDivider(colors: ShellColors, modifier: Modifier = Modifier) {
@@ -195,14 +223,14 @@ internal data class HibiDialogRefresh(val enabled: Boolean, val refreshing: Bool
 @Composable
 internal fun HibiDialog(
     title: String, colors: ShellColors, onDismiss: () -> Unit, context: String? = null,
-    dismissLabel: String = "Cancel", dismissEnabled: Boolean = true, primaryAction: HibiDialogAction? = null,
+    dismissLabel: String = hibiText("common.cancel"), dismissEnabled: Boolean = true, primaryAction: HibiDialogAction? = null,
     refresh: HibiDialogRefresh? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = { if (dismissEnabled) onDismiss() }) {
         HibiDialogSurface(title, colors, context, refresh) {
             content()
             if (refresh != null) {
-                HibiButton("Refresh", colors, Modifier.testTag("hibi-dialog-refresh"),
+                HibiButton(hibiText("common.refresh"), colors, Modifier.testTag("hibi-dialog-refresh"),
                     variant = HibiButtonVariant.Quiet, enabled = refresh.enabled && !refresh.refreshing,
                     onClick = refresh.onRefresh)
             }
@@ -281,7 +309,7 @@ internal fun HibiDialogSurface(
                 context?.let { BodyText(it, colors) }
             }
             HibiAccentRule(colors)
-            if (refresh?.refreshing == true) HibiProgressIndicator(colors, "Refreshing…")
+            if (refresh?.refreshing == true) HibiProgressIndicator(colors, hibiText("common.refreshing"))
             content()
         }
     }

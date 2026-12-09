@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LauncherWidgetTest {
     @Test fun addsWidgetAndOpensActivity() {
-        val home = WidgetHome()
+        val home = WidgetHome(offlineWidgetLocale())
         home.openLauncher()
         home.addWidget()
         val bounds = home.widgetBounds()
@@ -35,13 +35,13 @@ class LauncherWidgetTest {
 class PlacedWidgetTest {
     // Run only after replacing the APK; never opens the picker or adds a new instance.
     @Test fun existingWidgetOpensActivity() {
-        val home = WidgetHome()
+        val home = WidgetHome(offlineWidgetLocale())
         home.openLauncher()
         home.tapAndVerifyActivity(home.widgetBounds())
     }
 }
 
-private class WidgetHome {
+private class WidgetHome(private val locale: OfflineWidgetLocale) {
     private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).apply {
         setCompressedLayoutHierarchy(false)
     }
@@ -57,11 +57,11 @@ private class WidgetHome {
         val height = device.displayHeight
         // The center is unoccupied on the clean Pixel Launcher workspace.
         assertTrue(device.swipe(width / 2, height / 2, width / 2, height / 2, 100))
-        find(By.text("Widgets").pkg(LAUNCHER), "Widgets menu item").click()
+        find(By.text(locale.widgetMenu).pkg(LAUNCHER), "Widgets menu item").click()
         val search = if (Build.VERSION.SDK_INT == 36) {
             By.res(LAUNCHER, "widgets_search_bar_edit_text")
         } else {
-            By.desc("Search").pkg(LAUNCHER)
+            By.desc(locale.widgetSearch).pkg(LAUNCHER)
         }
         find(search, "widget search").click()
         val editor = By.clazz("android.widget.EditText").pkg(LAUNCHER)
@@ -78,7 +78,7 @@ private class WidgetHome {
         val picker = if (Build.VERSION.SDK_INT == 36) LAUNCHER else "com.android.launcher3.widgetpicker"
         find(By.res(picker, "widget_preview"), "Hibi widget preview").click()
         if (Build.VERSION.SDK_INT == 36) {
-            find(By.desc("Add Hibi widget").pkg(LAUNCHER), "Add Hibi widget button").click()
+            find(By.desc(locale.addWidget).pkg(LAUNCHER), "Add Hibi widget button").click()
         } else {
             // UI Automator 2.3 does not reliably find the virtual Add button in this picker.
             // The pinned API 37 picker centers it in the selected widget's details row.
@@ -89,24 +89,26 @@ private class WidgetHome {
     }
 
     fun widgetBounds(): Rect {
-        val host = By.clazz("com.android.launcher3.widget.LauncherAppWidgetHostView")
-            .hasDescendant(By.text("Hello World").pkg(app))
+        val greeting = By.text(locale.greeting).pkg(app)
+        val host = By.clazz("com.android.launcher3.widget.LauncherAppWidgetHostView").hasDescendant(greeting)
         // Glance can replace its RemoteViews while the launcher animates the new widget.
         // Re-query rather than retaining a transient accessibility node.
         val bounds = device.wait(Condition<UiDevice, Rect?> { current ->
             try {
-                current.findObject(host)?.visibleBounds?.takeUnless { it.isEmpty }
+                val widget = current.findObject(host)
+                val label = widget?.findObject(greeting)?.visibleBounds
+                widget?.visibleBounds?.takeIf { label != null && !label.isEmpty && it.contains(label) }
             } catch (_: StaleObjectException) {
                 null
             }
         }, TIMEOUT)
-        return checkNotNull(bounds) { "Placed Hibi widget does not display Hello World" }
+        return checkNotNull(bounds) { "Placed Hibi widget does not display the expected greeting: ${locale.greeting}" }
     }
 
     fun tapAndVerifyActivity(widget: Rect) {
-        assertEquals(OFFLINE_WIDGET_APP, app)
         assertTrue(device.click(widget.centerX(), widget.centerY()))
-        find(By.pkg(app).depth(0).hasDescendant(By.pkg(app).text("Sign in")), "Sign in in the foreground Hibi activity")
+        find(By.pkg(app).depth(0).hasDescendant(By.pkg(app).text(locale.signIn)),
+            "localized sign-in button in the foreground Hibi activity")
         assertEquals(app, device.currentPackageName)
     }
 

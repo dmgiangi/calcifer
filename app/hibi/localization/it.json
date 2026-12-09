@@ -1,10 +1,14 @@
 {
   "locale": "it",
   "schemaVersion": 1,
-  "revision": 1,
+  "revision": 2,
   "messages": {
     "appearance.device_only": "Vale per Hibi solo su questo dispositivo.",
     "appearance.forest": "Bosco",
+    "appearance.language": "Lingua",
+    "appearance.language_english": "English",
+    "appearance.language_italian": "Italiano",
+    "appearance.language_system": "Segui il sistema",
     "appearance.terra": "Terra",
     "appearance.theme": "Tema",
     "auth.browser_hint": "L’accesso si apre nel browser.",

@@ -21,6 +21,9 @@
 ## 4. End-to-end verification and documentation
 
 - [x] 4.1 Extend the documented Gradle offline verification on disposable Android 16 and 17 profiles to assert the signed-out UI and widget in Italian and English. Preserve tap-to-open and in-place update coverage, pin fixture languages for existing English assertions and visual references, and review Italian layout and accessibility without silently replacing references.
+
+  Android 16 report `verify-en-US-13232258204274613111`: the app and widget functional checks passed, but the pixel comparison did not pass (594 differing pixels for the app, 127 for the widget). Review of the diff images showed differences at glyph edges, with no observed change in layout or wording. The approved reference images were not updated.
+
 - [x] 4.2 Exercise catalog delivery on the existing disposable real-service integration path. Verify unauthenticated catalog access, visible application of a newer revision on foreground entry without reinstalling, persistence across relaunch, and regression coverage for browser sign-in and protected data. Use only fixture services, identities and emulators.
 - [x] 4.3 Review the catalog and Android/operations documentation against the verified flow. Verify an operator can identify the APK snapshot, publish a wording-only revision or a higher-revision rollback, and distinguish isolated verification, the separately recorded production backend rollout, and the later owner-approved physical-device smoke.
 
@@ -28,3 +31,9 @@
 
 - [x] 5.1 Publish the initial catalog image with the Hibi backend workflow; verify its manifest digest, source provenance, architecture and anonymous availability. [Workflow run 48311653668](https://github.com/dmgiangi/calcifer/actions/runs/48311653668) smoke-tested and published `0.1.0-android-localization.1` from `f99815dc6be44ae0e4e70fb7522e338c8fffcc2c`. Anonymous inspection confirmed `linux/amd64` and `sha256:7b8782e8de5498ed584ed85254b6bc922dcab9b33d7d88dc3382d33c28c724b0`.
 - [x] 5.2 Promote that digest and the exact catalog GET route through the existing Cloud Hibi Flux Kustomization. Cloud applied `6b9121b6b6125684824918010240c280cdcd9a57` on 2026-12-09; Flux, the single updated pod on the verified digest, and the certificate were Ready. Normal public HTTPS returned byte-identical revision-1 `it` and `en` catalogs (`200`, matching locale and distinct validators) and bodyless conditional `304`s. Unauthenticated spaces and time remained `401` with `no-store`; health and callback remained `404`, as did POST and the neighboring catalog path. App Links remained `200`. No APK, database, issuer, backup, or Home-cluster configuration changes were made.
+
+## 6. Account wheel language picker
+
+- [x] 6.1 Add the Language action and accessible single-choice dialog backed by Android's app locale. Added paired labels in catalog revision 2 and documented how to switch or clear the override.
+- [x] 6.2 Verify English → Italian → Follow system, selected state, dismissal, unchanged device language, and preservation of the signed-in session, active space and open cart with the real isolated services. All 7 Android 17 integration scenarios passed (`run.12609563165831855919`), including the signed-in language switch and cart preservation without repeated private API calls. Offline design checks also passed on Android 16 and 17; the full Android 16 authenticated suite was not rerun after the test fix.
+- [x] 6.3 Produce a signed release AAB and APK and install the newer APK in place on the owner-approved Samsung. Release `0.1.6` (version code 6) started successfully, retained the existing app locale preference, and still has a verified App Link. Owner-authenticated production acceptance is separate.

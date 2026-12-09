@@ -49,8 +49,9 @@ internal fun HibiButton(
     selected: Boolean? = null, expanded: Boolean? = null, onClick: () -> Unit,
 ) {
     val inDialog = LocalHibiDialogStyle.current
-    val control = if (expanded == null) modifier else modifier.semantics {
-        stateDescription = if (expanded) "Expanded" else "Collapsed"
+    val control = if (expanded == null) modifier else {
+        val description = hibiExpansionDescription(expanded)
+        modifier.semantics { stateDescription = description }
     }
     val width = if (inDialog || selected != null) control.fillMaxWidth() else control
     Box(
@@ -83,6 +84,10 @@ internal fun HibiButton(
         }
     }
 }
+
+@Composable
+internal fun hibiExpansionDescription(expanded: Boolean): String =
+    hibiText(if (expanded) "common.expanded" else "common.collapsed")
 
 /** The same surface and interaction states for controls with a custom layout, such as wheel rows. */
 @Composable

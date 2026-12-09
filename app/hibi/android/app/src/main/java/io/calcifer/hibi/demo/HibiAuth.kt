@@ -240,17 +240,18 @@ internal data class HibiView(
     val busy: Boolean = false,
     val restoring: Boolean = false,
     val clearing: Boolean = false,
-    val message: String? = null,
+    val message: HibiMessage? = null,
 )
 
-private const val EXPIRED = "Session expired. Sign in again."
-private const val DENIED = "Session denied. Sign in again."
-private const val UNAVAILABLE = "Network unavailable. Try again."
-private const val UNRESOLVED = "Could not confirm session renewal. Sign in again."
-private const val STORAGE = "Saved session unavailable. Sign in again."
+private val EXPIRED = HibiMessage("auth.error.expired")
+private val DENIED = HibiMessage("auth.error.denied")
+internal val HibiNetworkUnavailable = HibiMessage("auth.error.network")
+internal val HibiAccessExpired = HibiMessage("auth.error.access_expired")
+private val UNRESOLVED = HibiMessage("auth.error.renewal")
+private val STORAGE = HibiMessage("auth.error.storage")
 
-// Messages may reach the UI or instrumentation; exclude transport and parser exceptions.
-internal class HibiSessionFailure(message: String) : Exception(message)
+// Only app-owned messages can reach the UI, not transport or parser exceptions.
+internal class HibiSessionFailure(val uiMessage: HibiMessage) : Exception(uiMessage.key)
 
 internal class HibiAuth(
     private val config: HibiEndpoints,
@@ -309,7 +310,7 @@ internal class HibiAuth(
                     try {
                         access(active)
                     } catch (e: HibiSessionFailure) {
-                        if (attempt == generation) view = HibiView(signedIn = true, message = e.message)
+                        if (attempt == generation) view = HibiView(signedIn = true, message = e.uiMessage)
                         throw e
                     }
                 }
@@ -332,7 +333,7 @@ internal class HibiAuth(
                 withContext(worker) { transport.supportsOfflineAccess() }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                if (attempt == generation) reset(UNAVAILABLE)
+                if (attempt == generation) reset(HibiNetworkUnavailable)
                 return@launch
             }
             if (attempt != generation) return@launch
@@ -353,13 +354,13 @@ internal class HibiAuth(
                 .appendQueryParameter("code_challenge", flow.challenge)
                 .appendQueryParameter("code_challenge_method", "S256").build()
             try { open(url) } catch (_: android.content.ActivityNotFoundException) {
-                reset("No browser available")
+                reset(HibiMessage("auth.error.no_browser"))
             }
         }
     }
 
     fun cancelBrowser() {
-        if (view.pending) reset("Sign-in canceled")
+        if (view.pending) reset(HibiMessage("auth.error.canceled"))
     }
 
     fun callback(uri: Uri?): Boolean {
@@ -375,14 +376,14 @@ internal class HibiAuth(
             if (errors.isEmpty()) codes.singleOrNull()?.takeIf { it.isNotBlank() }
             else {
                 if (errors.singleOrNull() == "access_denied" && codes.isEmpty()) {
-                    reset("Access denied")
+                    reset(HibiMessage("auth.error.access_denied"))
                     return true
                 }
                 null
             }
         }
         if (code == null) {
-            reset("Invalid sign-in response")
+            reset(HibiMessage("auth.error.invalid_response"))
             return true
         }
         val attempt = ++generation
@@ -393,13 +394,13 @@ internal class HibiAuth(
                 withContext(worker) { transport.exchange(code, flow) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                if (attempt == generation) reset("Sign-in failed")
+                if (attempt == generation) reset(HibiMessage("auth.error.sign_in_failed"))
                 return@launch
             }
             if (attempt != generation) return@launch
             val activeAccess = Access(result.access, started + result.lifetimeMs)
             if (activeAccess.expiry <= clock()) {
-                reset("Sign-in failed")
+                reset(HibiMessage("auth.error.sign_in_failed"))
                 return@launch
             }
             if (result.refresh != null) {
@@ -442,7 +443,7 @@ internal class HibiAuth(
             if (e is CancellationException) throw e
             checkActive(active)
             if (e is HibiUnauthorized || e is HibiApiFailure || e is HibiSessionFailure) throw e
-            throw HibiSessionFailure(if (e is HibiForbidden) "Access denied" else call.failureMessage)
+            throw HibiSessionFailure(if (e is HibiForbidden) HibiMessage("auth.error.access_denied") else call.failureMessage)
         }
 
         val first = access(active)
@@ -476,7 +477,7 @@ internal class HibiAuth(
             rotation.await()
         }
         checkActive(active)
-        if (current.expiry <= clock()) throw HibiSessionFailure("Session access expired. Try again.")
+        if (current.expiry <= clock()) throw HibiSessionFailure(HibiAccessExpired)
         return current
     }
 
@@ -495,7 +496,7 @@ internal class HibiAuth(
         } catch (_: HibiRefreshNotSent) {
             // The transport proves the form body never left the phone. Restore the unused credential.
             saveReplacement(attempt, credential)
-            throw HibiSessionFailure(UNAVAILABLE)
+            throw HibiSessionFailure(HibiNetworkUnavailable)
         } catch (_: HibiRefreshRejected) {
             fail(attempt, DENIED)
         } catch (e: Exception) {
@@ -533,13 +534,13 @@ internal class HibiAuth(
         withContext(worker) { requireNotNull(store).action() }
     }
 
-    private fun fail(attempt: Long, message: String, clear: Boolean = true): Nothing {
+    private fun fail(attempt: Long, message: HibiMessage, clear: Boolean = true): Nothing {
         checkAttempt(attempt)
         reset(message, clear)
         throw HibiSessionFailure(message)
     }
 
-    private fun reset(message: String?, clear: Boolean = false) {
+    private fun reset(message: HibiMessage?, clear: Boolean = false) {
         val attempt = ++generation
         pending = null
         restoring = null
@@ -560,7 +561,9 @@ internal class HibiAuth(
                 if (e is CancellationException) throw e
                 false
             }
-            if (attempt == generation) view = HibiView(message = if (cleared) message else "Could not clear saved session")
+            if (attempt == generation) {
+                view = HibiView(message = if (cleared) message else HibiMessage("auth.error.clear_session"))
+            }
         }
     }
 }

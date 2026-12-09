@@ -25,8 +25,8 @@ class HelloWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = HelloWidget()
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            // The launcher can retain widget IDs but discard their RemoteViews on replacement.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED || intent.action == Intent.ACTION_LOCALE_CHANGED) {
+            // Rebuild RemoteViews after app replacement or a resource language change.
             val manager = AppWidgetManager.getInstance(context)
             val component = ComponentName(context, HelloWidgetReceiver::class.java)
             val ids = manager.getAppWidgetIds(component)

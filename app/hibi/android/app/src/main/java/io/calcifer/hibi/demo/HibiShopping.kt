@@ -14,7 +14,7 @@ internal data class HibiShoppingItem(val id: String, val name: String, val quant
 internal data class HibiShoppingView(
     val carts: List<HibiShoppingCart>? = null,
     val busy: Boolean = false,
-    val message: String? = null,
+    val message: HibiMessage? = null,
 )
 
 /** Main-dispatcher state owned by one space and authenticated session, with no coroutine scope of its own. */
@@ -27,7 +27,7 @@ internal class HibiShopping(
     private val inFlight = Mutex()
 
     suspend fun refresh() {
-        operation("Could not load shopping carts. Try again.") { load() }
+        operation(HibiMessage("shopping.error.load_carts")) { load() }
     }
 
     suspend fun createCart(name: String): Boolean = mutate({ HibiApiRequest.createCart(spaceId, name) }) { carts, data ->
@@ -53,15 +53,15 @@ internal class HibiShopping(
     private suspend fun mutate(
         call: () -> HibiApiRequest,
         update: (List<HibiShoppingCart>, JSONObject) -> List<HibiShoppingCart>?,
-    ): Boolean = operation("Could not confirm the shopping change. Refresh before trying again.", mutation = true) {
+    ): Boolean = operation(HibiMessage("shopping.error.change_unconfirmed"), mutation = true) {
         val data = send(call())
         // The write was acknowledged. If we can't apply it to a known snapshot, reload without retrying it.
         val updated = snapshot.carts?.let { update(it, data) }
         if (updated != null) snapshot = snapshot.copy(carts = updated)
-        else reload("Shopping changed, but the carts could not be loaded. Refresh to see the change.")
+        else reload(HibiMessage("shopping.error.changed_but_not_loaded"))
     }
 
-    private suspend fun operation(fallback: String, mutation: Boolean = false, action: suspend () -> Unit): Boolean {
+    private suspend fun operation(fallback: HibiMessage, mutation: Boolean = false, action: suspend () -> Unit): Boolean {
         val context = currentCoroutineContext()
         context.ensureActive()
         if (!inFlight.tryLock()) return false
@@ -75,7 +75,7 @@ internal class HibiShopping(
                 context.ensureActive()
                 if (failure is HibiApiFailure && failure.error == HibiApiError.SHOPPING_NOT_FOUND && mutation) {
                     // A missing target can also mean lost membership. Hide all carts until a list succeeds.
-                    reload("Could not verify access to shopping carts. Refresh to try again.", failure.error.message)
+                    reload(HibiMessage("shopping.error.verify_access"), failure.error.uiMessage)
                 } else {
                     showFailure(failure, fallback, reading = !mutation)
                 }
@@ -103,7 +103,7 @@ internal class HibiShopping(
         snapshot = snapshot.copy(carts = carts)
     }
 
-    private suspend fun reload(fallback: String, message: String? = null) {
+    private suspend fun reload(fallback: HibiMessage, message: HibiMessage? = null) {
         snapshot = snapshot.copy(carts = null)
         try {
             load()
@@ -113,26 +113,26 @@ internal class HibiShopping(
         }
     }
 
-    private suspend fun showFailure(failure: Exception, fallback: String, reading: Boolean = false) {
+    private suspend fun showFailure(failure: Exception, fallback: HibiMessage, reading: Boolean = false) {
         currentCoroutineContext().ensureActive()
         if (failure is CancellationException) throw failure
         val error = (failure as? HibiApiFailure)?.error
         val message = when {
             // A list has no cart/item target; this 404 concerns access to the whole space.
-            error == HibiApiError.SHOPPING_NOT_FOUND -> HibiApiError.SPACE_NOT_FOUND.message
-            error != null -> error.message
-            failure is HibiForbidden -> "Access denied."
-            failure is HibiUnauthorized -> "Session denied. Sign in again."
-            failure is HibiSessionFailure -> failure.message
+            error == HibiApiError.SHOPPING_NOT_FOUND -> HibiApiError.SPACE_NOT_FOUND.uiMessage
+            error != null -> error.uiMessage
+            failure is HibiForbidden -> HibiMessage("shopping.error.access_denied")
+            failure is HibiUnauthorized -> HibiMessage("auth.error.denied")
+            failure is HibiSessionFailure -> failure.uiMessage
             else -> null
         }
         val transientRead = reading && when (failure) {
             is HibiApiFailure -> error == HibiApiError.OTHER
             is HibiForbidden, is HibiUnauthorized -> false
             // HibiAuth uses this type for both transport failures and session invalidation.
-            // Keep data only for its known recoverable messages, not for auth or access denial.
-            is HibiSessionFailure -> when (failure.message) {
-                fallback, "Network unavailable. Try again.", "Session access expired. Try again." -> true
+            // Keep data only for its known recoverable failures, not for auth or access denial.
+            is HibiSessionFailure -> when (failure.uiMessage.key) {
+                fallback.key, HibiNetworkUnavailable.key, HibiAccessExpired.key -> true
                 else -> false
             }
             else -> true
