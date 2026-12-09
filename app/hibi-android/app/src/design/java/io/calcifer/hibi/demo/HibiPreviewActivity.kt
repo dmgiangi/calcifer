@@ -14,7 +14,7 @@ import java.util.UUID
 class HibiPreviewActivity : ComponentActivity() {
     private val endpoints = HibiEndpoints("https://preview.invalid", "https://preview.invalid", "hibi-preview:/callback")
     private val session = HibiAuth(endpoints, PreviewTransport(), SystemClock::elapsedRealtime,
-        worker = Dispatchers.Main.immediate)
+        worker = Dispatchers.IO.limitedParallelism(1))
     private val navigation = object : HibiNavigationStore {
         var destination = HibiDestination(HibiSection.SHOPPING, PREVIEW_HOME)
         override fun read(accountId: String) = destination
@@ -41,6 +41,7 @@ class HibiPreviewActivity : ComponentActivity() {
 
 private const val PREVIEW_HOME = "10000000-0000-0000-0000-000000000001"
 private const val PREVIEW_GARDEN = "10000000-0000-0000-0000-000000000002"
+private const val PREVIEW_READ_DELAY_MS = 450L
 
 private class PreviewTransport : HibiTransport {
     private val spaces = linkedMapOf(PREVIEW_HOME to "Demo Home", PREVIEW_GARDEN to "Demo Garden")
@@ -55,6 +56,8 @@ private class PreviewTransport : HibiTransport {
 
     override fun api(access: String, call: HibiApiRequest): JSONObject {
         val parts = call.path.removePrefix("/api/v1/").split('/')
+        // In-memory reads would otherwise complete before the next frame can draw loading feedback.
+        if (call.method == "GET" && parts.firstOrNull() == "spaces") Thread.sleep(PREVIEW_READ_DELAY_MS)
         val space = parts.getOrNull(1)
         val action = parts.getOrNull(2)
         return when {

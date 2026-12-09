@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -60,10 +61,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -114,7 +117,11 @@ internal fun HibiSectionScreen(
     val hasActiveSpace = activeSpaceLabel != null
     val colors = hibiColors()
     val shoppingUi = if (shopping != null) remember(shopping) { HibiShoppingUi() } else null
-    val openCart = if (shopping != null) shoppingUi?.openCart(shopping.view.carts) else null
+    val shoppingList = if (shopping != null) remember(shopping) { LazyListState() } else null
+    val sectionScroll = rememberScrollState()
+    val pull = remember { HibiPullState() }
+    val shoppingView = shopping?.view
+    val openCart = shoppingUi?.openCart(shoppingView?.carts)
     val corners = CornerMenu.entries.filter {
         when (it) {
             CornerMenu.Sections -> hasActiveSpace
@@ -127,8 +134,16 @@ internal fun HibiSectionScreen(
     val closeMenu = { openMenu = null }
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
+    val progressLabel = when {
+        refreshBlocked || shoppingUi?.dialog != null -> null
+        refreshing -> "Refreshing…"
+        view.memberships == null && (view.membershipBusy || view.membershipMessage == null) -> "Loading spaces…"
+        hasActiveSpace && section == HibiSection.SHOPPING && shoppingView?.carts == null && shoppingView?.message == null ->
+            "Loading…"
+        else -> null
+    }
     val canRefresh = !refreshBlocked && shoppingUi?.dialog == null && !refreshing &&
-        !view.membershipBusy && shopping?.view?.busy != true
+        !view.membershipBusy && shoppingView?.busy != true
     fun requestRefresh(includeShopping: Boolean) {
         if (!canRefresh || refreshing) return
         refreshing = true
@@ -142,6 +157,7 @@ internal fun HibiSectionScreen(
     }
     val refreshSpaces: () -> Unit = { requestRefresh(includeShopping = false) }
     val refreshShopping: () -> Unit = { requestRefresh(includeShopping = true) }
+    val shoppingRefreshEnabled = shoppingList != null && canRefresh && menu == null
     BoxWithConstraints(
         Modifier.fillMaxSize().background(colors.canvas).windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = shellEdge),
@@ -150,39 +166,46 @@ internal fun HibiSectionScreen(
         val availableHeight = maxHeight
         val cornerClearance = cornerInset + cornerTouchSize + cornerLabelHeight()
         if (menu == null || menu == CornerMenu.Actions) {
+            // Keep the corner controls above the full-page pull target.
+            val cornerZIndex = if (menu == null) 1f else 0f
             corners.filter { it != menu }.forEach { corner ->
                 WheelToggle(
-                    corner, colors, false, Modifier.align(corner.alignment).padding(vertical = cornerInset),
+                    corner, colors, false, Modifier.align(corner.alignment).zIndex(cornerZIndex).padding(vertical = cornerInset),
                     showSpacePrompt = !hasActiveSpace,
                     spacePromptWidth = minOf(192.dp, (availableWidth - cornerLabelWidth() - 8.dp).coerceAtLeast(cornerSlotWidth)),
                 ) { openMenu = corner }
             }
         }
 
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val pagePull = Modifier.hibiPullRefresh(
+            enabled = canRefresh && menu == null,
+            atTop = { !(shoppingList?.canScrollBackward ?: sectionScroll.canScrollBackward) },
+            allowUnconsumedDrag = true,
+            pull = pull,
+            onRefresh = if (shoppingList != null) refreshShopping else refreshSpaces,
+        )
+        Column(Modifier.fillMaxSize().then(pagePull), horizontalAlignment = Alignment.CenterHorizontally) {
             if (activeSpaceLabel != null) {
-                SectionHeader(activeSpaceLabel, section, colors)
+                SectionHeader(activeSpaceLabel, section, colors, refreshShopping.takeIf { shoppingRefreshEnabled })
             } else {
                 Spacer(Modifier.height(cornerClearance))
             }
             val gutter = if (availableWidth < 480.dp) 4.dp else 16.dp
             val page = Modifier.weight(1f).padding(horizontal = gutter).widthIn(max = 600.dp).fillMaxWidth()
             Column(page) {
-                if (refreshing && !refreshBlocked && shoppingUi?.dialog == null) HibiRefreshIndicator(colors)
+                HibiProgressReveal(pull, progressLabel, colors, topGap = if (hasActiveSpace) 8.dp else 0.dp)
                 val body = Modifier.weight(1f).fillMaxWidth()
-                if (shopping != null && shoppingUi != null) {
+                if (shopping != null && shoppingUi != null && shoppingList != null) {
                     HibiShoppingScreen(
-                        shopping, shoppingUi, colors, body.padding(top = 12.dp),
-                        onRefresh = refreshShopping, canRefresh = canRefresh && menu == null, refreshing = refreshing,
+                        shopping, shoppingUi, colors, body, shoppingList,
+                        onRefresh = refreshShopping, canRefresh = shoppingRefreshEnabled, refreshing = refreshing,
                     ) {
                         MembershipFeedback(view, colors, refreshSpaces, refreshing)
                     }
                 } else {
-                    val scroll = rememberScrollState()
                     Column(
                         body.testTag("hibi-content-refresh")
-                            .hibiPullRefresh(canRefresh && menu == null, { !scroll.canScrollBackward }, refreshSpaces)
-                            .verticalScroll(scroll)
+                            .verticalScroll(sectionScroll)
                             .padding(top = if (hasActiveSpace) 24.dp else 8.dp, bottom = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -213,7 +236,6 @@ internal fun HibiSectionScreen(
                     WheelItem("hibi-shopping-add-item", "Add item", detail = openCart?.let { "in ${it.name}" }) {
                         shoppingUi?.addItem(openCart)
                     },
-                    WheelItem("hibi-shopping-user-refresh", "Refresh", enabled = canRefresh, action = refreshShopping),
                 )
             }
             val spaceCommands = if (menu == CornerMenu.Spaces) {
@@ -235,7 +257,7 @@ internal fun HibiSectionScreen(
 }
 
 @Composable
-private fun SectionHeader(space: String, section: HibiSection, colors: ShellColors) {
+private fun SectionHeader(space: String, section: HibiSection, colors: ShellColors, refreshShopping: (() -> Unit)?) {
     Box(
         Modifier.fillMaxWidth().padding(top = cornerInset).padding(horizontal = cornerLabelWidth())
             .heightIn(min = cornerTouchSize),
@@ -252,7 +274,12 @@ private fun SectionHeader(space: String, section: HibiSection, colors: ShellColo
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             BasicText(
-                section.label, Modifier.testTag("hibi-current-section").semantics { heading() },
+                section.label, Modifier.testTag("hibi-current-section").semantics {
+                    heading()
+                    if (refreshShopping != null) {
+                        customActions = listOf(CustomAccessibilityAction("Refresh shopping") { refreshShopping(); true })
+                    }
+                },
                 hibiTitleStyle(colors, TextAlign.Center),
             )
         }
@@ -271,21 +298,13 @@ private fun SectionContent(
     val message = view.membershipMessage
     val memberships = view.memberships
     if (view.activeSpace != null) {
-        if (section == HibiSection.SHOPPING) {
-            ContentHeading("Loading shopping…", colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        } else {
-            SectionPreview(section, colors)
-        }
+        if (section != HibiSection.SHOPPING) SectionPreview(section, colors)
     } else {
         Column(Modifier.fillMaxWidth().padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when {
-                memberships == null && (view.membershipBusy || message == null) -> {
-                    ContentHeading("Loading spaces…", colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    BodyText("Checking which spaces you belong to.", colors)
-                }
-                memberships == null -> {
+                memberships == null -> if (message != null && !view.membershipBusy) {
                     ContentHeading("Could not load spaces", colors)
-                    BodyText(checkNotNull(message), colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    BodyText(message, colors, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     HibiButton("Retry", colors, variant = HibiButtonVariant.Quiet, onClick = onRefresh)
                 }
                 memberships.isEmpty() -> {

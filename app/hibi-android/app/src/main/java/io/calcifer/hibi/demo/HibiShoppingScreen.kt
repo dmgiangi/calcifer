@@ -84,6 +84,7 @@ internal fun HibiShoppingScreen(
     ui: HibiShoppingUi,
     colors: ShellColors,
     modifier: Modifier,
+    list: LazyListState,
     onRefresh: () -> Unit,
     canRefresh: Boolean,
     refreshing: Boolean,
@@ -92,7 +93,6 @@ internal fun HibiShoppingScreen(
     val view = shopping.view
     val carts = view.carts
     val openCart = ui.openCart(carts)
-    val list = remember { LazyListState() }
     var addedTo by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(shopping) { shopping.refresh() }
     LaunchedEffect(addedTo) {
@@ -106,9 +106,7 @@ internal fun HibiShoppingScreen(
     }
 
     BoxWithConstraints(modifier.testTag("hibi-shopping-list")) {
-        val listModifier = Modifier.fillMaxSize()
-            .hibiPullRefresh(canRefresh, { !list.canScrollBackward }, onRefresh)
-            .testTag("hibi-content-refresh")
+        val listModifier = Modifier.fillMaxSize().testTag("hibi-content-refresh")
         val itemWidth = (maxWidth - shoppingItemInset - shoppingQuantityGap).coerceAtLeast(0.dp)
         val quantityMaxWidth = minOf(128.dp, itemWidth * 0.4f)
         ShoppingCartList(listModifier, list, view, openCart, ui, colors, quantityMaxWidth,
@@ -136,7 +134,6 @@ private fun ShoppingCartList(
     membershipFeedback: @Composable () -> Unit,
 ) {
     val carts = view.carts
-    val loading = !refreshing && carts == null && view.message == null
     val message = view.message.takeUnless { refreshing }
     val empty = carts?.isEmpty() == true
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 12.dp)) {
@@ -144,11 +141,10 @@ private fun ShoppingCartList(
         item("membership-feedback") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { membershipFeedback() }
         }
-        if (loading || message != null || empty) {
+        if (message != null || empty) {
             item("status") {
                 Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     when {
-                        loading -> ShoppingStatus("Loading shopping carts…", colors)
                         message != null -> {
                             ShoppingStatus(message, colors, isError = true)
                             HibiButton("Retry", colors, Modifier.testTag("hibi-shopping-refresh"),
@@ -195,13 +191,17 @@ private fun ShoppingCartList(
 @Composable
 private fun CartListHeading(count: Int?, colors: ShellColors) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ContentHeading("Carts", colors, Modifier.weight(1f))
-        if (count != null) {
-            BasicText(count.toString(), Modifier.semantics { contentDescription = cartCount(count) },
-                TextStyle(color = colors.solid, fontFamily = FontFamily.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+        // Equal side widths keep the heading centered independently of the count.
+        Spacer(Modifier.weight(1f))
+        ContentHeading("Carts", colors, align = TextAlign.Center)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (count != null) {
+                BasicText(count.toString(), Modifier.semantics { contentDescription = cartCount(count) },
+                    TextStyle(color = colors.solid, fontFamily = FontFamily.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold))
+            }
         }
     }
 }

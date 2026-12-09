@@ -287,7 +287,7 @@ class HibiSessionTest {
         restore(auth)
         val spaces = checkNotNull(auth.spaces)
         spaces.refreshMemberships()
-        awaitMemberships(spaces)
+        awaitMemberships(spaces) { spaces.view.memberships != null }
         val calls = AtomicInteger()
         transport.apiCall = { access, call ->
             check(call.method == "POST" && call.path == "/api/v1/spaces" && call.success == 201)
@@ -311,19 +311,19 @@ class HibiSessionTest {
             }
         }
         spaces.create("Denied")
-        awaitMemberships(spaces)
+        awaitMemberships(spaces) { calls.get() >= 1 }
         assertEquals("You already belong to a space with that name.", spaces.view.membershipMessage)
         assertEquals(1, calls.get())
         assertEquals(1, transport.renewals.get())
 
         spaces.create("Retry")
-        awaitMemberships(spaces)
+        awaitMemberships(spaces) { calls.get() >= 3 }
         assertEquals(listOf(HibiSpace(SPACE_A, "Retry")), spaces.view.memberships)
         assertEquals(3, calls.get())
         assertEquals(2, transport.renewals.get())
 
         spaces.create("Ambiguous")
-        awaitMemberships(spaces)
+        awaitMemberships(spaces) { calls.get() >= 4 }
         assertEquals("Could not confirm the change. Refresh before trying again.", spaces.view.membershipMessage)
         assertEquals(4, calls.get())
         assertEquals(2, transport.renewals.get())
@@ -402,8 +402,8 @@ class HibiSessionTest {
         assertEquals(HibiSpacesView(), spaces.view)
     }
 
-    private suspend fun awaitMemberships(spaces: HibiSpaces) {
-        while (spaces.view.membershipBusy) delay(10)
+    private suspend fun awaitMemberships(spaces: HibiSpaces, started: () -> Boolean = { true }) {
+        while (!started() || spaces.view.membershipBusy) delay(10)
     }
 
     private suspend fun expectFailure(message: String, action: suspend () -> Unit) {

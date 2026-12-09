@@ -175,8 +175,11 @@ internal fun HibiAccentRule(colors: ShellColors, modifier: Modifier = Modifier) 
 }
 
 @Composable
-internal fun HibiStatus(text: String, colors: ShellColors, modifier: Modifier = Modifier, isError: Boolean = false) {
-    BasicText(text, modifier.semantics { liveRegion = LiveRegionMode.Polite },
+internal fun HibiStatus(
+    text: String, colors: ShellColors, modifier: Modifier = Modifier, isError: Boolean = false, announce: Boolean = true,
+) {
+    val status = if (announce) modifier.semantics { liveRegion = LiveRegionMode.Polite } else modifier
+    BasicText(text, status,
         TextStyle(color = if (isError) colors.danger else colors.muted, fontSize = 14.sp, lineHeight = 20.sp))
 }
 
@@ -278,7 +281,7 @@ internal fun HibiDialogSurface(
                 context?.let { BodyText(it, colors) }
             }
             HibiAccentRule(colors)
-            if (refresh?.refreshing == true) HibiRefreshIndicator(colors)
+            if (refresh?.refreshing == true) HibiProgressIndicator(colors, "Refreshing…")
             content()
         }
     }

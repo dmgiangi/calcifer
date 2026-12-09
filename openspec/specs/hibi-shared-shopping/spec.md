@@ -28,7 +28,7 @@ Shopping SHALL show all carts in one scrollable list with an accessible expand a
 
 ### Requirement: Shopping actions name their target
 
-Shopping SHALL expose an Actions control separate from Sections, offering New cart and Add item. The Add item dialog SHALL show the destination and let the user select a cart without leaving the form. It SHALL preselect the open cart, or require an explicit selection if none is open. It SHALL not automatically retarget an item when a selected cart is no longer available. Long press on a cart or item SHALL open a removal menu, not immediately delete it. The same context action SHALL be accessible without long press, and deleting an entire cart SHALL require explicit confirmation that includes its contents.
+Shopping SHALL expose an Actions control separate from Sections, offering only **New cart** and **Add item**. The Add item dialog SHALL show the destination and let the user select a cart without leaving the form. It SHALL preselect the open cart, or require an explicit selection if none is open. It SHALL not automatically retarget an item when a selected cart is no longer available. Long press on a cart or item SHALL open a removal menu, not immediately delete it. The same context action SHALL be accessible without long press, and deleting an entire cart SHALL require explicit confirmation that includes its contents.
 
 #### Scenario: Add from the open cart
 - **WHEN** a member opens the Actions wheel and chooses Add item while a cart is expanded
@@ -42,13 +42,21 @@ Shopping SHALL expose an Actions control separate from Sections, offering New ca
 - **WHEN** a member long-presses a cart header
 - **THEN** the cart SHALL not be deleted until the member chooses removal and confirms the consequences
 
+#### Scenario: Open Shopping Actions
+- **WHEN** a member opens Shopping Actions
+- **THEN** the only commands SHALL be **New cart** and **Add item**
+
 ### Requirement: Shopping uses visual grouping instead of row separators
 
-In Shopping, Android SHALL show no decorative rule beneath the shared section title, below the cart count heading, between product rows, or beneath closed carts. Only the expanded cart header SHALL have a short rule below it. Product rows SHALL have a slight additional start inset and small decorative bullets, with quantities at the trailing edge. The bullets SHALL NOT be checkboxes or accessibility targets. The product rows SHALL stay readable with wrapping text and large font settings.
+In Shopping, Android SHALL show no decorative rule beneath the shared section title, below the cart count heading, between product rows, or beneath closed carts. Only the expanded cart header SHALL have a short rule below it. Android SHALL center the **Carts** heading independently of the trailing cart count, which SHALL have a meaningful accessible label when shown. When the progress pill is fully shown at normal font scale and the heading is in view, the optical gaps from the fixed section header to the pill and from the pill to **Carts** SHALL be approximately equal at about 8 dp each. The header, pill, cart heading, and count SHALL remain legible without overlap at large font scales. Product rows SHALL have a slight additional start inset and small decorative bullets, with quantities at the trailing edge. The bullets SHALL NOT be checkboxes or accessibility targets. The product rows SHALL stay readable with wrapping text and large font settings.
 
 #### Scenario: One cart is expanded and another is closed
 - **WHEN** Shopping shows one cart open next to one or more closed carts
 - **THEN** the only list divider SHALL be the rule below the open header, and its product rows SHALL use the inset and decorative bullets without additional rules
+
+#### Scenario: Shopping feedback appears above the cart heading
+- **WHEN** the Shopping progress pill is fully shown with the **Carts** heading in view
+- **THEN** **Carts** SHALL remain centered independently of whether the accessible trailing count is present, with balanced gaps of about 8 dp above and below the pill at normal font scale and no overlap at large font scales
 
 ### Requirement: Shopping does not repeat controls or instructions in the cart list
 
