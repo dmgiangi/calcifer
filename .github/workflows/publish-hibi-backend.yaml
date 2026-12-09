@@ -21,7 +21,8 @@ jobs:
         shell: bash
         working-directory: app/hibi/backend
     env:
-      VERSION: '0.1.0-shared-spaces.1'
+      # Increment the final component for each new immutable backend image.
+      VERSION: '0.1.0-android-localization.1'
       CRATE_VERSION: '0.1.0'
       TARGET: x86_64-unknown-linux-gnu
       IMAGE_REPO: ghcr.io/dmgiangi/hibi-backend
@@ -29,6 +30,62 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Validate the catalog pair against the published source
+        run: |
+          prefix=0.1.0-android-localization.
+          sequence=${VERSION#"$prefix"}
+          [[ "$VERSION" == "$prefix$sequence" && "$sequence" =~ ^[1-9][0-9]{0,8}$ ]]
+          registry_config=$(mktemp -d "$RUNNER_TEMP/hibi-public-ghcr.XXXXXX")
+          export DOCKER_CONFIG="$registry_config"
+          registry_error="$registry_config/registry-error"
+          resolve_digest() {
+            docker buildx imagetools inspect "$IMAGE_REPO:$1" --format '{{.Manifest.Digest}}' 2>"$registry_error"
+          }
+
+          # A rebuild compares with its own immutable publication. An unused
+          # version compares with its mandatory immediate predecessor instead.
+          baseline=$VERSION
+          if ! published=$(resolve_digest "$baseline"); then
+            image="$IMAGE_REPO:$baseline"
+            case $(<"$registry_error") in
+              "ERROR: $image: not found"|"ERROR: $image: manifest unknown"|"ERROR: $image: manifest unknown: manifest unknown") ;;
+              *) echo 'Could not confirm that the current GHCR tag is unused.' >&2; exit 1 ;;
+            esac
+            if [[ "$sequence" == 1 ]]; then
+              python3 ../localization/validate.py --first-publication | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            baseline="$prefix$((sequence - 1))"
+            published=$(resolve_digest "$baseline") || {
+              echo 'Could not resolve the required predecessor GHCR tag.' >&2; exit 1;
+            }
+          fi
+
+          [[ "$published" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo 'Published baseline did not resolve to a manifest digest.' >&2; exit 1;
+          }
+          pinned="$IMAGE_REPO@$published"
+          docker buildx imagetools inspect --raw "$pinned" 2>"$registry_error" |
+            jq -e '.schemaVersion == 2 and
+              (.mediaType == "application/vnd.oci.image.manifest.v1+json" or
+               .mediaType == "application/vnd.docker.distribution.manifest.v2+json") and
+              (.config.digest | test("^sha256:[0-9a-f]{64}$")) and (has("manifests") | not)' >/dev/null 2>&1 || {
+            echo 'Published baseline is not a single image manifest.' >&2; exit 1;
+          }
+          metadata=$(docker buildx imagetools inspect "$pinned" --format \
+            '{{.Image.OS}} {{.Image.Architecture}} {{index .Image.Config.Labels "org.opencontainers.image.source"}} {{index .Image.Config.Labels "org.opencontainers.image.version"}} {{index .Image.Config.Labels "org.opencontainers.image.revision"}}' \
+            2>"$registry_error") || {
+            echo 'Could not read provenance for the digest-pinned image.' >&2; exit 1;
+          }
+          read -r os arch repository version source extra <<< "$metadata"
+          [[ "$metadata" == "$os $arch $repository $version $source" && -z "$extra" &&
+            "$os/$arch" == linux/amd64 && "$repository" == "https://github.com/$GITHUB_REPOSITORY" &&
+            "$version" == "$baseline" && "$source" =~ ^[0-9a-f]{40}$ ]] || {
+            echo 'Published baseline image is missing matching source provenance.' >&2; exit 1;
+          }
+          python3 ../localization/validate.py --published-source "$source"
+          printf 'Catalog baseline: `%s` from `%s` (source `%s`)\n' "$baseline" "$pinned" "$source" >> "$GITHUB_STEP_SUMMARY"
       - name: Test and compile the locked linux/amd64 release
         run: |
           cargo metadata --locked --no-deps --format-version 1 |

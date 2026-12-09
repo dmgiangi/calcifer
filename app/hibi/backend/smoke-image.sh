@@ -2,7 +2,8 @@
 set -euo pipefail
 
 image=${1:?usage: bash smoke-image.sh IMAGE}
-fixture=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/smoke-jwks.json
+backend_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+fixture=$backend_dir/smoke-jwks.json
 expected='linux/amd64 10001:10001'
 docker_local=(docker --host unix:///var/run/docker.sock)
 [[ $("${docker_local[@]}" image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' -- "$image") == "$expected" ]]
@@ -57,9 +58,17 @@ for ((attempt=0; attempt<30; attempt++)); do
   if [[ $(status /healthz) == 204 ]]; then
     [[ $(status /api/v1/time) == 401 ]] || { echo 'Unauthenticated time request did not return 401.' >&2; exit 1; }
     [[ $(status /api/v1/spaces) == 401 ]] || { echo 'Unauthenticated spaces request did not return 401.' >&2; exit 1; }
+    for locale in en it; do
+      path="/api/v1/i18n/android?locale=$locale"
+      [[ $(status "$path") == 200 ]] &&
+        curl -q --noproxy '*' --fail --silent --connect-timeout 1 --max-time 2 "http://$address$path" |
+          cmp -s "$backend_dir/../localization/$locale.json" - || {
+        echo "Public $locale catalog response did not match the source bytes." >&2; exit 1;
+      }
+    done
     migrated=$("${docker_local[@]}" exec "$database" psql -XAt -U postgres -d postgres -c "SELECT to_regclass('public.space_memberships') IS NOT NULL")
     [[ "$migrated" == t ]] || { echo 'Hibi became ready without its PostgreSQL schema.' >&2; exit 1; }
-    echo 'Smoke passed: PostgreSQL schema installed, health returned 204, and protected endpoints returned 401.'
+    echo 'Smoke passed: PostgreSQL schema installed, public catalogs match, health returned 204, and protected endpoints returned 401.'
     exit 0
   fi
   sleep 1

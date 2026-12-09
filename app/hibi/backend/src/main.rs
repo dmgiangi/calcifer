@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, env, ffi::OsStr, fs::File, io::Read, net::Ipv4Addr, sync::Arc};
 
 mod api;
+mod catalog;
 mod database;
 
 const AUDIENCE: &str = "hibi-api";
@@ -241,7 +242,7 @@ fn app(identity: Arc<dyn LoginIdentityProvider>, assetlinks: Option<Bytes>) -> R
             }),
         );
     }
-    router.with_state(identity)
+    router.with_state(identity).merge(catalog::router())
 }
 
 fn bind_addr(configured: Option<&OsStr>) -> Result<Ipv4Addr, &'static str> {
