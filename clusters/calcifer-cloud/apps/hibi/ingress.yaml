@@ -30,5 +30,10 @@ spec:
       services:
         - name: hibi-backend
           port: 8081
+    - kind: Rule
+      match: Host(`hibi.calcifer.tech`) && Path(`/api/v1/i18n/android`) && Method(`GET`)
+      services:
+        - name: hibi-backend
+          port: 8081
   tls:
     secretName: hibi-backend-tls
