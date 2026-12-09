@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,10 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -111,25 +113,53 @@ internal object ForestTheme : HibiTheme {
     )
 }
 
-internal val hibiThemes: List<HibiTheme> = listOf(TerraTheme, ForestTheme)
-internal val LocalHibiTheme = compositionLocalOf<HibiTheme> { TerraTheme }
+internal val hibiThemes: List<HibiTheme> = listOf(
+    TerraTheme, ForestTheme,
+    SunTheme, MercuryTheme, VenusTheme, MoonTheme, MarsTheme, JupiterTheme, SaturnTheme, UranusTheme, NeptuneTheme,
+)
+internal val LocalHibiColors = compositionLocalOf { TerraTheme.light }
 
-/** An installation-local setting, independent of sign-in and space membership. */
+internal enum class HibiDisplayMode(val id: String, val labelKey: String) {
+    SYSTEM("system", "appearance.mode_system"),
+    LIGHT("light", "appearance.mode_light"),
+    DARK("dark", "appearance.mode_dark");
+
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        SYSTEM -> systemDark
+        LIGHT -> false
+        DARK -> true
+    }
+}
+
+internal data class HibiAppearance(val theme: HibiTheme, val mode: HibiDisplayMode)
+
+/** Installation-local settings, independent of sign-in and space membership. */
 internal class HibiThemePreference(context: Context, name: String = "hibi_appearance") {
     private val preferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
-    fun read(): HibiTheme = hibiThemes.firstOrNull { it.id == preferences.getString(THEME_KEY, null) } ?: TerraTheme
+    fun read(): HibiAppearance {
+        val themeId = preferences.getString(THEME_KEY, null)
+        val modeId = preferences.getString(MODE_KEY, null)
+        return HibiAppearance(
+            hibiThemes.firstOrNull { it.id == themeId } ?: TerraTheme,
+            HibiDisplayMode.entries.firstOrNull { it.id == modeId } ?: HibiDisplayMode.SYSTEM,
+        )
+    }
 
     fun select(theme: HibiTheme) {
         preferences.edit().putString(THEME_KEY, theme.id).apply()
     }
 
+    fun selectMode(mode: HibiDisplayMode) {
+        preferences.edit().putString(MODE_KEY, mode.id).apply()
+    }
+
     @Composable
-    fun observe(): State<HibiTheme> {
+    fun observe(): State<HibiAppearance> {
         val selected = remember(this) { mutableStateOf(read()) }
         DisposableEffect(this) {
             val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == THEME_KEY || key == null) selected.value = read()
+                if (key == THEME_KEY || key == MODE_KEY || key == null) selected.value = read()
             }
             preferences.registerOnSharedPreferenceChangeListener(listener)
             selected.value = read()
@@ -138,25 +168,27 @@ internal class HibiThemePreference(context: Context, name: String = "hibi_appear
         return selected
     }
 
-    private companion object { const val THEME_KEY = "theme" }
+    private companion object {
+        const val THEME_KEY = "theme"
+        const val MODE_KEY = "display_mode"
+    }
 }
 
 @Composable
-internal fun hibiColors(): ShellColors = LocalHibiTheme.current.colors(isSystemInDarkTheme())
+internal fun hibiColors(): ShellColors = LocalHibiColors.current
 
 @Composable
-internal fun HibiThemeDialog(onSelect: (HibiTheme) -> Unit, onDismiss: () -> Unit) {
-    val selected = LocalHibiTheme.current
+internal fun HibiThemeDialog(
+    appearance: HibiAppearance, onSelectTheme: (HibiTheme) -> Unit, onSelectMode: (HibiDisplayMode) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = hibiColors()
     HibiDialog(hibiText("appearance.theme"), colors, onDismiss, dismissLabel = hibiText("common.done")) {
         BodyText(hibiText("appearance.device_only"), colors)
-        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            hibiThemes.forEach { theme ->
-                HibiButton(hibiText(theme.labelKey), colors, Modifier.testTag("hibi-theme-${theme.id}"), selected = theme == selected) {
-                    onSelect(theme)
-                }
-            }
-        }
+        HibiChoiceGroup(HibiDisplayMode.entries, appearance.mode, colors, title = hibiText("appearance.mode"),
+            labelKey = { it.labelKey }, tag = { "hibi-mode-${it.id}" }, onSelect = onSelectMode)
+        HibiChoiceGroup(hibiThemes, appearance.theme, colors, title = hibiText("appearance.palette"),
+            labelKey = { it.labelKey }, tag = { "hibi-theme-${it.id}" }, onSelect = onSelectTheme)
     }
 }
 
@@ -168,16 +200,42 @@ internal fun hibiTitleStyle(colors: ShellColors, align: TextAlign = TextAlign.St
 internal fun HibiLanguageDialog(onDismiss: () -> Unit) {
     val manager = LocalContext.current.getSystemService(LocaleManager::class.java)
     val currentLanguage = manager.applicationLocales[0]?.language.orEmpty()
+    val selected = HibiLanguageChoice.entries.firstOrNull { it.localeTag == currentLanguage } ?: HibiLanguageChoice.SYSTEM
     val colors = hibiColors()
-    HibiDialog(hibiText("appearance.language"), colors, onDismiss, dismissLabel = hibiText("common.cancel")) {
+    HibiDialog(hibiText("appearance.language"), colors, onDismiss, dismissLabel = hibiText("common.close")) {
         BodyText(hibiText("appearance.device_only"), colors)
-        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HibiLanguageChoice.entries.forEach { choice ->
-                val selected = currentLanguage == choice.localeTag
-                HibiButton(hibiText(choice.labelKey), colors, Modifier.testTag("hibi-language-${choice.id}"), selected = selected) {
-                    onDismiss()
-                    if (!selected) manager.applicationLocales = LocaleList.forLanguageTags(choice.localeTag)
+        HibiChoiceGroup(HibiLanguageChoice.entries, selected, colors,
+            labelKey = { it.labelKey }, tag = { "hibi-language-${it.id}" }) { choice ->
+            if (currentLanguage != choice.localeTag) {
+                onDismiss()
+                manager.applicationLocales = LocaleList.forLanguageTags(choice.localeTag)
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> HibiChoiceGroup(
+    options: List<T>, selected: T, colors: ShellColors, title: String? = null,
+    labelKey: (T) -> String, tag: (T) -> String, onSelect: (T) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (title != null) BasicText(title, Modifier.semantics { heading() }, style = hibiControlText(colors.ink))
+        options.forEach { option ->
+            val checked = selected == option
+            Row(
+                Modifier.fillMaxWidth().testTag(tag(option))
+                    .hibiButtonSurface(colors, selected = checked, role = Role.RadioButton, onClick = { onSelect(option) })
+                    .padding(horizontal = hibiButtonInset, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(18.dp).border(2.dp, colors.detail, CircleShape), contentAlignment = Alignment.Center) {
+                    if (checked) Box(Modifier.size(8.dp).background(colors.detail, CircleShape))
                 }
+                val labelStyle = hibiControlText(colors.ink)
+                BasicText(hibiText(labelKey(option)), Modifier.weight(1f),
+                    style = if (checked) labelStyle.copy(fontWeight = FontWeight.Bold) else labelStyle)
             }
         }
     }

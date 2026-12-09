@@ -61,6 +61,10 @@ class HibiComponentsTest {
             val bg = background.luminance()
             return (maxOf(fg, bg) + 0.05f) / (minOf(fg, bg) + 0.05f)
         }
+        assertEquals(
+            listOf("terra", "forest", "sun", "mercury", "venus", "moon", "mars", "jupiter", "saturn", "uranus", "neptune"),
+            hibiThemes.map(HibiTheme::id),
+        )
         for (theme in hibiThemes) for (dark in listOf(false, true)) {
             val colors = theme.colors(dark)
             val text = listOf(colors.ink to colors.canvas, colors.muted to colors.canvas,
@@ -70,6 +74,18 @@ class HibiComponentsTest {
                 assertTrue("${theme.id}, dark=$dark, $foreground on $background", ratio(foreground, background) >= 4.5f)
             }
             assertTrue("${theme.id}, dark=$dark: control outline", ratio(colors.line, colors.canvas) >= 3f)
+            if (theme != TerraTheme && theme != ForestTheme) {
+                val surfaces = mapOf("canvas" to colors.canvas, "paper" to colors.paper, "tint" to colors.tint)
+                val labels = mapOf("ink" to colors.ink, "muted" to colors.muted,
+                    "detail" to colors.detail, "danger" to colors.danger)
+                for ((surface, background) in surfaces) {
+                    for ((role, foreground) in labels) {
+                        assertTrue("${theme.id}, dark=$dark: $role on $surface", ratio(foreground, background) >= 4.5f)
+                    }
+                    assertTrue("${theme.id}, dark=$dark: outline on $surface", ratio(colors.line, background) >= 3f)
+                }
+                assertTrue("${theme.id}, dark=$dark: danger must differ from primary action", colors.danger != colors.solid)
+            }
         }
         assertTrue(ForestTheme.light.solid != ForestTheme.light.danger)
         assertTrue(ForestTheme.dark.solid != ForestTheme.dark.danger)

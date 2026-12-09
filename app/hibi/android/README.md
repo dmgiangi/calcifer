@@ -147,7 +147,9 @@ Both catalog snapshots are included in the APK. To inspect the bundled Italian r
 
 ## Appearance
 
-Open **Account → Theme** to switch between **Terra** (default) and **Forest**. The change applies immediately to Hibi's native screens, follows Android's light or dark mode, and is saved only on that app installation. It is not synced to the Hibi account and does not recolor the launcher widget.
+Open **Account → Theme** in Hibi or Hibi Design. Choose **Follow system** (default), **Light**, or **Dark** under **Mode**. Below it, choose a **Palette**: **Terra** (Earth and the default), **Forest**, **Sun**, **Mercury**, **Venus**, **Moon**, **Mars**, **Jupiter**, **Saturn**, **Uranus**, or **Neptune**. Scroll the dialog to see all eleven palettes and reach **Done**.
+
+Both choices apply immediately to Hibi’s native screens, dialogs, and system bar icons while the dialog stays open for preview. **Follow system** resumes matching Android without changing the selected palette. Both choices are saved only on that app installation; they do not change Android’s display setting, sync to the Hibi account, or recolor the launcher widget.
 
 ## Interactive design build
 

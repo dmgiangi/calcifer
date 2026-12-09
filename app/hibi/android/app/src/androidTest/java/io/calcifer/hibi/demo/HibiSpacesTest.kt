@@ -1,15 +1,19 @@
 package io.calcifer.hibi.demo
 
+import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
@@ -49,6 +54,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -81,7 +87,8 @@ class HibiSpacesTest {
 
     private fun showScreen(
         fontScale: Float? = null, themePreference: HibiThemePreference? = null,
-        layoutDirection: LayoutDirection? = null, asyncTransport: Boolean = false, beforeSignIn: () -> Unit = {},
+        layoutDirection: LayoutDirection? = null, asyncTransport: Boolean = false,
+        systemDark: (() -> Boolean)? = null, beforeSignIn: () -> Unit = {},
     ): StateRestorationTester {
         if (asyncTransport) auth = HibiAuth(config, api, { 10_000L }, worker = Dispatchers.IO)
         // MainActivity has already installed its content; replace it just as HibiAuthTest does.
@@ -93,9 +100,17 @@ class HibiSpacesTest {
         val tester = StateRestorationTester(contentRule)
         tester.setContent {
             val density = LocalDensity.current
+            val configuration = LocalConfiguration.current
+            val override = systemDark?.let {
+                Configuration(configuration).apply {
+                    val nightMode = if (it()) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
+                }
+            }
             CompositionLocalProvider(
                 LocalDensity provides if (fontScale == null) density else Density(density.density, fontScale),
                 LocalLayoutDirection provides (layoutDirection ?: LocalLayoutDirection.current),
+                LocalConfiguration provides (override ?: configuration),
             ) {
                 HibiScreen(auth, shareInvite = { shared = it }, navigation = navigation,
                     themePreference = themePreference) { browser = it }
@@ -1153,31 +1168,74 @@ class HibiSpacesTest {
         navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
         val name = "test-hibi-appearance-${System.nanoTime()}"
         val preference = HibiThemePreference(compose.activity, name)
-        val screen = showScreen(themePreference = preference)
-        assertPicker("Garden")
-        fun canvasPixel() = compose.onRoot().captureToImage().toPixelMap().let { it[6, it.height / 2] }
-        val before = canvasPixel()
-        val dark = before == TerraTheme.dark.canvas
-        assertEquals(TerraTheme.colors(dark).canvas, before)
+        assertEquals(HibiAppearance(TerraTheme, HibiDisplayMode.SYSTEM), preference.read())
+        val raw = compose.activity.getSharedPreferences(name, Context.MODE_PRIVATE)
+        raw.edit().putString("theme", "forest").putString("display_mode", "unsupported").apply()
+        assertEquals(HibiAppearance(ForestTheme, HibiDisplayMode.SYSTEM), preference.read())
+        raw.edit().remove("theme").apply()
+        val systemDark = mutableStateOf(false)
+        val screen = showScreen(themePreference = preference, systemDark = { systemDark.value })
+
+        fun assertAppearance(theme: HibiTheme, dark: Boolean, dialog: Boolean = false) {
+            val surface = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
+            val pixels = surface.captureToImage().toPixelMap()
+            assertEquals(theme.colors(dark).canvas, pixels[6, pixels.height / 2])
+            compose.runOnIdle {
+                val window = compose.activity.window
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                assertEquals("Status bar icon contrast", !dark, bars.isAppearanceLightStatusBars)
+                assertEquals("Navigation bar icon contrast", !dark, bars.isAppearanceLightNavigationBars)
+            }
+        }
         fun openTheme() {
             compose.onNodeWithTag("hibi-account").performClick()
             compose.onNodeWithTag("hibi-open-theme").assertIsDisplayed().performClick()
         }
+        fun palette(id: String) = compose.onNodeWithTag("hibi-theme-$id")
+        fun mode(id: String) = compose.onNodeWithTag("hibi-mode-$id")
+        fun choose(node: SemanticsNodeInteraction) =
+            node.performScrollTo().performTouchInput { click(center) }.assertIsSelected()
+
+        assertPicker("Garden")
+        assertAppearance(TerraTheme, dark = false)
         openTheme()
-        compose.onNodeWithTag("hibi-theme-terra").assertIsSelected()
-        compose.onNodeWithTag("hibi-theme-forest").performTouchInput { click(center) }.assertIsSelected()
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        device.waitForIdle(2_000)
+        palette("terra").assertIsSelected()
+        mode("system").assertIsSelected()
+        choose(palette("forest"))
+        mode("system").assertIsSelected()
+        choose(mode("dark"))
+        palette("forest").assertIsSelected()
+        palette("terra").assertIsNotSelected()
+        mode("system").assertIsNotSelected()
+        mode("light").assertIsNotSelected()
+        assertAppearance(ForestTheme, dark = true, dialog = true)
         captureVerificationImage("hibi-forest-theme-picker", compose.activity.windowManager.maximumWindowMetrics.bounds)
-        compose.onNodeWithText("Done").performClick()
-        assertEquals(ForestTheme.colors(dark).canvas, canvasPixel())
-        assertEquals(ForestTheme, HibiThemePreference(compose.activity, name).read())
+        closeDialog()
+        assertAppearance(ForestTheme, dark = true)
+
+        compose.runOnIdle { systemDark.value = true }
+        openTheme()
+        choose(mode("light"))
+        palette("forest").assertIsSelected()
+        assertAppearance(ForestTheme, dark = false, dialog = true)
+        choose(palette("terra"))
+        mode("light").assertIsSelected()
+        choose(palette("forest"))
+        closeDialog()
+        assertEquals(HibiAppearance(ForestTheme, HibiDisplayMode.LIGHT), HibiThemePreference(compose.activity, name).read())
         screen.emulateSavedInstanceStateRestore()
         assertPicker("Garden")
         compose.onNodeWithTag("hibi-current-section").assertTextEquals("Notes")
-        assertEquals(ForestTheme.colors(dark).canvas, canvasPixel())
+        assertAppearance(ForestTheme, dark = false)
         openTheme()
-        compose.onNodeWithTag("hibi-theme-forest").assertIsSelected()
+        palette("forest").assertIsSelected()
+        mode("light").assertIsSelected()
+        choose(mode("system"))
+        palette("forest").assertIsSelected()
+        assertAppearance(ForestTheme, dark = true, dialog = true)
+        closeDialog()
+        compose.runOnIdle { systemDark.value = false }
+        assertAppearance(ForestTheme, dark = false)
     }
 
     @Test fun accountWheelKeepsItsAnchorAndDoesNotExposeDiagnostics() {

@@ -1,25 +1,34 @@
 package io.calcifer.hibi.demo
 
+import android.app.LocaleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.os.LocaleList
 import android.view.WindowInsets
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
@@ -71,6 +80,161 @@ class HibiLauncherIconTest {
         compose.onNodeWithText("Groceries").assertIsDisplayed()
     }
 
+    @Test fun designThemeOverridesStayIndependentAndSurviveActivityRecreation() {
+        val preference = HibiThemePreference(compose.activity)
+        val saved = preference.read()
+        val expectedSystemDark = systemDark()
+        try {
+            compose.runOnIdle {
+                preference.select(TerraTheme)
+                preference.selectMode(HibiDisplayMode.SYSTEM)
+            }
+            waitForSampleShopping()
+            assertAppearance(TerraTheme, expectedSystemDark)
+            compose.onNodeWithText("Groceries").performClick()
+            compose.onNodeWithText("Coffee").assertIsDisplayed()
+
+            openAppearance("theme")
+            compose.onNodeWithText("Mode").assertIsDisplayed()
+            compose.onNodeWithText("Palette").performScrollTo().assertIsDisplayed()
+            val terra = compose.onNodeWithTag("hibi-theme-terra").assertIsSelected()
+            val forest = compose.onNodeWithTag("hibi-theme-forest")
+            val follow = compose.onNodeWithTag("hibi-mode-system").assertIsSelected()
+            val dark = compose.onNodeWithTag("hibi-mode-dark")
+            val light = compose.onNodeWithTag("hibi-mode-light")
+            forest.performScrollTo().performClick().assertIsSelected()
+            follow.assertIsSelected()
+            dark.performScrollTo().performClick().assertIsSelected()
+            forest.assertIsSelected()
+            assertAppearance(ForestTheme, dark = true, dialog = true)
+            light.performScrollTo().performClick().assertIsSelected()
+            assertAppearance(ForestTheme, dark = false, dialog = true)
+            terra.performScrollTo().performClick().assertIsSelected()
+            light.assertIsSelected()
+            forest.performScrollTo().performClick().assertIsSelected()
+            dismissAppearance()
+            assertAppearance(ForestTheme, dark = false)
+            compose.onNodeWithText("Coffee").assertIsDisplayed()
+            compose.onNodeWithTag("hibi-current-space").assertTextEquals("Demo Home")
+            compose.onNodeWithTag("hibi-current-section").assertTextEquals("Shopping")
+
+            compose.activityRule.scenario.recreate()
+            waitForSampleShopping()
+            assertAppearance(ForestTheme, dark = false)
+            openAppearance("theme")
+            forest.assertIsSelected()
+            light.assertIsSelected()
+            follow.performScrollTo().performClick().assertIsSelected()
+            forest.assertIsSelected()
+            assertAppearance(ForestTheme, expectedSystemDark, dialog = true)
+            dismissAppearance()
+            assertAppearance(ForestTheme, expectedSystemDark)
+            assertEquals(expectedSystemDark, systemDark())
+        } finally {
+            compose.runOnIdle {
+                preference.select(saved.theme)
+                preference.selectMode(saved.mode)
+            }
+        }
+    }
+
+    @Test fun designPreviewsAndRestoresTheLastSolarSystemPalette() {
+        val preference = HibiThemePreference(compose.activity)
+        val saved = preference.read()
+        try {
+            compose.runOnIdle {
+                preference.select(TerraTheme)
+                preference.selectMode(HibiDisplayMode.LIGHT)
+            }
+            waitForSampleShopping()
+            compose.onNodeWithText("Groceries").performClick()
+            compose.onNodeWithText("Coffee").assertIsDisplayed()
+
+            openAppearance("theme")
+            val modeHeading = compose.onNodeWithText("Mode").assertIsDisplayed()
+            val paletteHeading = compose.onNodeWithText("Palette")
+            assertTrue(modeHeading.fetchSemanticsNode().layoutInfo.coordinates.positionInRoot().y <
+                paletteHeading.fetchSemanticsNode().layoutInfo.coordinates.positionInRoot().y)
+            val dark = compose.onNodeWithTag("hibi-mode-dark")
+            val terra = compose.onNodeWithTag("hibi-theme-terra")
+            val neptune = compose.onNodeWithTag("hibi-theme-neptune")
+            dark.performScrollTo().performClick().assertIsSelected()
+            terra.assertIsSelected()
+            neptune.performScrollTo().assertIsDisplayed().assertTextEquals("Neptune")
+                .performClick().assertIsSelected().assertIsDisplayed()
+            dark.assertIsSelected()
+            assertAppearance(NeptuneTheme, dark = true, dialog = true)
+            dismissAppearance()
+            assertAppearance(NeptuneTheme, dark = true)
+            compose.onNodeWithText("Coffee").assertIsDisplayed()
+            compose.onNodeWithTag("hibi-current-space").assertTextEquals("Demo Home")
+            compose.onNodeWithTag("hibi-current-section").assertTextEquals("Shopping")
+
+            compose.activityRule.scenario.recreate()
+            waitForSampleShopping()
+            assertAppearance(NeptuneTheme, dark = true)
+            openAppearance("theme")
+            dark.assertIsSelected()
+            neptune.performScrollTo().assertIsSelected()
+            dismissAppearance()
+        } finally {
+            compose.runOnIdle {
+                preference.select(saved.theme)
+                preference.selectMode(saved.mode)
+            }
+        }
+    }
+
+    @Test fun designLanguageReusesChoiceRowsWithItalianThemeLabels() {
+        val manager = compose.activity.getSystemService(LocaleManager::class.java)
+        val saved = manager.applicationLocales
+        try {
+            compose.runOnIdle { manager.applicationLocales = LocaleList.forLanguageTags("en") }
+            waitForSampleShopping()
+            openAppearance("language")
+            compose.onNodeWithTag("hibi-language-en").assertIsSelected()
+            compose.onNodeWithTag("hibi-language-it").performScrollTo().performClick()
+            compose.waitUntil(timeoutMillis = 5_000) {
+                compose.onAllNodes(hasText("Spesa")).fetchSemanticsNodes().isNotEmpty()
+            }
+            openAppearance("theme")
+            compose.onNodeWithText("Modalità").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("hibi-theme-forest").assertTextEquals("Bosco")
+            val planets = mapOf("sun" to "Sole", "mercury" to "Mercurio", "venus" to "Venere", "moon" to "Luna",
+                "mars" to "Marte", "jupiter" to "Giove", "saturn" to "Saturno", "uranus" to "Urano", "neptune" to "Nettuno")
+            for ((id, label) in planets) compose.onNodeWithTag("hibi-theme-$id").assertTextEquals(label)
+            compose.onNodeWithTag("hibi-mode-system").assertTextEquals("Segui il sistema")
+            compose.onNodeWithTag("hibi-mode-light").assertTextEquals("Chiara")
+            compose.onNodeWithTag("hibi-mode-dark").assertTextEquals("Scura")
+            compose.onNodeWithTag("hibi-dialog-dismiss").assertTextEquals("Fatto")
+            dismissAppearance()
+            openAppearance("language")
+            compose.onNodeWithTag("hibi-language-it").assertIsSelected()
+            compose.onNodeWithTag("hibi-dialog-dismiss").assertTextEquals("Chiudi")
+            dismissAppearance()
+        } finally {
+            compose.runOnIdle { manager.applicationLocales = saved }
+        }
+    }
+
+    private fun openAppearance(picker: String) {
+        compose.onNodeWithTag("hibi-account").performClick()
+        compose.onNodeWithTag("hibi-open-$picker").assertIsDisplayed().performClick()
+    }
+
+    private fun dismissAppearance() {
+        compose.onNodeWithTag("hibi-dialog-dismiss").performScrollTo().performClick()
+    }
+
+    private fun systemDark() = compose.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+        Configuration.UI_MODE_NIGHT_YES
+
+    private fun assertAppearance(theme: HibiTheme, dark: Boolean, dialog: Boolean = false) {
+        val surface = if (dialog) compose.onNode(isDialog()) else compose.onRoot()
+        val pixels = surface.captureToImage().toPixelMap()
+        assertEquals(theme.colors(dark).canvas, pixels[6, pixels.height / 2])
+    }
+
     private fun waitForSampleShopping() {
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodes(hasText("Groceries")).fetchSemanticsNodes().isNotEmpty()
@@ -116,7 +280,7 @@ class HibiShoppingRefreshVisualTest {
                     this.fontScale = fontScale
                 }
                 CompositionLocalProvider(
-                    LocalHibiTheme provides theme,
+                    LocalHibiColors provides theme.colors(dark),
                     LocalConfiguration provides configuration,
                     LocalDensity provides Density(LocalDensity.current.density, fontScale),
                 ) {
@@ -124,7 +288,7 @@ class HibiShoppingRefreshVisualTest {
                         view = view, section = HibiSection.SHOPPING, shopping = shopping,
                         onSection = {}, onSpace = {}, onSpaceAction = {},
                         reloadMemberships = { reload.await() }, refreshBlocked = false,
-                        onTheme = {}, onSignOut = {},
+                        onTheme = {}, onLanguage = {}, onSignOut = {},
                     )
                 }
             }

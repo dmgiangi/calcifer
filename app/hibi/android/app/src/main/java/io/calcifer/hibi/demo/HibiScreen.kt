@@ -46,23 +46,9 @@ internal fun HibiScreen(
     openBrowser: (Uri) -> Unit,
 ) {
     val context = LocalContext.current
-    val appearance = themePreference ?: remember(context) { HibiThemePreference(context) }
-    val theme by appearance.observe()
-    CompositionLocalProvider(LocalHibiTheme provides theme) {
-        HibiScreenContent(session, shareInvite, navigation, appearance::select, openBrowser)
-    }
-}
-
-@Composable
-private fun HibiScreenContent(
-    session: HibiAuth, shareInvite: ((String) -> Unit)?, navigation: HibiNavigationStore?,
-    onSelectTheme: (HibiTheme) -> Unit, openBrowser: (Uri) -> Unit,
-) {
-    val view = session.view
-    val spaces = session.spaces
-    val context = LocalContext.current
-    val navStore = navigation ?: remember(context) { LocalHibiNavigationStore(context) }
-    val dark = isSystemInDarkTheme()
+    val preference = themePreference ?: remember(context) { HibiThemePreference(context) }
+    val appearance by preference.observe()
+    val dark = appearance.mode.isDark(isSystemInDarkTheme())
     val decor = LocalView.current
     SideEffect {
         (decor.context as? Activity)?.window?.let { window ->
@@ -71,9 +57,23 @@ private fun HibiScreenContent(
             bars.isAppearanceLightNavigationBars = !dark
         }
     }
+    CompositionLocalProvider(LocalHibiColors provides appearance.theme.colors(dark)) {
+        HibiScreenContent(session, shareInvite, navigation, appearance, preference, openBrowser)
+    }
+}
+
+@Composable
+private fun HibiScreenContent(
+    session: HibiAuth, shareInvite: ((String) -> Unit)?, navigation: HibiNavigationStore?,
+    appearance: HibiAppearance, preference: HibiThemePreference, openBrowser: (Uri) -> Unit,
+) {
+    val view = session.view
+    val spaces = session.spaces
+    val context = LocalContext.current
+    val navStore = navigation ?: remember(context) { LocalHibiNavigationStore(context) }
     if (view.signedIn && spaces != null) {
         val chooserTitle = hibiText("invitations.share_title")
-        HibiWorkspace(session, spaces, navStore, onSelectTheme, shareInvite ?: { code ->
+        HibiWorkspace(session, spaces, navStore, appearance, preference, shareInvite ?: { code ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, code)
             context.startActivity(Intent.createChooser(send, chooserTitle))
         })
@@ -107,7 +107,7 @@ private fun HibiScreenContent(
 @Composable
 private fun HibiWorkspace(
     session: HibiAuth, spaces: HibiSpaces, navigation: HibiNavigationStore,
-    onSelectTheme: (HibiTheme) -> Unit, share: (String) -> Unit,
+    appearance: HibiAppearance, preference: HibiThemePreference, share: (String) -> Unit,
 ) {
     val view = spaces.view
     val accountId = view.accountId
@@ -182,7 +182,7 @@ private fun HibiWorkspace(
             onSignOut = session::signOut,
         )
     }
-    if (showThemePicker) HibiThemeDialog(onSelectTheme) { showThemePicker = false }
+    if (showThemePicker) HibiThemeDialog(appearance, preference::select, preference::selectMode) { showThemePicker = false }
     if (showLanguagePicker) HibiLanguageDialog { showLanguagePicker = false }
     dialog?.let { opened ->
         fun closeDialog() {
