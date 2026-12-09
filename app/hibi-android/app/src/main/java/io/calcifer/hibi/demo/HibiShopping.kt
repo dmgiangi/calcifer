@@ -65,8 +65,9 @@ internal class HibiShopping(
         val context = currentCoroutineContext()
         context.ensureActive()
         if (!inFlight.tryLock()) return false
+        val previous = snapshot
         try {
-            snapshot = snapshot.copy(busy = true, message = null)
+            snapshot = previous.copy(busy = true, message = null)
             return try {
                 action()
                 true
@@ -76,12 +77,14 @@ internal class HibiShopping(
                     // A missing target can also mean lost membership. Hide all carts until a list succeeds.
                     reload("Could not verify access to shopping carts. Refresh to try again.", failure.error.message)
                 } else {
-                    showFailure(failure, fallback)
+                    showFailure(failure, fallback, reading = !mutation)
                 }
                 false
             }
         } catch (cancelled: CancellationException) {
-            snapshot = HibiShoppingView()
+            // A dismissed dialog can cancel its read while the same Shopping screen is still open.
+            // A cancelled write, unlike a read, may already have changed the server's state.
+            snapshot = if (mutation) HibiShoppingView() else previous
             throw cancelled
         } finally {
             snapshot = snapshot.copy(busy = false)
@@ -96,6 +99,7 @@ internal class HibiShopping(
 
     private suspend fun load() {
         val carts = send(HibiApiRequest.shoppingCarts(spaceId)).objects("carts", ::readCart)
+        currentCoroutineContext().ensureActive()
         snapshot = snapshot.copy(carts = carts)
     }
 
@@ -109,7 +113,7 @@ internal class HibiShopping(
         }
     }
 
-    private suspend fun showFailure(failure: Exception, fallback: String) {
+    private suspend fun showFailure(failure: Exception, fallback: String, reading: Boolean = false) {
         currentCoroutineContext().ensureActive()
         if (failure is CancellationException) throw failure
         val error = (failure as? HibiApiFailure)?.error
@@ -122,10 +126,19 @@ internal class HibiShopping(
             failure is HibiSessionFailure -> failure.message
             else -> null
         }
-        // HibiAuth can report a session or transport failure through the same exception type.
-        // Keep content only for a known validation failure, not when access or the outcome is uncertain.
+        val transientRead = reading && when (failure) {
+            is HibiApiFailure -> error == HibiApiError.OTHER
+            is HibiForbidden, is HibiUnauthorized -> false
+            // HibiAuth uses this type for both transport failures and session invalidation.
+            // Keep data only for its known recoverable messages, not for auth or access denial.
+            is HibiSessionFailure -> when (failure.message) {
+                fallback, "Network unavailable. Try again.", "Session access expired. Try again." -> true
+                else -> false
+            }
+            else -> true
+        }
         snapshot = snapshot.copy(
-            carts = snapshot.carts.takeIf { error == HibiApiError.INVALID_SHOPPING_INPUT },
+            carts = snapshot.carts.takeIf { transientRead || error == HibiApiError.INVALID_SHOPPING_INPUT },
             message = message ?: fallback,
         )
     }

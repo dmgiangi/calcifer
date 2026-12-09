@@ -187,15 +187,22 @@ internal data class HibiDialogAction(
     val variant: HibiButtonVariant = HibiButtonVariant.Primary, val onClick: () -> Unit,
 )
 
+internal data class HibiDialogRefresh(val enabled: Boolean, val refreshing: Boolean, val onRefresh: () -> Unit)
+
 @Composable
 internal fun HibiDialog(
     title: String, colors: ShellColors, onDismiss: () -> Unit, context: String? = null,
     dismissLabel: String = "Cancel", dismissEnabled: Boolean = true, primaryAction: HibiDialogAction? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    refresh: HibiDialogRefresh? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = { if (dismissEnabled) onDismiss() }) {
-        HibiDialogSurface(title, colors, context) {
+        HibiDialogSurface(title, colors, context, refresh) {
             content()
+            if (refresh != null) {
+                HibiButton("Refresh", colors, Modifier.testTag("hibi-dialog-refresh"),
+                    variant = HibiButtonVariant.Quiet, enabled = refresh.enabled && !refresh.refreshing,
+                    onClick = refresh.onRefresh)
+            }
             HibiDialogActions(colors, dismissLabel, dismissEnabled, onDismiss, primaryAction)
         }
     }
@@ -249,12 +256,19 @@ internal fun HibiDialogActions(
 
 @Composable
 internal fun HibiDialogSurface(
-    title: String, colors: ShellColors, context: String? = null, content: @Composable ColumnScope.() -> Unit,
+    title: String, colors: ShellColors, context: String? = null,
+    refresh: HibiDialogRefresh? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalHibiDialogStyle provides true) {
+        val scroll = rememberScrollState()
+        val pull = if (refresh == null) Modifier else Modifier.hibiPullRefresh(
+            enabled = refresh.enabled && !refresh.refreshing,
+            atTop = { !scroll.canScrollBackward },
+            onRefresh = refresh.onRefresh,
+        )
         Column(
             Modifier.widthIn(max = 420.dp).fillMaxWidth().background(colors.canvas)
-                .semantics { paneTitle = title }.verticalScroll(rememberScrollState())
+                .semantics { paneTitle = title }.then(pull).verticalScroll(scroll)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -264,6 +278,7 @@ internal fun HibiDialogSurface(
                 context?.let { BodyText(it, colors) }
             }
             HibiAccentRule(colors)
+            if (refresh?.refreshing == true) HibiRefreshIndicator(colors)
             content()
         }
     }

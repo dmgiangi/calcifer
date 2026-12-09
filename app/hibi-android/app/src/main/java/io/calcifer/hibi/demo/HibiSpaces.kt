@@ -8,6 +8,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
@@ -125,12 +128,17 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
     }
 
     fun refreshMemberships() {
+        scope.launch { if (reloadMemberships()) view.activeId?.let(::refreshInvitations) }
+    }
+
+    // Foreground reads belong to the invoking surface, not the session's mutation scope.
+    suspend fun reloadMemberships(): Boolean {
         val revision = membershipRevision
-        changeMembership(HibiApiRequest.spaces()) { response ->
+        val selected = selection
+        return runMembershipChange(HibiApiRequest.spaces()) { response ->
             val all = response.list("spaces", ::readSpace)
-            // A space-specific 404 may have invalidated a membership while this list was in flight.
-            if (revision == membershipRevision) replaceMemberships(all)
-            view.activeId?.let(::refreshInvitations)
+            // Never reintroduce a space invalidated while this list was in flight.
+            if (revision == membershipRevision && selected == selection) replaceMemberships(all)
         }
     }
 
@@ -179,19 +187,24 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
         if (!closed && view.activeSpace?.id == id && view.issued === issued) share(issued.code)
     }
 
-    fun refreshInvitations(id: String) = forSpace(id, "Could not load the space or its invitations. Try again.") { current ->
-        val space = readSpace(request(HibiApiRequest.space(id)))
-        if (!current()) return@forSpace
-        require(space.id == id)
-        val invites = request(HibiApiRequest.invitations(id)).list("invitations", ::readInvite)
-        if (current()) {
-            view = view.copy(
-                memberships = view.memberships?.map { if (it.id == id) space else it },
-                invitations = invites,
-                issued = view.issued?.takeIf { issued -> invites.any { it.id == issued.invitation.id } },
-            )
-        }
+    fun refreshInvitations(id: String) {
+        scope.launch { reloadInvitations(id) }
     }
+
+    suspend fun reloadInvitations(id: String): Boolean =
+        runForSpace(id, "Could not load the space or its invitations. Try again.") { current ->
+            val space = readSpace(request(HibiApiRequest.space(id)))
+            if (!current()) return@runForSpace
+            require(space.id == id)
+            val invites = request(HibiApiRequest.invitations(id)).list("invitations", ::readInvite)
+            if (current()) {
+                view = view.copy(
+                    memberships = view.memberships?.map { if (it.id == id) space else it },
+                    invitations = invites,
+                    issued = view.issued?.takeIf { issued -> invites.any { it.id == issued.invitation.id } },
+                )
+            }
+        }
 
     fun issue(id: String) {
         if (closed || view.activeSpace?.id != id || view.spaceBusy || view.membershipBusy) return
@@ -228,57 +241,83 @@ internal class HibiSpaces(main: CoroutineDispatcher, private val request: suspen
         onFailure: ((String) -> Unit)? = null,
         apply: (JSONObject) -> Unit,
     ) {
-        if (closed || view.membershipBusy) return
         val selected = selection
+        scope.launch { runMembershipChange(call, leaving, onFailure, selected, apply) }
+    }
+
+    private suspend fun runMembershipChange(
+        call: HibiApiRequest,
+        leaving: String? = null,
+        onFailure: ((String) -> Unit)? = null,
+        selected: Long = selection,
+        apply: (JSONObject) -> Unit,
+    ): Boolean {
+        if (closed || view.membershipBusy) return false
+        val context = currentCoroutineContext()
         view = view.copy(membershipBusy = true, membershipMessage = null)
-        scope.launch {
-            try {
-                if (view.accountId == null) {
-                    val account = request(HibiApiRequest.account()).id("account_id")
-                    if (closed) return@launch
-                    view = view.copy(accountId = account)
-                }
-                if (leaving != null && (selected != selection || view.activeSpace?.id != leaving)) return@launch
-                val response = request(call)
-                if (!closed) apply(response)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                if (!closed) {
-                    val failure = message(e, call.failureMessage)
-                    if (leaving == null) {
-                        if (onFailure != null) onFailure(failure)
-                        else view = view.copy(membershipMessage = failure)
-                    } else if (e is HibiApiFailure && e.error == HibiApiError.SPACE_NOT_FOUND) {
-                        val wasSelected = selected == selection
-                        forgetMembership(leaving)
-                        if (wasSelected) view = view.copy(membershipMessage = failure)
-                    } else if (selected == selection) view = view.copy(spaceMessage = failure)
-                }
-            } finally {
-                if (!closed) view = view.copy(membershipBusy = false)
+        try {
+            if (view.accountId == null) {
+                val account = request(HibiApiRequest.account()).id("account_id")
+                context.ensureActive()
+                if (closed) return false
+                view = view.copy(accountId = account)
             }
+            if (leaving != null && (selected != selection || view.activeSpace?.id != leaving)) return false
+            val response = request(call)
+            context.ensureActive()
+            if (closed || (call.method == "GET" && selected != selection)) return false
+            apply(response)
+            return !closed
+        } catch (e: Exception) {
+            context.ensureActive()
+            if (e is CancellationException) throw e
+            if (!closed) {
+                val failure = message(e, call.failureMessage)
+                if (leaving == null) {
+                    if (onFailure != null) onFailure(failure)
+                    else if (selected == selection) view = view.copy(membershipMessage = failure)
+                } else if (e is HibiApiFailure && e.error == HibiApiError.SPACE_NOT_FOUND) {
+                    val wasSelected = selected == selection
+                    forgetMembership(leaving)
+                    if (wasSelected) view = view.copy(membershipMessage = failure)
+                } else if (selected == selection) view = view.copy(spaceMessage = failure)
+            }
+            return false
+        } finally {
+            if (!closed) view = view.copy(membershipBusy = false)
         }
     }
 
     private fun forSpace(id: String, fallback: String, action: suspend (current: () -> Boolean) -> Unit) {
-        if (closed || view.activeSpace?.id != id || view.spaceBusy) return
         val selected = selection
-        val current = { !closed && selection == selected && view.activeSpace?.id == id }
-        view = view.copy(spaceBusy = true, spaceMessage = null)
         scope.launch {
-            try {
-                if (current()) action(current)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                if (current()) {
-                    if (e is HibiApiFailure && e.error == HibiApiError.SPACE_NOT_FOUND) {
-                        forgetMembership(id)
-                        view = view.copy(membershipMessage = e.error.message)
-                    } else view = view.copy(spaceMessage = message(e, fallback))
-                }
-            } finally {
-                if (current()) view = view.copy(spaceBusy = false)
+            if (selected == selection) runForSpace(id, fallback, action)
+        }
+    }
+
+    private suspend fun runForSpace(id: String, fallback: String, action: suspend (current: () -> Boolean) -> Unit): Boolean {
+        if (closed || view.activeSpace?.id != id || view.spaceBusy) return false
+        val selected = selection
+        val context = currentCoroutineContext()
+        val sameSpace = { !closed && selection == selected && view.activeSpace?.id == id }
+        val current = { context.isActive && sameSpace() }
+        view = view.copy(spaceBusy = true, spaceMessage = null)
+        try {
+            if (current()) action(current)
+            context.ensureActive()
+            return sameSpace()
+        } catch (e: Exception) {
+            context.ensureActive()
+            if (e is CancellationException) throw e
+            if (current()) {
+                if (e is HibiApiFailure && e.error == HibiApiError.SPACE_NOT_FOUND) {
+                    forgetMembership(id)
+                    view = view.copy(membershipMessage = e.error.message)
+                } else view = view.copy(spaceMessage = message(e, fallback))
             }
+            return false
+        } finally {
+            if (sameSpace()) view = view.copy(spaceBusy = false)
         }
     }
 

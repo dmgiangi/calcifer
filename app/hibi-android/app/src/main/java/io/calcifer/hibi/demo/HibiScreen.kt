@@ -171,7 +171,10 @@ private fun HibiWorkspace(
             onSection = { section = it },
             onSpace = spaces::select,
             onSpaceAction = ::openDialog,
-            onRefresh = spaces::refreshMemberships,
+            reloadMemberships = {
+                spaces.reloadMemberships() && (spaceId == null || spaces.view.activeSpace?.id == spaceId)
+            },
+            refreshBlocked = dialog != null || showThemePicker,
             onTheme = { showThemePicker = true },
             onSignOut = session::signOut,
         )

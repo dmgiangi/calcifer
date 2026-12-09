@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -20,6 +21,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.sp
 import java.time.Instant
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 internal enum class HibiSpaceAction(val label: String, val tag: String, val scoped: Boolean = false) {
     Create("New space", "hibi-space-create"),
@@ -54,11 +59,35 @@ internal fun HibiSpaceActionDialog(
         // Also invalidate codes if the host is disposed without an explicit dialog dismissal.
         DisposableEffect(spaces, dialog) { onDispose(spaces::dismissCode) }
     }
-    if (action == HibiSpaceAction.Invitations && id != null) {
-        LaunchedEffect(spaces, dialog) { spaces.refreshInvitations(id) }
-    }
-
     val hasTarget = id != null && view.activeSpace?.id == id
+    val invitationsScope = if (action == HibiSpaceAction.Invitations && hasTarget) {
+        key(spaces, dialog) { rememberCoroutineScope() }
+    } else null
+    var refreshingInvitations by remember(invitationsScope) { mutableStateOf(false) }
+    fun reloadInvitations(userInitiated: Boolean) {
+        val scope = invitationsScope ?: return
+        val target = id ?: return
+        val current = spaces.view
+        if (!scope.isActive || refreshingInvitations || current.activeSpace?.id != target ||
+            current.spaceBusy || (userInitiated && current.membershipBusy)
+        ) return
+        refreshingInvitations = userInitiated
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                spaces.reloadInvitations(target)
+            } finally {
+                refreshingInvitations = false
+            }
+        }
+    }
+    val refresh = if (invitationsScope != null) {
+        // Keep the open-time sync, unless selection or another operation is already doing the work.
+        LaunchedEffect(invitationsScope) { reloadInvitations(userInitiated = false) }
+        HibiDialogRefresh(enabled = canUpdateSpace, refreshing = refreshingInvitations) {
+            reloadInvitations(userInitiated = true)
+        }
+    } else null
+
     val creating = action == HibiSpaceAction.Create
     val confirm = when (action) {
         HibiSpaceAction.Create, HibiSpaceAction.Join -> HibiDialogAction(
@@ -88,10 +117,14 @@ internal fun HibiSpaceActionDialog(
         title = action.label,
         colors = colors,
         context = dialog.spaceLabel?.let { "Space: $it" },
-        onDismiss = onDismiss,
+        onDismiss = {
+            invitationsScope?.cancel()
+            onDismiss()
+        },
         dismissLabel = if (managesInvitations) "Close" else "Cancel",
         dismissEnabled = managesInvitations || !submitted || !view.membershipBusy,
         primaryAction = confirm,
+        refresh = refresh,
     ) {
         if (action.scoped && !hasTarget) {
             val message = if (view.memberships.orEmpty().any { it.id == id }) "This space is no longer selected."
@@ -129,8 +162,16 @@ internal fun HibiSpaceActionDialog(
             }
             HibiSpaceAction.Invitations -> {
                 val target = checkNotNull(id)
-                if (view.spaceBusy) HibiStatus("Updating invitations…", colors)
-                else view.spaceMessage?.let { HibiStatus(it, colors, isError = true) }
+                if (!refreshingInvitations) {
+                    if (view.spaceBusy) HibiStatus("Updating invitations…", colors)
+                    else view.spaceMessage?.let {
+                        HibiStatus(it, colors, isError = true)
+                        HibiButton("Retry", colors, Modifier.testTag("hibi-invitations-retry"),
+                            variant = HibiButtonVariant.Quiet, enabled = canUpdateSpace) {
+                            reloadInvitations(userInitiated = true)
+                        }
+                    }
+                }
                 if (view.invitations?.isEmpty() == true) BodyText("No pending invitations.", colors)
                 val context = LocalContext.current
                 view.invitations.orEmpty().forEachIndexed { index, invite ->
@@ -139,9 +180,6 @@ internal fun HibiSpaceActionDialog(
                         HibiButton("Revoke invitation", colors, Modifier.testTag("hibi-revoke-${invite.id}"),
                             variant = HibiButtonVariant.Danger, enabled = canUpdateSpace) { spaces.revoke(target, invite.id) }
                     }
-                }
-                HibiButton("Refresh invitations", colors, variant = HibiButtonVariant.Quiet, enabled = canUpdateSpace) {
-                    spaces.refreshInvitations(target)
                 }
             }
             HibiSpaceAction.Leave -> {
