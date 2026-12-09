@@ -266,7 +266,8 @@ private fun SectionHeader(space: String, section: HibiSection, colors: ShellColo
         Column(
             Modifier.widthIn(max = 400.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            // In Shopping the two line boxes already leave the desired optical gap between their text.
+            verticalArrangement = Arrangement.spacedBy(if (section == HibiSection.SHOPPING) 0.dp else 2.dp),
         ) {
             BasicText(
                 space, Modifier.testTag("hibi-current-space").semantics { liveRegion = LiveRegionMode.Polite },

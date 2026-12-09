@@ -39,14 +39,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -137,7 +135,7 @@ private fun ShoppingCartList(
     val message = view.message.takeUnless { refreshing }
     val empty = carts?.isEmpty() == true
     LazyColumn(modifier, state = list, contentPadding = PaddingValues(bottom = 12.dp)) {
-        item("heading") { CartListHeading(carts?.size, colors) }
+        item("heading") { CartListHeading(colors) }
         item("membership-feedback") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { membershipFeedback() }
         }
@@ -189,20 +187,9 @@ private fun ShoppingCartList(
 }
 
 @Composable
-private fun CartListHeading(count: Int?, colors: ShellColors) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Equal side widths keep the heading centered independently of the count.
-        Spacer(Modifier.weight(1f))
+private fun CartListHeading(colors: ShellColors) {
+    Box(Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
         ContentHeading("Carts", colors, align = TextAlign.Center)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            if (count != null) {
-                BasicText(count.toString(), Modifier.semantics { contentDescription = cartCount(count) },
-                    TextStyle(color = colors.solid, fontFamily = FontFamily.Serif, fontSize = 18.sp, fontWeight = FontWeight.Bold))
-            }
-        }
     }
 }
 
@@ -450,7 +437,6 @@ private fun ShoppingForm(draft: ShoppingDraft, item: Boolean, enabled: Boolean, 
 
 private fun detailStyle(color: Color) = TextStyle(color = color, fontSize = 14.sp, lineHeight = 18.sp)
 private fun itemCount(count: Int) = if (count == 1) "1 item" else "$count items"
-private fun cartCount(count: Int) = if (count == 1) "1 cart" else "$count carts"
 private fun textError(value: String, trimmed: String, limit: Int): String? = when {
     value.any { Character.isISOControl(it) } -> "Remove line breaks and other control characters."
     trimmed.codePointCount(0, trimmed.length) > limit -> "Use $limit characters or fewer."

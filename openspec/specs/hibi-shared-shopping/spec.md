@@ -48,7 +48,7 @@ Shopping SHALL expose an Actions control separate from Sections, offering only *
 
 ### Requirement: Shopping uses visual grouping instead of row separators
 
-In Shopping, Android SHALL show no decorative rule beneath the shared section title, below the cart count heading, between product rows, or beneath closed carts. Only the expanded cart header SHALL have a short rule below it. Android SHALL center the **Carts** heading independently of the trailing cart count, which SHALL have a meaningful accessible label when shown. When the progress pill is fully shown at normal font scale and the heading is in view, the optical gaps from the fixed section header to the pill and from the pill to **Carts** SHALL be approximately equal at about 8 dp each. The header, pill, cart heading, and count SHALL remain legible without overlap at large font scales. Product rows SHALL have a slight additional start inset and small decorative bullets, with quantities at the trailing edge. The bullets SHALL NOT be checkboxes or accessibility targets. The product rows SHALL stay readable with wrapping text and large font settings.
+In Shopping, Android SHALL show no decorative rule beneath the shared section title, below the **Carts** heading, between product rows, or beneath closed carts. Only the expanded cart header SHALL have a short rule below it. Android SHALL center the **Carts** heading without a trailing cart count. The visible space name, section title, progress pill (when fully shown), and **Carts** heading SHALL have approximately equal optical gaps of about 8 dp at normal font scale and SHALL remain legible without overlap at large font scales. Product rows SHALL have a slight additional start inset and small decorative bullets, with quantities at the trailing edge. The bullets SHALL NOT be checkboxes or accessibility targets. The product rows SHALL stay readable with wrapping text and large font settings.
 
 #### Scenario: One cart is expanded and another is closed
 - **WHEN** Shopping shows one cart open next to one or more closed carts
@@ -56,7 +56,11 @@ In Shopping, Android SHALL show no decorative rule beneath the shared section ti
 
 #### Scenario: Shopping feedback appears above the cart heading
 - **WHEN** the Shopping progress pill is fully shown with the **Carts** heading in view
-- **THEN** **Carts** SHALL remain centered independently of whether the accessible trailing count is present, with balanced gaps of about 8 dp above and below the pill at normal font scale and no overlap at large font scales
+- **THEN** the centered stack of space name, section title, progress pill, and **Carts** SHALL keep balanced spacing, with no cart count beside **Carts**
+
+#### Scenario: Shopping is not showing progress
+- **WHEN** the progress pill is absent and the **Carts** heading is in view
+- **THEN** **Carts** SHALL follow the section title using the same spacing rhythm, without reserving room for the pill
 
 ### Requirement: Shopping does not repeat controls or instructions in the cart list
 

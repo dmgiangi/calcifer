@@ -139,7 +139,7 @@ class HibiShoppingRefreshVisualTest {
         try {
             indicator.assertIsDisplayed().assertTextEquals("Loading…")
             cart.assertDoesNotExist()
-            assertCenteredCartHeading(countVisible = false)
+            assertShoppingHeader(progressLabel = "Loading…")
             captureShoppingImage("$name-loading")
         } finally {
             compose.runOnIdle { initialLoad.complete(Unit) }
@@ -147,7 +147,7 @@ class HibiShoppingRefreshVisualTest {
         cart.assertIsDisplayed().performClick()
         product.assertIsDisplayed()
         indicator.assertDoesNotExist()
-        assertCenteredCartHeading()
+        val restingHeadingTop = assertShoppingHeader()
         captureShoppingImage(name)
 
         try {
@@ -157,30 +157,36 @@ class HibiShoppingRefreshVisualTest {
                 down(center)
                 repeat(5) { moveBy(Offset(0f, distance / 5f)) }
             }
-            compose.onNodeWithText("Release to refresh").assertIsDisplayed()
+            assertShoppingHeader(progressLabel = "Release to refresh")
             indicator.assertDoesNotExist()
             captureShoppingImage("$name-ready")
             title.performTouchInput { up() }
             indicator.assertIsDisplayed().assertTextEquals("Refreshing…")
             product.assertIsDisplayed()
-            assertCenteredCartHeading()
+            assertTrue(assertShoppingHeader(progressLabel = "Refreshing…") > restingHeadingTop)
             captureShoppingImage("$name-refreshing")
         } finally {
             compose.runOnIdle { reload.complete(true) }
         }
         indicator.assertDoesNotExist()
+        assertEquals(restingHeadingTop, assertShoppingHeader(), 1f)
     }
 
-    private fun assertCenteredCartHeading(countVisible: Boolean = true) {
-        val pageTitle = compose.onNodeWithTag("hibi-current-section").fetchSemanticsNode().boundsInRoot
+    private fun assertShoppingHeader(progressLabel: String? = null): Float {
+        val space = compose.onNodeWithTag("hibi-current-space").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithTag("hibi-current-section").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val heading = compose.onNodeWithText("Carts").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertEquals(pageTitle.center.x, heading.center.x, 1f)
-        val count = compose.onNodeWithContentDescription("2 carts")
-        if (countVisible) {
-            assertTrue(heading.right < count.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left)
+        assertEquals(title.center.x, space.center.x, 1f)
+        assertEquals(title.center.x, heading.center.x, 1f)
+        assertTrue(space.bottom <= title.top)
+        if (progressLabel == null) {
+            assertTrue(title.bottom < heading.top)
         } else {
-            count.assertDoesNotExist()
+            val progress = compose.onNodeWithText(progressLabel).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(title.bottom < progress.top && progress.bottom < heading.top)
         }
+        compose.onNodeWithContentDescription("2 carts").assertDoesNotExist()
+        return heading.top
     }
 
     private fun captureShoppingImage(name: String) {
