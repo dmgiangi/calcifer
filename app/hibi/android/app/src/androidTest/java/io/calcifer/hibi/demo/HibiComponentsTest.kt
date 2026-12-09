@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
@@ -92,6 +94,31 @@ class HibiComponentsTest {
         compose.onNodeWithTag("cart").performClick().assertIsSelected()
         save.performClick()
         compose.runOnIdle { assertEquals(1, submissions) }
+    }
+
+    @Test fun sharedWheelAcceptsCustomChoicesAndCommands() {
+        val expanded = mutableStateOf(false)
+        val actions = mutableListOf<String>()
+        val anchor = HibiWheelAnchor("Tools", "tools", HibiWheelPlacement.BottomStart) { drawCircle(it, 5f) }
+        val choice = HibiWheelItem("color-picker", "Color picker", icon = { drawCircle(it, 5f) }) { actions += "choice" }
+        val command = HibiWheelItem("configure", "Configure") { actions += "command" }
+        val commands = HibiWheelCommands("Tool commands", listOf(command))
+        compose.runOnIdle {
+            compose.activity.setContent {
+                BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeContent)) {
+                    HibiWheel(anchor, hibiColors(), expanded.value, listOf(choice),
+                        commands = commands, collapsedPrompt = "Choose tool",
+                    ) { expanded.value = it }
+                }
+            }
+        }
+        val toggle = compose.onNodeWithTag("tools")
+        toggle.assertTextEquals("Choose tool").performClick().assertTextEquals("Close")
+        compose.onNodeWithTag("color-picker").assertIsDisplayed().performTouchInput { click(center) }
+        toggle.assertTextEquals("Choose tool").performClick()
+        compose.onNodeWithTag("configure").assertIsDisplayed().performTouchInput { click(center) }
+        toggle.assertTextEquals("Choose tool")
+        compose.runOnIdle { assertEquals(listOf("choice", "command"), actions) }
     }
 
     @Test fun labelledActionsShareTheirBottomRuleInAndOutOfDialogs() {

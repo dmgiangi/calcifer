@@ -6,6 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
@@ -55,7 +57,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
 import org.json.JSONObject
@@ -841,8 +845,8 @@ class HibiSpacesTest {
                     handleBounds.top + halfSlot,
                 )
                 assertEquals("$label keeps the corner pivot", radius, (first - pivot).getDistance(), 2f)
-                val originalGap = 2 * radius * kotlin.math.sin(13 * Math.PI / 180).toFloat()
-                assertEquals("$label keeps the original angular spacing", originalGap, (first - second).getDistance(), 2f)
+                val equalSlotGap = 2 * radius * sin(Math.toRadians(22.5)).toFloat()
+                assertEquals("$label evenly divides the quarter arc", equalSlotGap, (first - second).getDistance(), 2f)
             }
             if (label == "Sections") {
                 val selected = compose.onNodeWithTag("hibi-section-shopping").assertIsSelected()
@@ -1038,7 +1042,74 @@ class HibiSpacesTest {
         assertPicker("Garden")
     }
 
-    @Test fun wheelDragMovesMembershipsAtFixedSpacingWithoutMovingCommandsOrRefreshing() {
+    @Test fun singleMembershipFadesAtBothArcEndsAndKeepsWrapping() {
+        api.memberships[A] = "Garden"
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
+        showScreen()
+        assertPicker("Garden")
+        picker().performClick()
+        val wheel = compose.onNodeWithTag("hibi-wheel-arc")
+        val space = compose.onNodeWithTag("hibi-space-$A").assertIsSelected()
+        val wheelOrigin = wheel.fetchSemanticsNode().boundsInRoot.topLeft
+        val initialCenter = space.fetchSemanticsNode().boundsInRoot.center - wheelOrigin
+        val radius = with(compose.density) { 152.dp.toPx() }
+        val dragRadius = with(compose.density) { 100.dp.toPx() }
+        val sampleRadius = radius - with(compose.density) { 14.dp.toPx() }
+        fun radial(angle: Int, distance: Float): Offset {
+            val radians = Math.toRadians(angle.toDouble())
+            return Offset(cos(radians).toFloat(), sin(radians).toFloat()) * distance
+        }
+        val pivot = initialCenter - radial(45, radius)
+        fun point(angle: Int) = pivot + radial(angle, dragRadius)
+        fun sample(angle: Int): Pair<Int, Int> = (pivot + radial(angle, sampleRadius)).let {
+            it.x.roundToInt() to it.y.roundToInt()
+        }
+        val initial = wheel.captureToImage().toPixelMap()
+        val (startX, startY) = sample(45)
+        val solid = initial[startX, startY]
+        fun checkOpacity(pointerAngle: Int, bubbleAngle: Int, opacity: Float) {
+            wheel.performTouchInput { moveTo(point(pointerAngle)) }
+            if (opacity == 1f) space.assertIsSelected() else space.assertDoesNotExist()
+            val (x, y) = sample(bubbleAngle)
+            val actual = wheel.captureToImage().toPixelMap()[x, y]
+            val expected = lerp(initial[x, y], solid, opacity)
+            assertEquals("red at $pointerAngle°", expected.red, actual.red, 0.08f)
+            assertEquals("green at $pointerAngle°", expected.green, actual.green, 0.08f)
+            assertEquals("blue at $pointerAngle°", expected.blue, actual.blue, 0.08f)
+        }
+        wheel.performTouchInput { down(point(45)) }
+        checkOpacity(80, 80, 1f)
+        checkOpacity(86, 86, 0.44f)
+        checkOpacity(90, 90, 0f)
+        checkOpacity(90, 0, 0f)
+        checkOpacity(94, 4, 0.44f)
+        checkOpacity(100, 10, 1f)
+        checkOpacity(94, 4, 0.44f)
+        checkOpacity(86, 86, 0.44f)
+        checkOpacity(80, 80, 1f)
+        wheel.performTouchInput {
+            moveTo(point(45))
+            up()
+        }
+
+        repeat(2) {
+            for ((start, end) in listOf(0 to 90, 90 to 0)) {
+                wheel.performTouchInput { swipe(start = point(start), end = point(end)) }
+                val center = space.assertIsSelected().fetchSemanticsNode().boundsInRoot.center - wheelOrigin
+                assertTrue((center - initialCenter).getDistance() <= 2f)
+            }
+        }
+        // Releasing mid-fade restores a usable touch target instead of leaving it hidden.
+        wheel.performTouchInput {
+            down(point(45))
+            moveTo(point(86))
+        }
+        space.assertDoesNotExist()
+        wheel.performTouchInput { up() }
+        space.assertIsSelected().assertIsDisplayed()
+    }
+
+    @Test fun wheelWrapKeepsMembershipSpacingWithoutMovingCommandsOrRefreshing() {
         api.memberships[A] = "Garden"
         api.memberships[B] = "Kitchen"
         api.shoppingFixture = true
@@ -1052,17 +1123,19 @@ class HibiSpacesTest {
         val space = compose.onNodeWithTag("hibi-space-$A").assertIsSelected()
         val other = compose.onNodeWithTag("hibi-space-$B").assertIsDisplayed()
         val create = compose.onNodeWithTag("hibi-space-create").assertIsDisplayed()
-        fun spaceCenter() = space.fetchSemanticsNode().boundsInRoot.center
-        fun gap() = (spaceCenter() - other.fetchSemanticsNode().boundsInRoot.center).getDistance()
-        val oldCenter = spaceCenter()
-        val oldCommand = create.fetchSemanticsNode().boundsInRoot.center
-        val oldGap = gap()
-        val dx = with(compose.density) { 52.dp.toPx() }
-        val dy = with(compose.density) { 40.dp.toPx() }
-        space.performTouchInput { swipe(start = center, end = center + Offset(-dx, dy)) }
-        space.assertIsDisplayed()
-        assertTrue((spaceCenter() - oldCenter).getDistance() > dy / 2)
-        assertEquals(oldGap, gap(), 2f)
+        fun centerOf(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+        val oldCommand = centerOf(create)
+        val initialGap = (centerOf(space) - centerOf(other)).getDistance()
+        repeat(2) {
+            val start = centerOf(space)
+            val neighbor = centerOf(other)
+            space.performTouchInput { swipe(start = center, end = center + (neighbor - start)) }
+            val moved = centerOf(space)
+            val wrapped = centerOf(other)
+            assertTrue("The two memberships exchange sides after crossing the seam",
+                (start.x - neighbor.x) * (moved.x - wrapped.x) < 0f)
+            assertEquals("The gap stays fixed in both directions", initialGap, (moved - wrapped).getDistance(), 2f)
+        }
         assertEquals(oldCommand, create.fetchSemanticsNode().boundsInRoot.center)
         pullShoppingRefresh()
         refreshIndicator().assertDoesNotExist()
