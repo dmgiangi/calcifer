@@ -97,10 +97,10 @@ password file only at pod start. Never log the decrypted data.
 
 Initial device ID: `therment-01`. Other IDs must be stable, unique, and contain
 no `/`, `+`, or `#`. Payloads are UTF-8; temperatures are degrees Celsius.
-The [Therment firmware](../therment/README.md) is maintained in this repository.
+The [Therment firmware](../app/therment/README.md) is maintained in this repository.
 The climate entity appeared in Home Assistant during migration; full physical
 control and sensor behavior still need acceptance. The OTA Update entity and its
-MQTT state schema are documented in [OTA operations](../therment/OTA.md).
+MQTT state schema are documented in [OTA operations](../app/therment/OTA.md).
 
 | Exact topic | Therment | Home Assistant | Payload and retain |
 | --- | --- | --- | --- |

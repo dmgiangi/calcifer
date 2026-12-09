@@ -125,7 +125,7 @@ identity:
 
 ### Isolated verification and paired rollout rehearsal
 
-From `authorization-server/`, use the offline Rust suite; the browser contract generates
+From `app/authorization-server/`, use the offline Rust suite; the browser contract generates
 passwords and salts in memory, uses a loopback Google fixture (including unavailable mode), and
 exercises code, PKCE, token and UserInfo requests. In a Linux user/network namespace with
 `unshare` and `ip`, run `unshare --user --map-root-user --net sh -ec 'ip link set lo up; cargo test --locked --offline'`
@@ -201,22 +201,22 @@ synthetic configuration and no Redis; the separate Redis contract exercises
 both roles with a disposable Redis container.
 
 ```sh
-(cd authorization-server && cargo build --locked --release --target x86_64-unknown-linux-gnu)
+(cd app/authorization-server && cargo build --locked --release --target x86_64-unknown-linux-gnu)
 docker buildx build --load --platform linux/amd64 --provenance=false \
-  -t calcifer-authorization-server-rust-candidate:0.2.0-rc.1 authorization-server
+  -t calcifer-authorization-server-rust-candidate:0.2.0-rc.1 app/authorization-server
 image_id=$(docker image inspect --format '{{.Id}}' calcifer-authorization-server-rust-candidate:0.2.0-rc.1)
-(cd authorization-server && AUTH_RUNTIME_IMAGE="$image_id" cargo test --locked --lib \
+(cd app/authorization-server && AUTH_RUNTIME_IMAGE="$image_id" cargo test --locked --lib \
   test_support::runtime_image::runtime_image -- --ignored --exact)
 ```
 
-Run `cargo test --locked` from `authorization-server/` for the unit and HTTP
+Run `cargo test --locked` from `app/authorization-server/` for the unit and HTTP
 contract suites. The focused Redis contract needs a local Docker daemon and
 uses the same pinned image as CI. Preload that image before running:
 
 ```sh
 redis_image=redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
 docker pull --platform linux/amd64 "$redis_image"
-(cd authorization-server && REDIS_IMAGE="$redis_image" cargo test --locked --lib \
+(cd app/authorization-server && REDIS_IMAGE="$redis_image" cargo test --locked --lib \
   test_support::redis_contract::redis_contract -- --ignored --exact)
 ```
 

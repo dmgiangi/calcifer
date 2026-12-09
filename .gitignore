@@ -1,16 +1,16 @@
 .venv
 .idea
 *.iml
-/authorization-server/target/
+/app/authorization-server/target/
 
 # Generated Python bytecode and local Therment host-test artifacts
 __pycache__/
 *.py[cod]
-/therment/tests/ota-policy/target/
+/app/therment/tests/ota-policy/target/
 
 tmp
 # Therment local credentials and generated ESP-IDF artifacts
-/therment/.wifi-credentials.toml
-/therment/.mqtt-credentials.toml
-/therment/target/
-/therment/.embuild/
+/app/therment/.wifi-credentials.toml
+/app/therment/.mqtt-credentials.toml
+/app/therment/target/
+/app/therment/.embuild/

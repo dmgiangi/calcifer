@@ -19,7 +19,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: app/hibi-backend
+        working-directory: app/hibi/backend
     env:
       VERSION: '0.1.0-shared-spaces.1'
       CRATE_VERSION: '0.1.0'

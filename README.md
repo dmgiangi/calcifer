@@ -11,9 +11,15 @@ All Kubernetes manifests live under [`clusters/`](clusters/). Shared application
 bases and their cluster overlays live in `clusters/apps/`; each cluster's Flux
 configuration selects the applicable overlay.
 
-## Therment firmware
+## Applications
 
-[`therment/`](therment/README.md) contains the ESP32 fermentation controller
+Application sources live under `app/`: [authorization server](app/authorization-server/),
+[Hibi Android](app/hibi/android/README.md), [Hibi backend](app/hibi/backend/OPERATIONS.md),
+and the [update utility](docs/update-operations.md).
+
+### Therment firmware
+
+[`app/therment/`](app/therment/README.md) contains the ESP32 fermentation controller
 firmware, build and flashing instructions, and local configuration templates.
 It connects over the Home LAN to the Mosquitto broker on `calcifer-home`; see
 the [MQTT operations guide](docs/zigbee2mqtt-operations.md#therment-lan-mqtt)

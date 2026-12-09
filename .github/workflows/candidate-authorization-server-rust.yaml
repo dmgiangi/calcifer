@@ -45,24 +45,24 @@ jobs:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
-          key: auth-rust-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('authorization-server/rust-toolchain.toml', 'authorization-server/Cargo.lock') }}
+          key: auth-rust-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/authorization-server/rust-toolchain.toml', 'app/authorization-server/Cargo.lock') }}
       - name: Cache compiled Rust dependencies (debug)
         id: compiled_debug
         uses: actions/cache@v4
         with:
           # Cargo 1.100 stores artifacts and fingerprints under the profile's build directory.
-          path: authorization-server/target/debug/build
-          key: auth-rust-compiled-v1-ubuntu24.04-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('authorization-server/rust-toolchain.toml', 'authorization-server/Cargo.toml', 'authorization-server/Cargo.lock') }}
+          path: app/authorization-server/target/debug/build
+          key: auth-rust-compiled-v1-ubuntu24.04-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/authorization-server/rust-toolchain.toml', 'app/authorization-server/Cargo.toml', 'app/authorization-server/Cargo.lock') }}
       - name: Run Rust unit and HTTP contract tests
-        working-directory: authorization-server
+        working-directory: app/authorization-server
         run: cargo test --locked
       - name: Check Cloud/Home Redis behavior
-        working-directory: authorization-server
+        working-directory: app/authorization-server
         run: |
           docker pull --platform linux/amd64 "$REDIS_IMAGE"
           cargo test --locked --lib test_support::redis_contract::redis_contract -- --ignored --exact
       - name: Rehearse both GitOps overlays (no apply)
-        working-directory: authorization-server
+        working-directory: app/authorization-server
         run: cargo test --locked --lib test_support::gitops::gitops_rehearsal -- --ignored --exact
       - name: Cache compiled Rust dependencies (release)
         id: compiled_release
@@ -70,21 +70,21 @@ jobs:
         with:
           # Proc macros and build scripts compile for the host even with --target.
           path: |
-            authorization-server/target/release/build
-            authorization-server/target/${{ env.TARGET }}/release/build
-          key: auth-rust-compiled-v1-ubuntu24.04-release-${{ runner.os }}-${{ runner.arch }}-${{ env.TARGET }}-${{ hashFiles('authorization-server/rust-toolchain.toml', 'authorization-server/Cargo.toml', 'authorization-server/Cargo.lock') }}
+            app/authorization-server/target/release/build
+            app/authorization-server/target/${{ env.TARGET }}/release/build
+          key: auth-rust-compiled-v1-ubuntu24.04-release-${{ runner.os }}-${{ runner.arch }}-${{ env.TARGET }}-${{ hashFiles('app/authorization-server/rust-toolchain.toml', 'app/authorization-server/Cargo.toml', 'app/authorization-server/Cargo.lock') }}
       - name: Build optimized linux/amd64 executable
-        working-directory: authorization-server
+        working-directory: app/authorization-server
         run: cargo build --locked --release --target "$TARGET"
       - name: Build linux/amd64 runtime image
         run: |
           ref="$IMAGE:$VERSION"
           # Export one runnable image, not an index with attestation manifests.
           docker buildx build --load --platform linux/amd64 --provenance=false \
-            --tag "$ref" authorization-server
+            --tag "$ref" app/authorization-server
           docker image inspect --format '{{.Id}}' "$ref" > "$RUNNER_TEMP/rust-image-id"
       - name: Smoke-test the exact runtime image
-        working-directory: authorization-server
+        working-directory: app/authorization-server
         run: |
           export AUTH_RUNTIME_IMAGE="$(cat "$RUNNER_TEMP/rust-image-id")"
           cargo test --locked --lib test_support::runtime_image::runtime_image -- --ignored --exact
@@ -124,9 +124,9 @@ jobs:
       # the exact runtime image has been built, checked and archived.
       - name: Exclude application outputs from the debug cache
         if: steps.compiled_debug.outputs.cache-hit != 'true'
-        working-directory: authorization-server
+        working-directory: app/authorization-server
         run: cargo clean --locked --offline -p calcifer-authorization-server --profile dev
       - name: Exclude application outputs from the release cache
         if: steps.compiled_release.outputs.cache-hit != 'true'
-        working-directory: authorization-server
+        working-directory: app/authorization-server
         run: cargo clean --locked --offline -p calcifer-authorization-server --release --target "$TARGET"

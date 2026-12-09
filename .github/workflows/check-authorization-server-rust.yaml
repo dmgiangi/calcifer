@@ -3,7 +3,7 @@ name: Check Rust authorization server
 on:
   pull_request:
     paths:
-      - 'authorization-server/**'
+      - 'app/authorization-server/**'
       - '.github/workflows/*-authorization-server-rust.yaml'
 
 permissions:
@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: authorization-server
+        working-directory: app/authorization-server
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,14 +26,14 @@ jobs:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
-          key: auth-rust-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('authorization-server/rust-toolchain.toml', 'authorization-server/Cargo.lock') }}
+          key: auth-rust-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/authorization-server/rust-toolchain.toml', 'app/authorization-server/Cargo.lock') }}
       - name: Cache compiled Rust dependencies (debug)
         id: compiled_debug
         uses: actions/cache@v4
         with:
           # Cargo 1.100 stores artifacts and fingerprints under the profile's build directory.
-          path: authorization-server/target/debug/build
-          key: auth-rust-compiled-v1-ubuntu24.04-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('authorization-server/rust-toolchain.toml', 'authorization-server/Cargo.toml', 'authorization-server/Cargo.lock') }}
+          path: app/authorization-server/target/debug/build
+          key: auth-rust-compiled-v1-ubuntu24.04-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/authorization-server/rust-toolchain.toml', 'app/authorization-server/Cargo.toml', 'app/authorization-server/Cargo.lock') }}
       - name: Run Rust unit and HTTP contract tests
         run: cargo test --locked
       - name: Exclude application outputs from the debug cache

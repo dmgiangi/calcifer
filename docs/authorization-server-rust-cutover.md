@@ -13,7 +13,7 @@ history remain available for audit.
 
 ## 1. Offline render rehearsal for Rust releases
 
-From `authorization-server/`, use the pinned Rust toolchain and `kubectl` with
+From `app/authorization-server/`, use the pinned Rust toolchain and `kubectl` with
 Kustomize support. This test uses a synthetic digest by default:
 
 `cargo test --locked --lib test_support::gitops::gitops_rehearsal -- --ignored --exact`
@@ -50,7 +50,7 @@ Git (`1925f7c` for 0.2.4); no Java source or build is needed for rollback.
 
 To rehearse one-edge rollback on a local Linux Docker host, preload the pinned
 Java and Redis images, set `AUTH_ROLLBACK_IMAGE` to the full Java digest
-reference, and from `authorization-server/` run:
+reference, and from `app/authorization-server/` run:
 
 `cargo test --locked --lib test_support::redis_contract::mixed_edge_rollback -- --ignored --exact`
 
