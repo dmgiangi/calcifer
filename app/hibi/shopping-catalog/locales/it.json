@@ -142,5 +142,11 @@
       "Mirtilli rossi",
       "Cranberry"
     ]
+  },
+  "cucumber": {
+    "name": "Cetriolo",
+    "aliases": [
+      "Cetrioli"
+    ]
   }
 }

@@ -142,5 +142,11 @@
     "aliases": [
       "Cranberry"
     ]
+  },
+  "cucumber": {
+    "name": "Cucumber",
+    "aliases": [
+      "Cucumbers"
+    ]
   }
 }
