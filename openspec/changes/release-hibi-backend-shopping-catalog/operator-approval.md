@@ -17,7 +17,7 @@
 | Archive and backups | Approved scope: archive removed items privately, without scheduled expiry or purge in this release. The application schema owner writes the archive; the existing backup role can dump it but not write it. Recovery uses the existing authorized operator procedure. No new access grants, member-facing archive, or purge endpoint. Existing rotation of seven encrypted daily snapshots is unchanged and does not expire live archive rows. |
 | Offline Cloud render | Passed for the inactive `catalog-image-release` and `catalog-maintenance` components: catalog GET-only, `Recreate`, unchanged pod template and network policy, existing route protections, and no catalog volume. No active Cloud or Home overlay changed. |
 | Recent Cloud backup | **Pre-migration restore passed.** Read-only CronJob status showed success at `2026-12-10T02:30:11Z`. On 2026-12-10 the temporary Job `hibi-restore-check-cadf9c2f` completed after verifying a less-than-24-hour Hibi snapshot: Restic data verification, archive SHA-256 check, restored SQLx ledger `1,2,3`, Shopping tables and their relationship, and read-only backup role. Repeat if the restore evidence is stale by activation. The post-migration restore with archive and registry is a separate check. |
-| Activation | Passed for task 3.3; see the production record below. Detailed read-only HTTPS acceptance remains task 3.4. |
+| Activation and HTTPS acceptance | Passed for tasks 3.3 and 3.4; see the production records below. |
 
 ## Backup verification scope for 3.2
 
@@ -32,4 +32,17 @@
 - The pre-migration backup verification was still under 24 hours old. Commit `0a8c040` activated maintenance; the live rule was verified before database access was revoked. The legacy digest `sha256:7b8782e8de5498ed584ed85254b6bc922dcab9b33d7d88dc3382d33c28c724b0` had no active database sessions and no `CONNECT`. Commit `5586077` pinned the published image at zero replicas; both database access and Shopping ingress stayed fenced while all legacy pods drained. Changing to `Recreate` required atomically replacing the old live strategy object once to clear its defaulted `rollingUpdate` field; Flux then accepted the Git configuration.
 - With no legacy workload remaining, PostgreSQL `CONNECT` was restored and commit `eab74c2` started the new digest behind maintenance. The ready pod ran that exact image, SQLx migrations `1,2,3,4,5` were successful, Shopping table counts matched the fenced baseline, the archive remained readable but not writable by the backup role, and catalog revision `1` registered four assets. The pod's manifest bytes matched SHA-256 `6c28631220e38695c8b8701c5ad932288ea5340d72655b471ac82a7508f984eb`.
 - Commit `ab0bd96e3dbed6aa774ac58721354f15ffcb213e` restored Shopping routing and exposed GET-only catalog routes. Flux applied it, the public HTTPS manifest matched the same digest, and unauthenticated spaces access returned `401`. No production shopping writes were used as probes.
-- Recovery target: keep the verified auditing digest and use forward recovery. Restore earlier catalog contents only in a new higher revision behind maintenance. The pre-audit digest is not an allowed rollback after migration. The detailed public HTTPS/ETag and asset acceptance is task 3.4; confirm a post-migration backup containing the archive and registry separately.
+- Recovery target: keep the verified auditing digest and use forward recovery. Restore earlier catalog contents only in a new higher revision behind maintenance. The pre-audit digest is not an allowed rollback after migration.
+
+## Live HTTPS acceptance (3.4)
+
+Passed on 2026-12-10 using normal HTTPS certificate validation and no production writes. Flux `hibi` was Ready; the ready pod was running the exact published digest `sha256:cdf9571c7287c5ffc557268d617c509690d491ccaf1c45ccd7d97d30e10cfe1d`.
+
+| Check | Observed result |
+| --- | --- |
+| Shopping catalog manifest | Revision `1`, format `1`, `200`, exact SHA-256 `6c28631220e38695c8b8701c5ad932288ea5340d72655b471ac82a7508f984eb`. Matching ETag returned bodyless `304`; a stale ETag returned the same manifest with `200`. |
+| All four catalog assets | Exact original bytes and manifest SHA-256 for product JSON, both locale JSON files, and the bread SVG; expected JSON/SVG content types, `nosniff`, and immutable caching. The edge denied HEAD on manifest and asset routes. |
+| Catalog errors | Missing selector `400`; unsupported format and unknown hash `404`. Each returned the defined error code with `no-store`. |
+| Existing routes | Italian and English Android localization matched source bytes and both revalidated to `304`; unauthenticated Shopping, spaces and time returned `401`; App Links returned `200`; health and OAuth callback remained private (`404`). |
+| Mutation and forward recovery | No production mutation probe. Audit, archive and forward recovery passed in the isolated rehearsal against this exact published image. Never restore the pre-audit digest; republish earlier catalog bytes under a higher revision when needed. |
+| APK and backup | The release workflow had only a backend publication job; no APK was built or published as part of this rollout. The scheduled post-migration backup and a subsequent isolated restore to verify the new archive and registry are follow-up operational checks, not part of this read-only HTTPS acceptance. |
