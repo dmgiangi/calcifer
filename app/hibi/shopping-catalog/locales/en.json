@@ -98,5 +98,11 @@
     "aliases": [
       "stalk celery"
     ]
+  },
+  "cherries": {
+    "name": "Cherries",
+    "aliases": [
+      "Cherry"
+    ]
   }
 }

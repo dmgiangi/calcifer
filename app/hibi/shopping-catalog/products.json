@@ -478,6 +478,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "cherries",
+      "iconId": "cherries",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
