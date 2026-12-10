@@ -344,6 +344,36 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "blueberries",
+      "iconId": "blueberries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

@@ -73,5 +73,11 @@
       "Mora",
       "More di rovo"
     ]
+  },
+  "blueberries": {
+    "name": "Mirtilli",
+    "aliases": [
+      "Mirtilli blu"
+    ]
   }
 }

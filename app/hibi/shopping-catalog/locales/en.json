@@ -77,5 +77,11 @@
     "aliases": [
       "Blackberry"
     ]
+  },
+  "blueberries": {
+    "name": "Blueberries",
+    "aliases": [
+      "Blueberry"
+    ]
   }
 }
