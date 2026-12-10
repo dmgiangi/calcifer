@@ -135,5 +135,12 @@
       "zucchine",
       "zucchino"
     ]
+  },
+  "cranberries": {
+    "name": "Mirtilli rossi americani",
+    "aliases": [
+      "Mirtilli rossi",
+      "Cranberry"
+    ]
   }
 }

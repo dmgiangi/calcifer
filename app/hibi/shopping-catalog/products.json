@@ -634,6 +634,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "cranberries",
+      "iconId": "cranberries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 340,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
