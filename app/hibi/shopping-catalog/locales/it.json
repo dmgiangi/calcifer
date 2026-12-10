@@ -32,5 +32,11 @@
       "asparago",
       "asparagi freschi"
     ]
+  },
+  "aubergine": {
+    "name": "Melanzana",
+    "aliases": [
+      "Melanzane"
+    ]
   }
 }

@@ -32,5 +32,13 @@
       "asparagus spears",
       "fresh asparagus"
     ]
+  },
+  "aubergine": {
+    "name": "Aubergine",
+    "aliases": [
+      "Eggplant",
+      "Aubergines",
+      "Eggplants"
+    ]
   }
 }
