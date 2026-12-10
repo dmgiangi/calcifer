@@ -4,7 +4,7 @@ metadata:
   name: hibi-backend
   namespace: hibi
 spec:
-  replicas: 1
+  replicas: 0
   # Catalog revisions reconcile against PostgreSQL at startup; do not mix revisions.
   strategy:
     type: Recreate
