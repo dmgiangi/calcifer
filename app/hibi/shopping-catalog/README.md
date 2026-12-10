@@ -46,8 +46,34 @@ The validator uses only the Python 3 standard library. It exits `0` for a
 valid bundle and nonzero for an invalid one, reporting the affected file and
 location on standard error. It does not modify the candidate or publish it.
 
-Run the module tests with
-`python3 -m unittest discover -s app/hibi/shopping-catalog -v`.
+Run the standalone validator tests with
+`python3 -m unittest discover -s app/hibi/shopping-catalog -p test_validate.py -v`.
+
+## Generating products
+
+Install Python 3.11+, uv, and the system Cairo shared library. From this
+directory run `uv sync --locked` and `uv run --locked python -m unittest
+discover -v`. The initial input is `product-list.txt` and `processing.csv`
+starts with Carrots. Add one name per line to the input and commit it on a
+dedicated branch before running. CSV state is maintained by the generator;
+product keys cannot collide with existing IDs. Names are curated manually,
+and the generator does not detect synonymous products.
+
+Set `SHOPPING_CATALOG_OPENROUTER_APY_KEY` in the process environment without
+placing its value in Git. From a clean worktree on a dedicated branch run
+`uv run --locked shopping-catalog`. `--svg-model`, `--vision-model`,
+`--metadata-model`, and `--attempts` override the defaults; see `--help`.
+The generator uses Gemini 3.1 Flash Lite for SVG and GPT-5.4 Mini for visual
+recognition and metadata. Calls consume OpenRouter credits: actual cost depends
+on prompts, model prices and retries. Inspect the first Carrots result before
+adding the remaining input. A complete product and its CSV state are committed
+together; the command never pushes. The process uses a repository-wide lock.
+
+If the process stops with a dirty worktree, inspect `git status` and the diff,
+then explicitly finish or revert only the changes you own before retrying.
+Do not blindly reset a worktree containing other people's changes. Failed model
+attempts are reported and retried on the next run. Do not publish the catalog
+until the revision and release process below has been completed.
 
 ## Releasing a catalog update
 
