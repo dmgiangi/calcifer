@@ -504,6 +504,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "cherry-tomatoes",
+      "iconId": "cherry-tomatoes",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        }
+      ]
     }
   ]
 }

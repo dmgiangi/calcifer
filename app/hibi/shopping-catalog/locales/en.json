@@ -104,5 +104,11 @@
     "aliases": [
       "Cherry"
     ]
+  },
+  "cherry-tomatoes": {
+    "name": "Cherry tomatoes",
+    "aliases": [
+      "Cherry tomato"
+    ]
   }
 }
