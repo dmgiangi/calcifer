@@ -127,7 +127,7 @@ def build_candidate(root, candidate, name, product_id, api_key, args):
     try:
         validator.check_svg(icon)
         # currentColor has no host CSS when rendered independently.
-        rendered = cairosvg.svg2png(bytestring=icon.read_bytes(), output_width=256, output_height=256)
+        rendered = cairosvg.svg2png(bytestring=icon.read_bytes(), output_width=256, output_height=256, background_color='white')
     except Exception as exc:
         raise CatalogError(f'Invalid or unrenderable SVG ({type(exc).__name__})') from None
     encoded = base64.b64encode(rendered).decode('ascii')

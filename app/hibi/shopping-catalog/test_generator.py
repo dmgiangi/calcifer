@@ -1,5 +1,7 @@
 import csv
 import fcntl
+import base64
+import io
 import json
 import os
 import shutil
@@ -56,7 +58,14 @@ class GeneratorTests(unittest.TestCase):
     def test_commit_and_restart(self):
         responses = [SVG, json.dumps({'object': 'carrots'}), json.dumps(META)]
         validator = gen.load_validator()
-        with patch.object(gen, 'ROOT', self.root), patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'api_request', side_effect=responses), patch.dict(os.environ, {gen.KEY: 'secret'}):
+        def fake_api(key, model, content, structured=False):
+            if model == 'vision':
+                from PIL import Image
+                encoded = content[1]['image_url']['url'].split(',', 1)[1]
+                preview = Image.open(io.BytesIO(base64.b64decode(encoded))).convert('RGB')
+                self.assertEqual(preview.getpixel((0, 0)), (255, 255, 255))
+            return responses.pop(0)
+        with patch.object(gen, 'ROOT', self.root), patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'api_request', side_effect=fake_api), patch.dict(os.environ, {gen.KEY: 'secret'}):
             gen.run(self.args)
             gen.run(self.args)
         self.assertEqual(git(self.repo, 'rev-list', '--count', 'HEAD'), '2')
