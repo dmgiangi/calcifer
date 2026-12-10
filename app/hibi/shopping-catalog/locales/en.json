@@ -40,5 +40,11 @@
       "Aubergines",
       "Eggplants"
     ]
+  },
+  "avocado": {
+    "name": "Avocado",
+    "aliases": [
+      "Avocados"
+    ]
   }
 }
