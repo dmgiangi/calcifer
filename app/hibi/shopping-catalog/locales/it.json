@@ -164,5 +164,8 @@
       "Fico",
       "Fichi freschi"
     ]
+  },
+  "fruit": {
+    "name": "Frutta"
   }
 }

@@ -167,5 +167,8 @@
       "Fig",
       "Fresh figs"
     ]
+  },
+  "fruit": {
+    "name": "Fruit"
   }
 }
