@@ -51,4 +51,11 @@ Passed on 2026-12-10 using normal HTTPS certificate validation and no production
 
 With the active digest on disposable PostgreSQL, preserving the manifest row while removing an asset registration and its audit lookup left startup healthy, but the listed asset returned `404` and the lookup remained missing. This failure was reproduced only in the fixture; the initial read-only production acceptance above remains valid for the intact registry.
 
-The local fix restores missing registry rows from the verified package in one transaction, rejects conflicting registrations without partial changes, and delays listening until reconciliation succeeds. This fix is not deployed. Task 3.5 tracks validation of the corrected image and approval for another rollout before sync and archive.
+The fix restores missing registry rows from the verified package in one transaction, rejects conflicting registrations without partial changes, and delays listening until reconciliation succeeds.
+
+### Corrected image verification (3.5, pre-promotion)
+
+- [Publication workflow 48559380768](https://github.com/dmgiangi/calcifer/actions/runs/48559380768) passed for `0.1.0-android-localization.3`, built from `e92f59745773d872baf98a727bdf038539e12fba`. Anonymous GHCR verification confirmed the single `linux/amd64` image `ghcr.io/dmgiangi/hibi-backend@sha256:b818c33f617c5ae3eb37c8acb86754cae14c33f0fe0a93de337e53d08ecc63d1`, with matching source and version labels.
+- The extracted revision-1 manifest retained its exact SHA-256 `6c28631220e38695c8b8701c5ad932288ea5340d72655b471ac82a7508f984eb`; all four packaged assets matched their registered SHA-256 values and the source bytes.
+- The disposable PostgreSQL and Traefik rehearsal ran against that exact published image. A conflicting registration stopped startup without changing the registry. Once the conflict was removed, startup rebuilt the missing asset registration and lookup exactly, the manifest and assets were served over fixture HTTPS, and the Shopping archive was unchanged. The older-backup recovery, both fences, and higher-revision rollback rehearsal also passed.
+- No production mutation, deployment or APK release occurred. Cloud promotion and post-rollout HTTPS acceptance remain open and require explicit approval before sync and archive.
