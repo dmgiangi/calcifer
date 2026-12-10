@@ -4,8 +4,5 @@
     - kind: Rule
       # Hibi owns API authorization; keep operational paths private and catalogs GET-only.
       match: >-
-        Host(`hibi.calcifer.tech`)
-        && !(Path(`/healthz`) || PathPrefix(`/healthz/`) || Path(`/oauth2/callback`) || PathPrefix(`/oauth2/callback/`))
-        && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`) || Path(`/.well-known/assetlinks.json`)
-        || Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)))
+        Host(`hibi.calcifer.tech`) && !(Path(`/healthz`) || PathPrefix(`/healthz/`) || Path(`/oauth2/callback`) || PathPrefix(`/oauth2/callback/`)) && !(Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)) && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`) || Path(`/.well-known/assetlinks.json`) || PathRegexp(`^/api/v1/spaces/[^/]+/shopping(/|$)`)))
       services: [{name: hibi-backend, port: 8081}]
