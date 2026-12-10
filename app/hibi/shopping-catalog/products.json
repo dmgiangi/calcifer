@@ -842,6 +842,28 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "grapes",
+      "iconId": "grapes",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

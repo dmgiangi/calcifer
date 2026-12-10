@@ -179,5 +179,11 @@
     "aliases": [
       "Radice di zenzero"
     ]
+  },
+  "grapes": {
+    "name": "Uva",
+    "aliases": [
+      "uva da tavola"
+    ]
   }
 }

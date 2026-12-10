@@ -182,5 +182,12 @@
     "aliases": [
       "Ginger root"
     ]
+  },
+  "grapes": {
+    "name": "Grapes",
+    "aliases": [
+      "grape",
+      "table grapes"
+    ]
   }
 }
