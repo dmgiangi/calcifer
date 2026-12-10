@@ -9,6 +9,8 @@ RUN test "$TARGETARCH" = amd64 \
         --home-dir /nonexistent --shell /usr/sbin/nologin nonroot
 
 COPY --chmod=0555 target/x86_64-unknown-linux-gnu/release/hibi-backend /usr/local/bin/hibi-backend
+COPY target/shopping-catalog-image/ /usr/share/hibi/shopping-catalog/
+ENV HIBI_CATALOG_IMAGE_DIR=/usr/share/hibi/shopping-catalog
 EXPOSE 8081
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/hibi-backend"]

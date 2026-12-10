@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hibi-backend
+  namespace: hibi
+spec:
+  template:
+    spec:
+      containers:
+        - name: hibi-backend
+          env:
+            - name: HIBI_CATALOG_OBJECT_DIR
+              value: /var/lib/hibi-catalog/objects
+          volumeMounts:
+            - name: shopping-catalog-objects
+              mountPath: /var/lib/hibi-catalog/objects
+              readOnly: true
+      volumes:
+        - name: shopping-catalog-objects
+          persistentVolumeClaim:
+            claimName: hibi-shopping-catalog-objects
+            readOnly: true

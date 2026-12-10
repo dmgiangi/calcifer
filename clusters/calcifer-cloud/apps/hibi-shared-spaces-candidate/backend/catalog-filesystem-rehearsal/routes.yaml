@@ -1,0 +1,7 @@
+- op: replace
+  path: /spec/routes/0/match
+  value: >-
+    Host(`hibi.calcifer.tech`)
+    && !(Path(`/healthz`) || PathPrefix(`/healthz/`) || Path(`/oauth2/callback`) || PathPrefix(`/oauth2/callback/`))
+    && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`) || Path(`/.well-known/assetlinks.json`)
+    || Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)))

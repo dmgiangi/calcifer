@@ -22,7 +22,7 @@ jobs:
         working-directory: app/hibi/backend
     env:
       # Increment the final component for each new immutable backend image.
-      VERSION: '0.1.0-android-localization.1'
+      VERSION: '0.1.0-android-localization.2'
       CRATE_VERSION: '0.1.0'
       TARGET: x86_64-unknown-linux-gnu
       IMAGE_REPO: ghcr.io/dmgiangi/hibi-backend
@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Validate the catalog pair against the published source
+      - name: Validate localization and pack Shopping against the published image
         run: |
           prefix=0.1.0-android-localization.
           sequence=${VERSION#"$prefix"}
@@ -52,10 +52,7 @@ jobs:
               "ERROR: $image: not found"|"ERROR: $image: manifest unknown"|"ERROR: $image: manifest unknown: manifest unknown") ;;
               *) echo 'Could not confirm that the current GHCR tag is unused.' >&2; exit 1 ;;
             esac
-            if [[ "$sequence" == 1 ]]; then
-              python3 ../localization/validate.py --first-publication | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
+            (( sequence >= 2 )) || { echo 'Shopping image version precedes its first release.' >&2; exit 1; }
             baseline="$prefix$((sequence - 1))"
             published=$(resolve_digest "$baseline") || {
               echo 'Could not resolve the required predecessor GHCR tag.' >&2; exit 1;
@@ -85,6 +82,24 @@ jobs:
             echo 'Published baseline image is missing matching source provenance.' >&2; exit 1;
           }
           python3 ../localization/validate.py --published-source "$source"
+          package=target/shopping-catalog-image
+          if [[ "$baseline" == "${prefix}1" && "$sequence" == 2 ]]; then
+            [[ "$published" == 'sha256:7b8782e8de5498ed584ed85254b6bc922dcab9b33d7d88dc3382d33c28c724b0' ]] || {
+              echo 'Shopping bootstrap predecessor is not the reviewed legacy image.' >&2; exit 1;
+            }
+            python3 -B pack-shopping-catalog.py --output "$package" --first-publication
+          else
+            # Read the actual manifests from the immutable baseline, not a deployed tag or a DB backup.
+            docker pull --platform linux/amd64 "$pinned" >/dev/null 2>"$registry_error" || {
+              echo 'Could not pull the required Shopping predecessor.' >&2; exit 1;
+            }
+            previous=$(docker create --pull=never "$pinned")
+            trap 'docker rm -v "$previous" >/dev/null' EXIT
+            docker cp "$previous:/usr/share/hibi/shopping-catalog/manifests" "$registry_config/manifests" || {
+              echo 'Could not read the required Shopping predecessor manifests.' >&2; exit 1;
+            }
+            python3 -B pack-shopping-catalog.py --output "$package" --previous-manifests "$registry_config/manifests"
+          fi
           printf 'Catalog baseline: `%s` from `%s` (source `%s`)\n' "$baseline" "$pinned" "$source" >> "$GITHUB_STEP_SUMMARY"
       - name: Test and compile the locked linux/amd64 release
         run: |

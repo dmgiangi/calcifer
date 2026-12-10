@@ -48,3 +48,13 @@ location on standard error. It does not modify the candidate or publish it.
 
 Run the module tests with
 `python3 -m unittest discover -s app/hibi/shopping-catalog -v`.
+
+## Releasing a catalog update
+
+The backend image ships the catalog; the Android APK does not need to be rebuilt.
+For a content update, copy the exact payload files of the current revision to
+`history/<revision>/`, edit the current payload, and increase `revision.txt`.
+Keep all prior snapshots unchanged, even when rolling back to older content.
+Neither `revision.txt` nor `history/` changes the v1 bundle format sent to phones.
+The [backend release runbook](../backend/OPERATIONS.md#shopping-catalog-release-candidate-not-approved-for-activation)
+explains how the workflow compares against the last published image.

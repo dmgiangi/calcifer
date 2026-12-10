@@ -66,6 +66,48 @@ for ((attempt=0; attempt<30; attempt++)); do
         echo "Public $locale catalog response did not match the source bytes." >&2; exit 1;
       }
     done
+    python3 -B - "$address" "$backend_dir/target/shopping-catalog-image" <<'PY'
+import hashlib
+import http.client
+import json
+from pathlib import Path
+import sys
+
+address, package = sys.argv[1], Path(sys.argv[2])
+root = '/api/v1/shopping/catalog'
+
+
+def request(path, headers=None):
+    connection = http.client.HTTPConnection(address, timeout=3)
+    try:
+        connection.request('GET', root + path, headers=headers or {})
+        response = connection.getresponse()
+        return response.status, response.getheaders(), response.read()
+    finally:
+        connection.close()
+
+
+manifests = sorted((package / 'manifests').glob('*.json'), key=lambda path: int(path.stem))
+assert manifests, 'Missing packaged manifest'
+latest = {}
+for path in manifests:
+    body = path.read_bytes()
+    manifest = json.loads(body)
+    latest[manifest['schemaVersion']] = body
+    for entry in manifest['files']:
+        digest = entry['sha256']
+        status, headers, served = request('/files/' + digest)
+        assert status == 200 and served == (package / 'objects' / digest).read_bytes()
+        assert hashlib.sha256(served).hexdigest() == digest
+        assert dict(headers)['cache-control'] == 'public, max-age=31536000, immutable'
+for version, body in latest.items():
+    path = '/manifest?schemaVersion=' + str(version)
+    etag = '"sha256-' + hashlib.sha256(body).hexdigest() + '"'
+    status, headers, served = request(path)
+    assert status == 200 and served == body and dict(headers)['etag'] == etag
+    status, headers, served = request(path, {'If-None-Match': etag})
+    assert status == 304 and served == b'' and dict(headers)['etag'] == etag
+PY
     migrated=$("${docker_local[@]}" exec "$database" psql -XAt -U postgres -d postgres -c "SELECT to_regclass('public.space_memberships') IS NOT NULL")
     [[ "$migrated" == t ]] || { echo 'Hibi became ready without its PostgreSQL schema.' >&2; exit 1; }
     echo 'Smoke passed: PostgreSQL schema installed, public catalogs match, health returned 204, and protected endpoints returned 401.'

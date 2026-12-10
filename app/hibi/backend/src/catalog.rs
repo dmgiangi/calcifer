@@ -74,11 +74,24 @@ fn locale(uri: &Uri) -> Result<String, StatusCode> {
     Ok(query.locale)
 }
 
-fn matches_validator(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn matches_validator(headers: &HeaderMap, etag: &str) -> bool {
     headers.get_all(header::IF_NONE_MATCH).iter().any(|value| {
-        let value = value.as_bytes();
-        value.trim_ascii() == b"*"
-            || value.split(|b| *b == b',').any(|candidate| {
+        let value = value.as_bytes().trim_ascii();
+        if value == b"*" {
+            return true;
+        }
+        // A comma inside an opaque entity tag is not a list separator.
+        let mut quoted = false;
+        value
+            .split(|byte| match byte {
+                b'"' => {
+                    quoted = !quoted;
+                    false
+                }
+                b',' => !quoted,
+                _ => false,
+            })
+            .any(|candidate| {
                 let candidate = candidate.trim_ascii();
                 candidate.strip_prefix(b"W/").unwrap_or(candidate) == etag.as_bytes()
             })

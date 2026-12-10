@@ -38,6 +38,15 @@
       "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=2", "status": 404,
       "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "catalog_not_found"}
     },
+    "catalogManifestMissingStore": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=1", "status": 503,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "catalog_unavailable"}
+    },
+    "catalogManifestMissingFileConditional": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=1",
+      "requestHeaders": {"If-None-Match": "\"catalog-v1-41\""}, "status": 503,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "catalog_unavailable"}
+    },
     "catalogProducts": {
       "operationId": "getCatalogFile", "pathParameters": {"sha256": "b970190a060ebceeeae06fbaab7f528e3b6e3967627d29bc23dc0161f83da96c"}, "status": 200,
       "responseHeaders": {"Cache-Control": "public, max-age=31536000, immutable"}, "responseMediaType": "application/json",
@@ -61,6 +70,10 @@
     "catalogUnpublishedFile": {
       "operationId": "getCatalogFile", "pathParameters": {"sha256": "0000000000000000000000000000000000000000000000000000000000000000"}, "status": 404,
       "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "catalog_not_found"}
+    },
+    "catalogPublishedFileUnavailable": {
+      "operationId": "getCatalogFile", "pathParameters": {"sha256": "682a6f215acc954881d8daefe7a10e2133386c6b0cf7dbe296e16fa13311cd04"}, "status": 503,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "catalog_unavailable"}
     },
     "itemWithCatalogPreset": {
       "operationId": "createItem", "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"}, "status": 201,
@@ -154,16 +167,17 @@
         ],
         "responses": {
           "200": {
-            "description": "UTF-8 JSON of the selected active publication. Hash each asset's original bytes, not reserialized JSON or XML.",
+            "description": "UTF-8 JSON of the selected active publication with all referenced objects readable. Hash each asset's original bytes, not reserialized JSON or XML.",
             "headers": {"ETag": {"$ref": "#/components/headers/CatalogManifestETag"}, "Cache-Control": {"$ref": "#/components/headers/CatalogManifestCache"}},
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogManifest"}}}
           },
           "304": {
-            "description": "The selected representation matches If-None-Match. No body; return the same ETag and caching policy as for 200.",
+            "description": "The selected representation matches If-None-Match and its referenced objects are readable. No body; return the same ETag and caching policy as for 200.",
             "headers": {"ETag": {"$ref": "#/components/headers/CatalogManifestETag"}, "Cache-Control": {"$ref": "#/components/headers/CatalogManifestCache"}}
           },
           "400": {"$ref": "#/components/responses/InvalidCatalogSelector"},
-          "404": {"$ref": "#/components/responses/CatalogNotFound"}
+          "404": {"$ref": "#/components/responses/CatalogNotFound"},
+          "503": {"$ref": "#/components/responses/CatalogUnavailable"}
         }
       }
     },
@@ -183,7 +197,8 @@
               "image/svg+xml": {"schema": {"type": "string", "description": "The on-disk v1 SVG dialect is specified in OpenSpec."}}
             }
           },
-          "404": {"$ref": "#/components/responses/CatalogNotFound"}
+          "404": {"$ref": "#/components/responses/CatalogNotFound"},
+          "503": {"$ref": "#/components/responses/CatalogUnavailable"}
         }
       }
     }
@@ -289,6 +304,11 @@
         "description": "No active publication for the requested format, or no published file for the requested digest. Malformed digest paths are also treated as not found.",
         "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "const": "no-store"}}},
         "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "catalog_not_found"}}}}}
+      },
+      "CatalogUnavailable": {
+        "description": "The catalog registry is unavailable, a selected manifest cannot be advertised with all its referenced objects readable, or a published file cannot be read and verified. This applies even to a matching conditional request.",
+        "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "const": "no-store"}}},
+        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "catalog_unavailable"}}}}}
       },
       "Unauthorized": {
         "description": "Bearer access token missing or invalid",

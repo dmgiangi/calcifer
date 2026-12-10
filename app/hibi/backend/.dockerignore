@@ -3,3 +3,5 @@
 !target/x86_64-unknown-linux-gnu/
 !target/x86_64-unknown-linux-gnu/release/
 !target/x86_64-unknown-linux-gnu/release/hibi-backend
+!target/shopping-catalog-image/
+!target/shopping-catalog-image/**

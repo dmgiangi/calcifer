@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Offline review only. Promote the verified digest separately in the active Flux overlay.
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: hibi-backend
+      namespace: hibi
+    patch: |-
+      - op: add
+        path: /spec/strategy
+        value:
+          type: Recreate
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: hibi-backend
+      namespace: hibi
+    patch: |-
+      - op: replace
+        path: /spec/routes/0/match
+        value: >-
+          Host(`hibi.calcifer.tech`)
+          && !(Path(`/healthz`) || PathPrefix(`/healthz/`) || Path(`/oauth2/callback`) || PathPrefix(`/oauth2/callback/`))
+          && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`) || Path(`/.well-known/assetlinks.json`)
+          || Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)))

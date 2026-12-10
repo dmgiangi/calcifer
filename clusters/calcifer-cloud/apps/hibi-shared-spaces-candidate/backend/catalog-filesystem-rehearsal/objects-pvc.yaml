@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hibi-shopping-catalog-objects
+  namespace: hibi
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadWriteOnce]
+  # Reuse Hibi's retained local-path provisioner, not the PostgreSQL claim.
+  storageClassName: hibi-postgres-local-retain
+  resources:
+    requests:
+      storage: 1Gi

@@ -72,7 +72,15 @@ mod tests {
                 .fetch_all(&fresh)
                 .await
                 .unwrap();
-        assert_eq!(versions, [1, 2, 3]);
+        assert_eq!(versions, [1, 2, 3, 4, 5]);
+        // The previous Shopping binary uses the same startup gate with only these entries.
+        let pre_audit = Migrator::with_migrations(MIGRATOR.iter().take(3).cloned().collect());
+        assert!(matches!(
+            pre_audit.run(&fresh).await,
+            Err(sqlx::migrate::MigrateError::VersionMissing(4 | 5))
+        ));
+        // SQLx can retain the advisory lock on a failed pooled migration.
+        fresh.close().await;
 
         let upgrade = open(options.clone().options([("search_path", "hibi_upgrade")]))
             .await
@@ -90,7 +98,34 @@ mod tests {
         .fetch_one(&upgrade)
         .await
         .unwrap();
+        MIGRATOR.run_to(3, &upgrade).await.unwrap();
+        let item: sqlx::types::Uuid = sqlx::query_scalar(
+            "WITH cart AS (INSERT INTO shopping_carts (space_id, name) VALUES ($1, 'Market') RETURNING id) \
+             INSERT INTO shopping_items (cart_id, name, quantity, note, created_at) \
+             SELECT id, 'Old item', '1 piece', 'Old note', '2025-02-03T04:05:06Z' FROM cart RETURNING id",
+        )
+        .bind(space)
+        .fetch_one(&upgrade)
+        .await
+        .unwrap();
         migrate(&upgrade).await.unwrap();
+        let preserved_item: (String, String, String, bool, Option<sqlx::types::Uuid>) = sqlx::query_as(
+            "SELECT name, quantity, note, created_at = '2025-02-03T04:05:06Z', created_by FROM shopping_items WHERE id = $1",
+        )
+        .bind(item)
+        .fetch_one(&upgrade)
+        .await
+        .unwrap();
+        assert_eq!(
+            preserved_item,
+            (
+                "Old item".into(),
+                "1 piece".into(),
+                "Old note".into(),
+                true,
+                None
+            )
+        );
         let preserved: sqlx::types::Uuid = sqlx::query_scalar("SELECT id FROM accounts")
             .fetch_one(&upgrade)
             .await

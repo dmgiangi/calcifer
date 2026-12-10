@@ -2,6 +2,7 @@ use super::{
     Api, ApiError,
     spaces::{is_member, lock_space},
 };
+use crate::shopping_catalog::audit;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
@@ -9,7 +10,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Value, json, value::RawValue};
 use sqlx::{Postgres, Transaction, types::Uuid};
 use std::collections::HashMap;
 
@@ -45,6 +46,13 @@ struct ItemInput {
     name: String,
     quantity: Option<String>,
     note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OptionalContext<'a> {
+    #[serde(borrow)]
+    catalog_context: Option<&'a RawValue>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -87,7 +95,7 @@ async fn locked_member_space(
     api: &Api,
     headers: &HeaderMap,
     space: &str,
-) -> Result<(Transaction<'static, Postgres>, Uuid), ApiError> {
+) -> Result<(Transaction<'static, Postgres>, Uuid, Uuid), ApiError> {
     let account = api.account(headers).await?;
     let space = resource_id(space)?;
     let mut tx = api.pool.begin().await?;
@@ -101,7 +109,7 @@ async fn locked_member_space(
     if !is_member(&mut tx, space, account).await? {
         return Err(ApiError::ShoppingNotFound);
     }
-    Ok((tx, space))
+    Ok((tx, space, account))
 }
 
 async fn list(
@@ -109,7 +117,7 @@ async fn list(
     headers: HeaderMap,
     Path(space): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (mut tx, space) = locked_member_space(&api, &headers, &space).await?;
+    let (mut tx, space, _) = locked_member_space(&api, &headers, &space).await?;
     let carts: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, name FROM shopping_carts WHERE space_id = $1 ORDER BY created_at, id",
     )
@@ -146,7 +154,7 @@ async fn create_cart(
     Path(space): Path<String>,
     input: Result<Json<CartInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let (mut tx, space) = locked_member_space(&api, &headers, &space).await?;
+    let (mut tx, space, _) = locked_member_space(&api, &headers, &space).await?;
     let Json(input) = input.map_err(|_| ApiError::InvalidShoppingInput)?;
     let cart = sqlx::query_as(
         "INSERT INTO shopping_carts (space_id, name) VALUES ($1, $2) RETURNING id, name",
@@ -164,10 +172,23 @@ async fn delete_cart(
     headers: HeaderMap,
     Path((space, cart)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    let (mut tx, space) = locked_member_space(&api, &headers, &space).await?;
+    let (mut tx, space, actor) = locked_member_space(&api, &headers, &space).await?;
+    let cart = resource_id(&cart)?;
+    // The space lock serializes this with API item creation and removal.
+    // The archive mirrors the live row fields, then adds space and removal fields.
+    sqlx::query(
+        "INSERT INTO shopping_item_archive \
+         SELECT i.*, c.space_id, $3, 'cart_deleted', clock_timestamp() FROM shopping_items i \
+         JOIN shopping_carts c ON c.id = i.cart_id WHERE c.space_id = $1 AND c.id = $2",
+    )
+    .bind(space)
+    .bind(cart)
+    .bind(actor)
+    .execute(&mut *tx)
+    .await?;
     let changed = sqlx::query("DELETE FROM shopping_carts WHERE space_id = $1 AND id = $2")
         .bind(space)
-        .bind(resource_id(&cart)?)
+        .bind(cart)
         .execute(&mut *tx)
         .await?;
     if changed.rows_affected() == 0 {
@@ -181,9 +202,9 @@ async fn create_item(
     State(api): State<Api>,
     headers: HeaderMap,
     Path((space, cart)): Path<(String, String)>,
-    input: Result<Json<ItemInput>, JsonRejection>,
+    input: Result<Json<Box<RawValue>>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let (mut tx, space) = locked_member_space(&api, &headers, &space).await?;
+    let (mut tx, space, actor) = locked_member_space(&api, &headers, &space).await?;
     let cart = resource_id(&cart)?;
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM shopping_carts WHERE space_id = $1 AND id = $2)",
@@ -195,15 +216,48 @@ async fn create_item(
     if !exists {
         return Err(ApiError::ShoppingNotFound);
     }
-    let Json(input) = input.map_err(|_| ApiError::InvalidShoppingInput)?;
+    let Json(raw) = input.map_err(|_| ApiError::InvalidShoppingInput)?;
+    let input: ItemInput =
+        serde_json::from_str(raw.get()).map_err(|_| ApiError::InvalidShoppingInput)?;
+    // Parse context separately so duplicate or malformed optional context never invalidates text.
+    let context = if raw.get().starts_with('{') {
+        serde_json::from_str::<OptionalContext<'_>>(raw.get())
+            .ok()
+            .and_then(|fields| fields.catalog_context)
+    } else {
+        None
+    };
+    let confirmed_name = name(&input.name)?;
+    let quantity = optional_text(input.quantity.as_deref(), 60)?;
+    let note = optional_text(input.note.as_deref(), 280)?;
+    let audit = audit::capture(&mut tx, context, confirmed_name, quantity).await?;
     let item: Item = sqlx::query_as(
-        "INSERT INTO shopping_items (cart_id, name, quantity, note) VALUES ($1, $2, $3, $4) \
+        "INSERT INTO shopping_items (cart_id, name, quantity, note, created_by, \
+         catalog_reported_revision, catalog_server_revision, catalog_locale, \
+         catalog_product_source, catalog_quantity_source, catalog_reported_product_id, \
+         catalog_resolved_product_id, catalog_quantity_milli, catalog_quantity_unit, \
+         catalog_draft_product, catalog_draft_quantity, catalog_server_product, catalog_server_quantity) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) \
          RETURNING id, cart_id, name, quantity, note",
     )
     .bind(cart)
-    .bind(name(&input.name)?)
-    .bind(optional_text(input.quantity.as_deref(), 60)?)
-    .bind(optional_text(input.note.as_deref(), 280)?)
+    .bind(confirmed_name)
+    .bind(quantity)
+    .bind(note)
+    .bind(actor)
+    .bind(audit.reported)
+    .bind(audit.server)
+    .bind(audit.locale)
+    .bind(audit.product_source)
+    .bind(audit.quantity_source)
+    .bind(audit.reported_id)
+    .bind(audit.resolved_id)
+    .bind(audit.quantity.map(|q| q.milli))
+    .bind(audit.quantity.map(|q| q.unit))
+    .bind(audit.draft_product)
+    .bind(audit.draft_quantity)
+    .bind(audit.server_product)
+    .bind(audit.server_quantity)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -215,14 +269,17 @@ async fn delete_item(
     headers: HeaderMap,
     Path((space, cart, item)): Path<(String, String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    let (mut tx, space) = locked_member_space(&api, &headers, &space).await?;
+    let (mut tx, space, actor) = locked_member_space(&api, &headers, &space).await?;
     let changed = sqlx::query(
-        "DELETE FROM shopping_items i USING shopping_carts c \
-         WHERE c.space_id = $1 AND c.id = $2 AND i.cart_id = c.id AND i.id = $3",
+        "WITH removed AS (DELETE FROM shopping_items i USING shopping_carts c \
+         WHERE c.space_id = $1 AND c.id = $2 AND i.cart_id = c.id AND i.id = $3 RETURNING i.*) \
+         INSERT INTO shopping_item_archive \
+         SELECT removed.*, $1, $4, 'item_deleted', clock_timestamp() FROM removed",
     )
     .bind(space)
     .bind(resource_id(&cart)?)
     .bind(resource_id(&item)?)
+    .bind(actor)
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() == 0 {

@@ -18,6 +18,7 @@ use std::{collections::HashMap, env, ffi::OsStr, fs::File, io::Read, net::Ipv4Ad
 mod api;
 mod catalog;
 mod database;
+mod shopping_catalog;
 
 const AUDIENCE: &str = "hibi-api";
 const CLIENT: &str = "hibi-android";
@@ -257,6 +258,9 @@ fn bind_addr(configured: Option<&OsStr>) -> Result<Ipv4Addr, &'static str> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if env::args_os().nth(1).is_some() {
+        return Err("usage: hibi-backend".into());
+    }
     let issuer = env::var("HIBI_ISSUER")?;
     let uri: Uri = issuer.parse().map_err(|_| "invalid issuer URL")?;
     if uri.scheme_str() != Some("https") || uri.host().is_none() || uri.query().is_some() {
@@ -281,8 +285,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // No HTTP listener is opened until PostgreSQL is reachable and its schema is ready.
     let database_url = env::var("HIBI_DATABASE_URL").map_err(|_| "missing HIBI_DATABASE_URL")?;
     let pool = database::connect(&database_url).await?;
-    let router = app(identity.clone(), assetlinks).merge(api::router(identity, pool));
     let listener = tokio::net::TcpListener::bind((bind, port)).await?;
+    let objects = match env::var_os("HIBI_CATALOG_IMAGE_DIR") {
+        Some(dir) => Some(shopping_catalog::image::install(&pool, dir.into()).await?),
+        None => None,
+    };
+    let router = app(identity.clone(), assetlinks)
+        .merge(api::router(identity, pool.clone()))
+        .merge(shopping_catalog::router(pool, objects));
     axum::serve(listener, router).await?;
     Ok(())
 }

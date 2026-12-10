@@ -7,7 +7,10 @@ on:
       - 'app/hibi/android/**'
       - 'app/hibi/backend/**'
       - 'app/hibi/localization/**'
+      - 'app/hibi/shopping-catalog/**'
+      - 'tests/hibi_shopping_catalog_integration.py'
       - '.github/workflows/check-hibi-contracts.yaml'
+      - '.github/workflows/publish-hibi-backend.yaml'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +22,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16.8
+        image: postgres:16.8@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
@@ -33,13 +36,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Validate OpenAPI and named examples
-        run: python3 app/hibi/contracts/validate.py
-      - name: Check the real Shopping router against disposable PostgreSQL
+      - name: Validate OpenAPI, named examples and catalog packaging
+        run: |
+          python3 -B app/hibi/contracts/validate.py
+          python3 -B -m unittest discover -s app/hibi/shopping-catalog -p 'test_validate.py'
+          python3 -B app/hibi/backend/pack-shopping-catalog.py --output "$RUNNER_TEMP/shopping-catalog-image"
+      - name: Check startup migrations and the Shopping and catalog routers against disposable PostgreSQL
         working-directory: app/hibi/backend
         env:
           HIBI_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
-        run: cargo test --locked postgres_shopping -- --ignored
+        run: |
+          cargo test --locked postgres_startup_migrations -- --ignored
+          cargo test --locked postgres_shopping -- --ignored
+      - name: Verify packaged revisions, provenance and restore together
+        run: python3 -B tests/hibi_shopping_catalog_integration.py
 
   shopping-consumer:
     runs-on: ubuntu-24.04
