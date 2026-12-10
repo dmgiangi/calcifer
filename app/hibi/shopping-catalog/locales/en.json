@@ -13,5 +13,11 @@
   },
   "apples": {
     "name": "Apple"
+  },
+  "apricot": {
+    "name": "Apricot",
+    "aliases": [
+      "Apricots"
+    ]
   }
 }

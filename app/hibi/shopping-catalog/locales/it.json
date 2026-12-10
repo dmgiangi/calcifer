@@ -13,5 +13,11 @@
   },
   "apples": {
     "name": "Mela"
+  },
+  "apricot": {
+    "name": "Albicocca",
+    "aliases": [
+      "Albicocche"
+    ]
   }
 }
