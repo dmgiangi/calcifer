@@ -686,6 +686,36 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "dates",
+      "iconId": "dates",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
     }
   ]
 }
