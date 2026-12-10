@@ -157,5 +157,12 @@
   },
   "fennel": {
     "name": "Finocchio"
+  },
+  "figs": {
+    "name": "Fichi",
+    "aliases": [
+      "Fico",
+      "Fichi freschi"
+    ]
   }
 }

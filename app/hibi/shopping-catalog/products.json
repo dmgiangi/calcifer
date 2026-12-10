@@ -738,6 +738,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "figs",
+      "iconId": "figs",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
     }
   ]
 }
