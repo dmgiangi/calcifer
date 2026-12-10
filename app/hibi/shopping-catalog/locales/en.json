@@ -92,5 +92,11 @@
   },
   "cauliflower": {
     "name": "Cauliflower"
+  },
+  "celery": {
+    "name": "Celery",
+    "aliases": [
+      "stalk celery"
+    ]
   }
 }

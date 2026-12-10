@@ -94,5 +94,11 @@
   },
   "cauliflower": {
     "name": "Cavolfiore"
+  },
+  "celery": {
+    "name": "Sedano",
+    "aliases": [
+      "sedano da costa"
+    ]
   }
 }

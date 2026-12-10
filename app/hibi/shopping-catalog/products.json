@@ -456,6 +456,28 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "celery",
+      "iconId": "celery",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
