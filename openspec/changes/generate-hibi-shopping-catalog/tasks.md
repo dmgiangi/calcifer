@@ -19,9 +19,9 @@
 ## 3. Unified catalog revision and backend release
 
 - [x] 3.1 Complete or coordinate with `release-hibi-backend-shopping-catalog` prerequisites, establish the verified published baseline, preserve its required history, and assign one higher revision to the completed selection; verify with the real packer and published-manifest comparison.
-- [ ] 3.2 Run the existing backend, package and integration checks for the exact release candidate, including the required recovery and backup evidence; record commands, results and candidate identity.
-- [ ] 3.3 Complete the runbook's production approval and activation gates, publish the backend image and deploy the exact verified digest to calcifer-cloud; record rollout, readiness, manifest and asset checks. If a gate is unmet, leave this task open and report the blocker.
+- [x] 3.2 Run the existing backend, package and integration checks for the exact release candidate, including the required recovery and backup evidence; record commands, results and candidate identity.
+- [x] 3.3 Complete the runbook's production approval and activation gates, publish the backend image and deploy the exact verified digest to calcifer-cloud; record rollout, readiness, manifest and asset checks. If a gate is unmet, leave this task open and report the blocker.
 
 ## 4. Frontend review
 
-- [ ] 4.1 After backend release, review the actual Android shopping frontend against the released revision, including catalog loading, icon and locale display, search, update behavior and the intended up-to-two-row, three-column quantity layout where implemented; record evidence, gaps and any follow-up, distinguishing unsupported behavior from tested behavior.
+- [x] 4.1 After backend release, review the actual Android shopping frontend against the released revision, including catalog loading, icon and locale display, search, update behavior and the intended up-to-two-row, three-column quantity layout where implemented; record evidence, gaps and any follow-up, distinguishing unsupported behavior from tested behavior.
