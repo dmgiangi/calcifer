@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "products": [
+    {
+      "id": "bread",
+      "iconId": "bread-loaf",
+      "quickQuantities": [
+        {"amount": 1, "unit": "piece"},
+        {"amount": 2, "unit": "piece"},
+        {"amount": 500, "unit": "gram"}
+      ]
+    },
+    {
+      "id": "wholegrain-bread",
+      "iconId": "bread-loaf",
+      "quickQuantities": [{"amount": 0.5, "unit": "piece"}]
+    }
+  ]
+}
