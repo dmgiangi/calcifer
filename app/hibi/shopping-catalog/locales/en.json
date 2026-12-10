@@ -208,5 +208,11 @@
     "aliases": [
       "Leeks"
     ]
+  },
+  "lemon": {
+    "name": "Lemon",
+    "aliases": [
+      "lemons"
+    ]
   }
 }

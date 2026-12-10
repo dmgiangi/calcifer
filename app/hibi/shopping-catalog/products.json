@@ -946,6 +946,36 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "lemon",
+      "iconId": "lemon",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
