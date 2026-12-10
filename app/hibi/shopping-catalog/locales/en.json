@@ -202,5 +202,11 @@
       "kiwifruit",
       "kiwi"
     ]
+  },
+  "leek": {
+    "name": "Leek",
+    "aliases": [
+      "Leeks"
+    ]
   }
 }
