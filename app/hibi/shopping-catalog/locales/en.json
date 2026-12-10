@@ -65,5 +65,11 @@
       "beet",
       "red beet"
     ]
+  },
+  "berries": {
+    "name": "Berries",
+    "aliases": [
+      "Berry"
+    ]
   }
 }

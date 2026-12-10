@@ -300,6 +300,28 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "berries",
+      "iconId": "berries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

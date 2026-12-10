@@ -60,5 +60,11 @@
       "barbabietola rossa",
       "rapa rossa"
     ]
+  },
+  "berries": {
+    "name": "Frutti di bosco",
+    "aliases": [
+      "Bacche"
+    ]
   }
 }
