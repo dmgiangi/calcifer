@@ -19,5 +19,11 @@
     "aliases": [
       "Apricots"
     ]
+  },
+  "artichokes": {
+    "name": "Artichokes",
+    "aliases": [
+      "Artichoke"
+    ]
   }
 }

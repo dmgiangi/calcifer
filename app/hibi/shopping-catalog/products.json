@@ -102,6 +102,36 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "artichokes",
+      "iconId": "artichokes",
+      "quickQuantities": [
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

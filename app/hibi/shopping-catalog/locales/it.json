@@ -19,5 +19,11 @@
     "aliases": [
       "Albicocche"
     ]
+  },
+  "artichokes": {
+    "name": "Carciofi",
+    "aliases": [
+      "Carciofo"
+    ]
   }
 }
