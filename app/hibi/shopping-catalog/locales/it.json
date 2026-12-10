@@ -85,5 +85,11 @@
     "aliases": [
       "broccolo"
     ]
+  },
+  "cabbage": {
+    "name": "Cavolo cappuccio",
+    "aliases": [
+      "Cappuccio"
+    ]
   }
 }

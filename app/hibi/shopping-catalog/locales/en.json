@@ -86,5 +86,8 @@
   },
   "broccoli": {
     "name": "Broccoli"
+  },
+  "cabbage": {
+    "name": "Cabbage"
   }
 }
