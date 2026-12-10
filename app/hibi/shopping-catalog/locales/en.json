@@ -52,5 +52,11 @@
     "aliases": [
       "banana"
     ]
+  },
+  "basil": {
+    "name": "Basil",
+    "aliases": [
+      "Fresh basil"
+    ]
   }
 }

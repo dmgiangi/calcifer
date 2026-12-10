@@ -47,5 +47,11 @@
     "aliases": [
       "banana"
     ]
+  },
+  "basil": {
+    "name": "Basilico",
+    "aliases": [
+      "Basilico fresco"
+    ]
   }
 }

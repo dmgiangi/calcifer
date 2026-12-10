@@ -244,6 +244,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "basil",
+      "iconId": "basil",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
