@@ -176,5 +176,11 @@
     "aliases": [
       "fresh garlic"
     ]
+  },
+  "ginger": {
+    "name": "Ginger",
+    "aliases": [
+      "Ginger root"
+    ]
   }
 }

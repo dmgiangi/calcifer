@@ -816,6 +816,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "ginger",
+      "iconId": "ginger",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
