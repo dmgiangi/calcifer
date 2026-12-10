@@ -117,10 +117,30 @@ def load_validator():
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
+def svg_prompt(name):
+    reference = (ROOT / 'icons' / 'bread-loaf.svg').read_text(encoding='utf-8')
+    return f'''Draw a recognizable shopping-list icon for the following product: {name}.
+Create an original illustration of this product, not of the reference object below.
+Show a single representative object, with its distinctive silhouette and essential
+features. Use simple, clean line art that remains legible at 24x24 pixels. Keep
+the object centered with a small margin. Use a thin consistent stroke (1.6 units),
+rounded ends and joins, and a few clear interior details. Avoid text, background,
+decorations, overlapping shapes and excessive detail. Do not draw a generic symbol.
+
+Output only SVG markup. The root must have xmlns="http://www.w3.org/2000/svg",
+viewBox="0 0 24 24", fill="none", stroke="currentColor", stroke-width="1.6",
+stroke-linecap="round", stroke-linejoin="round". Use only one or more direct
+path children, each with a d attribute only. No markdown, groups, other SVG
+elements, transforms, styles, fills, extra attributes or comments.
+
+This existing bread icon is an example of the expected SVG syntax, line weight
+and visual simplicity; draw the requested product instead:
+{reference}'''
+
 def build_candidate(root, candidate, name, product_id, api_key, args, artifacts=None):
     import cairosvg
     validator = load_validator()
-    svg = api_request(api_key, args.svg_model, f'Create a simple recognizable outline SVG icon for {name}. Return only SVG markup. Root xmlns="http://www.w3.org/2000/svg", viewBox="0 0 24 24", fill="none", stroke="currentColor"; optional stroke-width, stroke-linecap, stroke-linejoin. Only direct path elements with d attributes. No other attributes, text, groups, comments, styles or fill. No markdown.')
+    svg = api_request(api_key, args.svg_model, svg_prompt(name))
     if artifacts:
         (artifacts / 'generated.svg').write_text(svg.replace(api_key, '[REDACTED]'), encoding='utf-8')
     icon = candidate / 'icons' / (product_id + '.svg')
