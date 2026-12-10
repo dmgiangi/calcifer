@@ -1,4 +1,14 @@
 {
-  "bread": {"name": "Bread", "aliases": ["Loaf"]},
-  "wholegrain-bread": {"name": "Wholegrain bread"}
+  "bread": {
+    "name": "Bread",
+    "aliases": [
+      "Loaf"
+    ]
+  },
+  "wholegrain-bread": {
+    "name": "Wholegrain bread"
+  },
+  "carrots": {
+    "name": "Carrots"
+  }
 }
