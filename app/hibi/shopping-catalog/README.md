@@ -69,6 +69,13 @@ on prompts, model prices and retries. Inspect the first Carrots result before
 adding the remaining input. A complete product and its CSV state are committed
 together; the command never pushes. The process uses a repository-wide lock.
 
+Each attempt saves local diagnostic artifacts under `.artifacts/<product-id>/`:
+the generated SVG, rendered PNG, raw recognition and metadata responses when
+available, model IDs, and outcome. Files from failed attempts are retained too;
+they are ignored by Git and can be removed when no longer needed. Credentials
+are excluded and redacted from saved text. These files are local diagnostics,
+not part of the published catalog.
+
 If the process stops with a dirty worktree, inspect `git status` and the diff,
 then explicitly finish or revert only the changes you own before retrying.
 Do not blindly reset a worktree containing other people's changes. Failed model

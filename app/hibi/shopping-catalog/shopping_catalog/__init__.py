@@ -117,10 +117,12 @@ def load_validator():
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
-def build_candidate(root, candidate, name, product_id, api_key, args):
+def build_candidate(root, candidate, name, product_id, api_key, args, artifacts=None):
     import cairosvg
     validator = load_validator()
     svg = api_request(api_key, args.svg_model, f'Create a simple recognizable outline SVG icon for {name}. Return only SVG markup. Root xmlns="http://www.w3.org/2000/svg", viewBox="0 0 24 24", fill="none", stroke="currentColor"; optional stroke-width, stroke-linecap, stroke-linejoin. Only direct path elements with d attributes. No other attributes, text, groups, comments, styles or fill. No markdown.')
+    if artifacts:
+        (artifacts / 'generated.svg').write_text(svg.replace(api_key, '[REDACTED]'), encoding='utf-8')
     icon = candidate / 'icons' / (product_id + '.svg')
     icon.parent.mkdir(exist_ok=True)
     icon.write_text(svg.strip() + '\n', encoding='utf-8')
@@ -131,11 +133,19 @@ def build_candidate(root, candidate, name, product_id, api_key, args):
     except Exception as exc:
         raise CatalogError(f'Invalid or unrenderable SVG ({type(exc).__name__})') from None
     encoded = base64.b64encode(rendered).decode('ascii')
-    vision = parse_json(api_request(api_key, args.vision_model, [{'type': 'text', 'text': 'Identify the object in this small icon without context. Return JSON with an object string and a brief description string.'}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + encoded}}], True))
+    if artifacts:
+        (artifacts / 'preview.png').write_bytes(rendered)
+    vision_raw = api_request(api_key, args.vision_model, [{'type': 'text', 'text': 'Identify the object in this small icon without context. Return JSON with an object string and a brief description string.'}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + encoded}}], True)
+    if artifacts:
+        (artifacts / 'vision.json').write_text(vision_raw.replace(api_key, '[REDACTED]'), encoding='utf-8')
+    vision = parse_json(vision_raw)
     if not isinstance(vision.get('object'), str) or not vision['object'].strip():
         raise CatalogError('Recognition response has no object')
     prompt = f'''Product: {name!r}. A separate vision model identified the icon as: {json.dumps(vision, ensure_ascii=False)}. Decide whether this is recognizably the same product. Return JSON with fields: recognizable (boolean), it and en (objects with name and optional aliases array), quickQuantities (array of at most 6 distinct objects with positive numeric amount and unit piece or gram). Omit unsuitable presets. Use no other units.'''
-    metadata = parse_json(api_request(api_key, args.metadata_model, prompt, True))
+    metadata_raw = api_request(api_key, args.metadata_model, prompt, True)
+    if artifacts:
+        (artifacts / 'metadata.json').write_text(metadata_raw.replace(api_key, '[REDACTED]'), encoding='utf-8')
+    metadata = parse_json(metadata_raw)
     if metadata.get('recognizable') is not True:
         raise CatalogError('Icon not recognized as the intended product')
     quantities = metadata.get('quickQuantities', [])
@@ -195,11 +205,16 @@ def run(args):
             print(f'Processing {name} ({product_id})', flush=True)
             success = False
             for attempt in range(1, args.attempts + 1):
+                artifact_root = ROOT / '.artifacts' / product_id
+                artifact_root.mkdir(parents=True, exist_ok=True)
+                artifacts = Path(tempfile.mkdtemp(prefix='attempt-', dir=artifact_root))
+                print(f'Artifacts: {artifacts}', flush=True)
+                write_json(artifacts / 'context.json', {'product': name, 'product_id': product_id, 'attempt': attempt, 'created_at': datetime.now(timezone.utc).isoformat(), 'svg_model': args.svg_model, 'vision_model': args.vision_model, 'metadata_model': args.metadata_model})
                 try:
                     with tempfile.TemporaryDirectory(prefix='hibi-catalog-') as tmp:
                         candidate = Path(tmp) / 'bundle'
-                        shutil.copytree(ROOT, candidate, ignore=shutil.ignore_patterns('.venv', '__pycache__', 'history', '.git'))
-                        vision = build_candidate(ROOT, candidate, name, product_id, key, args)
+                        shutil.copytree(ROOT, candidate, ignore=shutil.ignore_patterns('.venv', '.artifacts', '__pycache__', 'history', '.git'))
+                        vision = build_candidate(ROOT, candidate, name, product_id, key, args, artifacts)
                         row = next((r for r in rows if r['source_name'] == name), None)
                         if row is None:
                             row = dict(zip(FIELDS, (name, product_id, 'pending', '')))
@@ -215,10 +230,12 @@ def run(args):
                             shutil.copyfile(candidate / path, ROOT / path)
                         git('add', '--', *(ROOT / path for path in paths))
                         git('commit', '-m', f'Add shopping catalog product {product_id}')
+                        write_json(artifacts / 'result.json', {'status': 'completed'})
                         print(f'Committed {product_id}; vision identified: {vision["object"]}', flush=True)
                         success = True
                         break
                 except CatalogError as exc:
+                    write_json(artifacts / 'result.json', {'status': 'failed', 'error': str(exc).replace(key, '[REDACTED]')})
                     if git('status', '--porcelain', '--untracked-files=all'):
                         raise CatalogError('Worktree changed during processing; inspect before restarting') from None
                     print(f'{name}: attempt {attempt} failed: {exc}', file=sys.stderr, flush=True)

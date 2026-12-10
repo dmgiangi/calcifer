@@ -36,7 +36,7 @@ class GeneratorTests(unittest.TestCase):
         self.repo = Path(self.tmp.name)
         self.root = self.repo / 'catalog'
         self.root.mkdir()
-        for name in ('products.json', 'processing.csv', 'product-list.txt', 'locales', 'icons'):
+        for name in ('.gitignore', 'products.json', 'processing.csv', 'product-list.txt', 'locales', 'icons'):
             src = HERE / name
             if src.is_dir(): shutil.copytree(src, self.root / name)
             else: shutil.copy(src, self.root / name)
@@ -76,6 +76,9 @@ class GeneratorTests(unittest.TestCase):
         })
         self.assertEqual(gen.candidates(self.root)[1], [])
         self.assertEqual(gen.read_state(self.root / 'processing.csv')[0]['status'], 'completed')
+        artifacts = next((self.root / '.artifacts' / 'carrots').iterdir())
+        self.assertTrue({'generated.svg', 'preview.png', 'vision.json', 'metadata.json', 'result.json', 'context.json'} <= {p.name for p in artifacts.iterdir()})
+        self.assertEqual(json.loads((artifacts / 'result.json').read_text())['status'], 'completed')
 
     def test_dirty_and_missing_key_do_not_change_files(self):
         with patch.object(gen, 'ROOT', self.root), patch.dict(os.environ, {}, clear=True):
@@ -109,6 +112,19 @@ class GeneratorTests(unittest.TestCase):
             with self.assertRaises(gen.CatalogError) as raised:
                 gen.api_request('secret-value', 'model', 'test')
         self.assertNotIn('secret-value', str(raised.exception))
+
+    def test_failed_attempt_artifacts_are_ignored_and_redacted(self):
+        validator = gen.load_validator()
+        vision = json.dumps({'object': 'unknown', 'description': 'secret-value'})
+        meta = json.dumps({**META, 'recognizable': False, 'extra': 'secret-value'})
+        with patch.object(gen, 'ROOT', self.root), patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'api_request', side_effect=[SVG, vision, meta]), patch.dict(os.environ, {gen.KEY: 'secret-value'}):
+            with self.assertRaisesRegex(gen.CatalogError, 'Incomplete products'): gen.run(self.args)
+        artifacts = next((self.root / '.artifacts' / 'carrots').iterdir())
+        self.assertEqual(json.loads((artifacts / 'result.json').read_text())['status'], 'failed')
+        self.assertTrue((artifacts / 'preview.png').is_file())
+        for path in artifacts.glob('*.json'):
+            self.assertNotIn('secret-value', path.read_text())
+        self.assertEqual(git(self.repo, 'status', '--porcelain'), '')
 
     def test_candidate_rejects_bad_icon_and_duplicate_quantities(self):
         validator = gen.load_validator()
