@@ -25,6 +25,7 @@ SVG_MODEL = 'openai/gpt-6.2-sol'
 SVG_EFFORT = 'high'
 SVG_MAX_TOKENS = 3072
 VISION_MODEL = 'openai/gpt-6.1-terra'
+REVIEW_MODEL = 'openai/gpt-6.2-sol'
 METADATA_MODEL = 'openai/gpt-6.1-terra'
 
 class CatalogError(Exception):
@@ -131,14 +132,16 @@ def svg_prompt(name):
     reference = (ROOT / 'icons' / 'bread-loaf.svg').read_text(encoding='utf-8')
     return f'''Draw one 24 × 24 monochrome outline pictogram for this Hibi shopping catalog item: {name}.
 
-Art direction: a small editorial ink drawing for a recipe index. Give it a warm, matter-of-fact character through simple proportions, gently curved lines where the object calls for them, and a consistent rounded stroke. Use the loaf below as the reference for how much ink, detail, and open space belong in one icon.
+Art direction: a small editorial ink drawing for a recipe index. Give it a warm, matter-of-fact character through simple proportions, gently curved lines where the object calls for them, and a consistent rounded stroke of 1.3 units. Use the loaf below as a reference for simplicity and open space, with the thinner stroke specified here.
 
 Start with the object's most recognizable everyday shape. Choose a front, side, or gentle three-quarter view that makes the shape read immediately. Keep its characteristic proportions and place its visual center in the square. Aim to occupy roughly 16–19 units along the longest dimension, leaving a clear margin around the painted strokes. Draw the main contour as clean, continuous geometry. Add one to three short identifying marks only where they help identify the item. Keep the interior mostly open, with clear gaps between adjacent lines. A natural angle or a slight asymmetry is welcome when it helps show the shape. Give manufactured objects their characteristic straight edges. Use sparse, easy-to-read packaging details such as a recognizable cap, seam, spout, or handle when appropriate.
 
-Check the icon at 24 px without a label: the silhouette should read first and the interior marks should remain distinct. The app supplies the foreground color and label.
+Choose a single representative item by default. When two or three items form a familiar bunch or cluster that is easier to identify than one alone, draw that small group as one compact composition. Keep at least one item easy to read and leave room between the main contours. Use this only when grouping adds a useful clue.
+
+Check the icon at 24 px: the silhouette should read first and the interior marks should remain distinct. Keep visible cues that help a reader connect the drawing to its label, including when similar products share a silhouette. The app supplies the foreground color and label.
 
 Return one complete raw SVG document. Use this exact root opening tag:
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
 Use only direct <path d="…"/> children. No text, logo, border, background, fills, extra attributes, transforms, comments, XML declaration or Markdown fences.
 
 Style reference:
@@ -166,28 +169,28 @@ def build_candidate(root, candidate, name, product_id, api_key, args, artifacts=
     encoded = base64.b64encode(rendered).decode('ascii')
     if artifacts:
         (artifacts / 'preview.png').write_bytes(rendered)
-    vision_raw = api_request(api_key, args.vision_model, [{'type': 'text', 'text': 'Identify the object in this small icon without context. Return JSON with an object string and a brief description string.'}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + encoded}}], True)
+    preview = {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + encoded}}
+    vision_prompt = 'Identify the object in this small icon without context. Return JSON with an object string and a brief description string.'
+    vision_raw = api_request(api_key, args.vision_model, [{'type': 'text', 'text': vision_prompt}, preview], True)
     if artifacts:
         (artifacts / 'vision.json').write_text(vision_raw.replace(api_key, '[REDACTED]'), encoding='utf-8')
     vision = parse_json(vision_raw)
     if not isinstance(vision.get('object'), str) or not vision['object'].strip():
         raise CatalogError('Recognition response has no object')
-    prompt = f'''Evaluate an icon displayed beside the label {name!r} in a shopping list.
-The blind recognition call reported: {json.dumps(vision, ensure_ascii=False)}.
-
-Use the reported visual details as evidence. Apply the same standard to all products:
-- recognizable: the report identifies the intended product itself.
-- compatible: the report identifies a common retail form and describes a visible feature that makes that form a useful cue for this product. The feature may be shared by related products. A packaging type alone is insufficient.
-- incompatible: the report identifies a different object or a visual feature that conflicts with the expected product.
-- uncertain: the report is too vague, the object is unclear, or the retail form has no specific cue for the expected product. Flag this for human review.
-
-Return a JSON object with recognition (one of those four values) and recognitionReason (a short explanation grounded in the reported details). Only for recognizable or compatible also provide it and en (objects with name and optional aliases array) and quickQuantities (up to 6 distinct positive amounts in piece or gram, omitting unsuitable presets).'''
-    metadata_raw = api_request(api_key, args.metadata_model, prompt, True)
+    review_prompt = f'''Review this small pictogram intended to appear beside the shopping-list label {name!r}.
+Look at the image. Report its visible cues and the strongest plausible alternative. Use the same rule for every product. The label provides context for using the icon but is not evidence that the icon depicts the product. A previous blind recognition call may be wrong. Treat its report as a hypothesis and compare it with the visible features.
+Blind report: {json.dumps(vision, ensure_ascii=False)}
+Return JSON with recognition and recognitionReason, plus strongestAlternative when present. Use recognizable if the image identifies the product independently. Use compatible if a visible feature, shape, or arrangement makes this a useful pictogram beside the label, even if a similar product shares the cue. Generic containers or silhouettes without informative cues are uncertain. Use incompatible for a visibly different object or clear conflicting features. In the reason, cite the visible evidence and explain any stronger alternative.'''
+    review_raw = api_request(
+        api_key, args.review_model, [{'type': 'text', 'text': review_prompt}, preview], True,
+        effort='low' if args.review_model == REVIEW_MODEL else None,
+        max_tokens=1024 if args.review_model == REVIEW_MODEL else None,
+    )
     if artifacts:
-        (artifacts / 'metadata.json').write_text(metadata_raw.replace(api_key, '[REDACTED]'), encoding='utf-8')
-    metadata = parse_json(metadata_raw)
-    decision = metadata.get('recognition')
-    reason = metadata.get('recognitionReason')
+        (artifacts / 'review.json').write_text(review_raw.replace(api_key, '[REDACTED]'), encoding='utf-8')
+    review = parse_json(review_raw)
+    decision = review.get('recognition')
+    reason = review.get('recognitionReason')
     if not isinstance(reason, str) or not reason.strip():
         raise CatalogError('Missing reason for icon recognition decision')
     if decision == 'uncertain':
@@ -196,6 +199,11 @@ Return a JSON object with recognition (one of those four values) and recognition
         raise CatalogError('Icon is incompatible with the intended product')
     if decision not in ('recognizable', 'compatible'):
         raise CatalogError('Invalid icon recognition decision')
+    metadata_prompt = f'''Generate shopping-list catalog metadata for {name!r}. Return JSON with it and en objects, each containing a name and optional aliases in that language, plus optional quickQuantities. Include up to six distinct practical presets in order of usefulness, using only positive numeric amounts in piece or gram. Omit unsuitable presets. Use aliases that refer to the product itself.'''
+    metadata_raw = api_request(api_key, args.metadata_model, metadata_prompt, True)
+    if artifacts:
+        (artifacts / 'metadata.json').write_text(metadata_raw.replace(api_key, '[REDACTED]'), encoding='utf-8')
+    metadata = parse_json(metadata_raw)
     quantities = metadata.get('quickQuantities', [])
     if not isinstance(quantities, list) or len(quantities) > 6:
         raise CatalogError('Invalid number of quick quantities')
@@ -227,7 +235,7 @@ Return a JSON object with recognition (one of those four values) and recognition
         validator.validate_bundle(candidate)
     except (validator.InvalidBundle, OSError) as exc:
         raise CatalogError('Candidate bundle is invalid: ' + str(exc)) from None
-    return vision
+    return vision, decision
 
 def check_worktree():
     branch = git('symbolic-ref', '--quiet', '--short', 'HEAD', check=False)
@@ -257,12 +265,12 @@ def run(args):
                 artifact_root.mkdir(parents=True, exist_ok=True)
                 artifacts = Path(tempfile.mkdtemp(prefix='attempt-', dir=artifact_root))
                 print(f'Artifacts: {artifacts}', flush=True)
-                write_json(artifacts / 'context.json', {'product': name, 'product_id': product_id, 'attempt': attempt, 'created_at': datetime.now(timezone.utc).isoformat(), 'svg_model': args.svg_model, 'svg_effort': args.svg_effort, 'vision_model': args.vision_model, 'metadata_model': args.metadata_model})
+                write_json(artifacts / 'context.json', {'product': name, 'product_id': product_id, 'attempt': attempt, 'created_at': datetime.now(timezone.utc).isoformat(), 'svg_model': args.svg_model, 'svg_effort': args.svg_effort, 'vision_model': args.vision_model, 'review_model': args.review_model, 'metadata_model': args.metadata_model})
                 try:
                     with tempfile.TemporaryDirectory(prefix='hibi-catalog-') as tmp:
                         candidate = Path(tmp) / 'bundle'
                         shutil.copytree(ROOT, candidate, ignore=shutil.ignore_patterns('.venv', '.artifacts', '__pycache__', 'history', '.git'))
-                        vision = build_candidate(ROOT, candidate, name, product_id, key, args, artifacts)
+                        vision, decision = build_candidate(ROOT, candidate, name, product_id, key, args, artifacts)
                         row = next((r for r in rows if r['source_name'] == name), None)
                         if row is None:
                             row = dict(zip(FIELDS, (name, product_id, 'pending', '')))
@@ -278,8 +286,8 @@ def run(args):
                             shutil.copyfile(candidate / path, ROOT / path)
                         git('add', '--', *(ROOT / path for path in paths))
                         git('commit', '-m', f'Add shopping catalog product {product_id}')
-                        write_json(artifacts / 'result.json', {'status': 'completed'})
-                        print(f'Committed {product_id}; vision identified: {vision["object"]}', flush=True)
+                        write_json(artifacts / 'result.json', {'status': 'completed', 'recognition': decision})
+                        print(f'Committed {product_id}; review: {decision} (blind: {vision["object"]})', flush=True)
                         success = True
                         break
                 except RecognitionNeedsReview as exc:
@@ -304,6 +312,7 @@ def main():
         help='SVG reasoning effort (default: high for GPT-6.2 Sol; otherwise omitted)',
     )
     parser.add_argument('--vision-model', default=VISION_MODEL)
+    parser.add_argument('--review-model', default=REVIEW_MODEL)
     parser.add_argument('--metadata-model', default=METADATA_MODEL)
     parser.add_argument('--attempts', type=int, default=3)
     args = parser.parse_args()

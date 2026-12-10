@@ -44,14 +44,14 @@ The generator SHALL require a clean Git worktree and a dedicated branch before c
 
 ### Requirement: Generated icons and metadata pass verification
 
-The generator SHALL use configurable OpenRouter models to produce a contract-compatible outline SVG, assess the final rendered image for recognition, and generate product metadata including Italian and English names. The default models SHALL be `openai/gpt-6.2-sol` with high reasoning effort for SVG generation and `openai/gpt-6.1-terra` for visual recognition and metadata in separate calls. It SHALL apply the existing offline validator to the candidate bundle, use bounded attempts for failures and report items requiring attention without marking them complete. The API key SHALL be read from `SHOPPING_CATALOG_OPENROUTER_APY_KEY` and SHALL NOT be committed, logged or stored in CSV.
+The generator SHALL use configurable OpenRouter models to produce a contract-compatible outline SVG, assess the final rendered image for recognition, and generate product metadata including Italian and English names. The default models SHALL be `openai/gpt-6.2-sol` with high reasoning effort for SVG generation, `openai/gpt-6.1-terra` for recognition without the name, and `openai/gpt-6.2-sol` with low reasoning effort for review of the rendered icon with the label and the blind report. The review SHALL decide whether to accept the icon based on visual evidence. Accepted icons SHALL receive metadata from `openai/gpt-6.1-terra` in a separate call. The generator SHALL apply the existing offline validator to the candidate bundle, use bounded attempts for failures and report items requiring attention without marking them complete. The API key SHALL be read from `SHOPPING_CATALOG_OPENROUTER_APY_KEY` and SHALL NOT be committed, logged or stored in CSV.
 
 #### Scenario: An icon fails recognition
 - **WHEN** the generated icon remains unrecognizable after the configured attempts
 - **THEN** the item SHALL remain incomplete and be reported, and no completed product commit SHALL be made for it.
 
 #### Scenario: An icon depicts a recognizable retail form
-- **WHEN** the blind recognition result describes a visible cue that connects a familiar retail form to the intended product
+- **WHEN** the reviewer finds a visible cue that connects a familiar form to the intended product
 - **THEN** the item MAY pass recognition without the blind call naming the exact product, and the decision SHALL retain the reason.
 
 #### Scenario: An icon lacks an identifying cue

@@ -62,17 +62,22 @@ and the generator does not detect synonymous products.
 Set `SHOPPING_CATALOG_OPENROUTER_APY_KEY` in the process environment without
 placing its value in Git. From a clean worktree on a dedicated branch run
 `uv run --locked shopping-catalog`. Use `--svg-model`, `--svg-effort`,
-`--vision-model`, `--metadata-model`, or `--attempts` to override the defaults.
+`--vision-model`, `--review-model`, `--metadata-model`, or `--attempts` to override the defaults.
 The SVG generator uses GPT-6.2 Sol with the editorial prompt, high reasoning
 effort, a 3072-token limit, and the endpoint's default temperature. GPT-6.1 Terra
-handles visual recognition and metadata in separate calls with the endpoint's
-default effort. OpenRouter charges depend on prompts,
+identifies the image without a label. GPT-6.2 Sol with low reasoning effort then
+reviews the image with the label and the blind observation. GPT-6.1 Terra
+generates metadata for approved icons. OpenRouter charges depend on prompts,
 model prices and retries. Inspect the first Carrots result before
 adding the remaining input. A complete product and its CSV state are committed
 together; the command never pushes. The process uses a repository-wide lock.
 
+The editorial prompt asks for a rounded 1.3-unit stroke in a 24-unit viewBox.
+It allows groups of two or three items when a familiar arrangement helps
+identify the product. The supplied product name is the only variable.
+
 Each attempt saves local diagnostic artifacts under `.artifacts/<product-id>/`:
-the generated SVG, rendered PNG, raw recognition and metadata responses when
+the generated SVG, rendered PNG, and raw recognition, review, and metadata responses when
 available, model IDs, and outcome. Files from failed attempts are retained too;
 they are ignored by Git and can be removed when no longer needed. Credentials
 are excluded and redacted from saved text. These files are local diagnostics,

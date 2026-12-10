@@ -16,7 +16,8 @@ import shopping_catalog as gen
 
 HERE = Path(__file__).parent
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M 2 2 L 20 20"/></svg>'
-META = {'recognition': 'recognizable', 'recognitionReason': 'The icon depicts a carrot.', 'it': {'name': 'Carote'}, 'en': {'name': 'Carrots'}, 'quickQuantities': [{'amount': 500, 'unit': 'gram'}]}
+REVIEW = {'recognition': 'recognizable', 'recognitionReason': 'The icon depicts a carrot.'}
+META = {'it': {'name': 'Carote'}, 'en': {'name': 'Carrots'}, 'quickQuantities': [{'amount': 500, 'unit': 'gram'}]}
 
 def git(root, *args):
     return subprocess.run(['git', *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
@@ -55,7 +56,7 @@ class GeneratorTests(unittest.TestCase):
         git(self.repo, 'config', 'user.name', 'Test')
         git(self.repo, 'add', '.')
         git(self.repo, 'commit', '-qm', 'seed')
-        self.args = SimpleNamespace(svg_model=gen.SVG_MODEL, svg_effort=gen.SVG_EFFORT, vision_model='vision', metadata_model='metadata', attempts=1)
+        self.args = SimpleNamespace(svg_model=gen.SVG_MODEL, svg_effort=gen.SVG_EFFORT, vision_model='vision', review_model='review', metadata_model='metadata', attempts=1)
 
     def test_seed_new_item_and_collision(self):
         rows, pending = gen.candidates(self.root)
@@ -66,7 +67,7 @@ class GeneratorTests(unittest.TestCase):
         with self.assertRaisesRegex(gen.CatalogError, 'collision'): gen.candidates(self.root)
 
     def test_commit_and_restart(self):
-        responses = [SVG, json.dumps({'object': 'carrots'}), json.dumps(META)]
+        responses = [SVG, json.dumps({'object': 'carrots'}), json.dumps(REVIEW), json.dumps(META)]
         models = []
         validator = gen.load_validator()
         def fake_api(request, timeout):
@@ -75,31 +76,37 @@ class GeneratorTests(unittest.TestCase):
             models.append(model)
             content = payload['messages'][0]['content']
             self.assertNotIn('temperature', payload)
-            if model == 'openai/gpt-6.2-sol':
+            if model == 'openai/gpt-6.2-sol' and isinstance(content, str):
                 self.assertEqual(payload['reasoning'], {'effort': 'high'})
                 self.assertEqual(payload['max_tokens'], 3072)
                 self.assertIn('small editorial ink drawing', content)
+                self.assertIn('stroke-width="1.3"', content)
+                self.assertIn('familiar bunch or cluster', content)
                 self.assertIn('Carrots', content)
+            elif model == 'openai/gpt-6.2-sol':
+                self.assertEqual(payload['reasoning'], {'effort': 'low'})
+                self.assertIn("shopping-list label 'Carrots'", content[0]['text'])
+                self.assertIn('"object": "carrots"', content[0]['text'])
             else:
                 self.assertNotIn('reasoning', payload)
             if isinstance(content, list):
                 from PIL import Image
                 self.assertEqual(payload['response_format'], {'type': 'json_object'})
-                self.assertNotIn('carrot', content[0]['text'].lower())
+                if model == 'openai/gpt-6.1-terra':
+                    self.assertNotIn('carrot', content[0]['text'].lower())
                 encoded = content[1]['image_url']['url'].split(',', 1)[1]
                 preview = Image.open(io.BytesIO(base64.b64decode(encoded))).convert('RGB')
                 self.assertEqual(preview.getpixel((0, 0)), (255, 255, 255))
             elif model == 'openai/gpt-6.1-terra':
                 self.assertEqual(payload['response_format'], {'type': 'json_object'})
-                self.assertIn("beside the label 'Carrots'", content)
-                self.assertIn('"object": "carrots"', content)
+                self.assertIn("metadata for 'Carrots'", content)
             response = {'choices': [{'message': {'content': responses.pop(0)}}]}
             return io.BytesIO(json.dumps(response).encode())
         cli = ['shopping-catalog']
         with patch.object(gen, 'ROOT', self.root), patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'urlopen', side_effect=fake_api), patch.object(gen.sys, 'argv', cli), patch.dict(os.environ, {gen.KEY: 'secret'}):
             self.assertEqual(gen.main(), 0)
             self.assertEqual(gen.main(), 0)
-        self.assertEqual(models, ['openai/gpt-6.2-sol', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-terra'])
+        self.assertEqual(models, ['openai/gpt-6.2-sol', 'openai/gpt-6.1-terra', 'openai/gpt-6.2-sol', 'openai/gpt-6.1-terra'])
         self.assertEqual(git(self.repo, 'rev-list', '--count', 'HEAD'), '2')
         self.assertEqual(git(self.repo, 'status', '--porcelain'), '')
         self.assertEqual(set(git(self.repo, 'show', '--pretty=format:', '--name-only', 'HEAD').splitlines()), {
@@ -109,7 +116,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(gen.candidates(self.root)[1], [])
         self.assertEqual(gen.read_state(self.root / 'processing.csv')[0]['status'], 'completed')
         artifacts = next((self.root / '.artifacts' / 'carrots').iterdir())
-        self.assertTrue({'generated.svg', 'preview.png', 'vision.json', 'metadata.json', 'result.json', 'context.json'} <= {p.name for p in artifacts.iterdir()})
+        self.assertTrue({'generated.svg', 'preview.png', 'vision.json', 'review.json', 'metadata.json', 'result.json', 'context.json'} <= {p.name for p in artifacts.iterdir()})
         self.assertEqual(json.loads((artifacts / 'result.json').read_text())['status'], 'completed')
         self.assertEqual(json.loads((artifacts / 'context.json').read_text())['svg_effort'], 'high')
 
@@ -133,7 +140,8 @@ class GeneratorTests(unittest.TestCase):
         hook.write_text('#!/bin/sh\nexit 1\n')
         hook.chmod(0o755)
         validator = gen.load_validator()
-        with patch.object(gen, 'ROOT', self.root), patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'api_request', side_effect=[SVG, json.dumps({'object': 'carrots'}), json.dumps(META)]), patch.dict(os.environ, {gen.KEY: 'secret'}):
+        responses = [SVG, json.dumps({'object': 'carrots'}), json.dumps(REVIEW), json.dumps(META)]
+        with patch.object(gen, 'ROOT', self.root), patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'api_request', side_effect=responses), patch.dict(os.environ, {gen.KEY: 'secret'}):
             with self.assertRaisesRegex(gen.CatalogError, 'inspect'): gen.run(self.args)
             with self.assertRaisesRegex(gen.CatalogError, 'dirty'): gen.run(self.args)
         self.assertIn('processing.csv', git(self.repo, 'status', '--porcelain'))
@@ -178,32 +186,34 @@ class GeneratorTests(unittest.TestCase):
         candidate = self.repo / 'candidate'
         shutil.copytree(self.root, candidate)
         vision = json.dumps({'object': 'carton', 'description': 'Gabled top and droplet on the front.'})
-        metadata = {
+        review = {
             'recognition': 'compatible',
             'recognitionReason': 'A gabled carton with a droplet suggests packaged milk.',
+        }
+        metadata = {
             'it': {'name': 'Latte'},
             'en': {'name': 'Milk'},
             'quickQuantities': [{'amount': 1, 'unit': 'piece'}],
         }
-        with patch.object(gen, 'api_request', side_effect=[SVG, vision, json.dumps(metadata)]):
+        with patch.object(gen, 'api_request', side_effect=[SVG, vision, json.dumps(review), json.dumps(metadata)]):
             gen.build_candidate(self.root, candidate, 'Milk', 'milk', 'secret', self.args)
         self.assertEqual(json.loads((candidate / 'locales' / 'it.json').read_text())['milk']['name'], 'Latte')
 
     def test_candidate_rejects_bad_icon_and_duplicate_quantities(self):
         validator = gen.load_validator()
         invalid = [
-            (SVG.replace('fill="none"', 'fill="red"'), META),
-            (SVG, {**META, 'recognition': 'incompatible'}),
-            (SVG, {**META, 'recognition': 'compatible', 'recognitionReason': ' '}),
-            (SVG, {**META, 'quickQuantities': [{'amount': 1, 'unit': 'piece'}, {'amount': 1.0, 'unit': 'piece'}]}),
-            (SVG, {**META, 'quickQuantities': [{'amount': n, 'unit': 'piece'} for n in range(1, 8)]}),
-            (SVG, {**META, 'it': {}}),
+            (SVG.replace('fill="none"', 'fill="red"'), REVIEW, META),
+            (SVG, {**REVIEW, 'recognition': 'incompatible'}, META),
+            (SVG, {**REVIEW, 'recognition': 'compatible', 'recognitionReason': ' '}, META),
+            (SVG, REVIEW, {**META, 'quickQuantities': [{'amount': 1, 'unit': 'piece'}, {'amount': 1.0, 'unit': 'piece'}]}),
+            (SVG, REVIEW, {**META, 'quickQuantities': [{'amount': n, 'unit': 'piece'} for n in range(1, 8)]}),
+            (SVG, REVIEW, {**META, 'it': {}}),
         ]
-        for svg, meta in invalid:
+        for svg, review, meta in invalid:
             candidate = self.repo / 'candidate'
             if candidate.exists(): shutil.rmtree(candidate)
             shutil.copytree(self.root, candidate)
-            with patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'api_request', side_effect=[svg, json.dumps({'object': 'carrots'}), json.dumps(meta)]):
+            with patch.object(gen, 'load_validator', return_value=validator), patch.object(gen, 'api_request', side_effect=[svg, json.dumps({'object': 'carrots'}), json.dumps(review), json.dumps(meta)]):
                 with self.assertRaises(gen.CatalogError): gen.build_candidate(self.root, candidate, 'Carrots', 'carrots', 'secret', self.args)
 
 if __name__ == '__main__': unittest.main()

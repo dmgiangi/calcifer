@@ -8,7 +8,7 @@
 
 ## 2. Generation and product checkpoints
 
-- [x] 2.1 Implement configurable OpenRouter SVG calls defaulting to `openai/gpt-6.2-sol` with the editorial prompt and high reasoning effort, recognition and metadata calls defaulting to `openai/gpt-6.1-terra`, bounded retries and the exact `SHOPPING_CATALOG_OPENROUTER_APY_KEY` environment variable; exercise missing keys, responses, errors and redaction using mocked API tests.
+- [x] 2.1 Implement configurable OpenRouter SVG calls defaulting to `openai/gpt-6.2-sol` with the editorial prompt and high reasoning effort, a labeled preview review defaulting to `openai/gpt-6.2-sol` with low reasoning effort, and blind recognition and metadata calls defaulting to `openai/gpt-6.1-terra`, bounded retries and the exact `SHOPPING_CATALOG_OPENROUTER_APY_KEY` environment variable; exercise missing keys, responses, errors and redaction using mocked API tests.
 - [x] 2.2 Render and check SVG candidates, generate Italian and English metadata with zero to six distinct appropriate quantity presets, and validate a temporary full bundle using the existing validator; test malformed, unrecognizable and invalid candidates, excess and repeated quantities, and fewer than six presets.
 - [x] 2.3 Enforce clean worktree, dedicated branch and repository-wide singleton lock; test dirty, untracked, wrong-branch and concurrent execution without modifying user files.
 - [x] 2.4 Serialize work and commit only the validated product assets and completed CSV state together; test interrupted writes, failed commits, clean restarts, scope of staging and idempotent reruns in a disposable Git repository.
