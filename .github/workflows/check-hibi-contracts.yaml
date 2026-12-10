@@ -1,0 +1,97 @@
+name: Check Hibi Shopping contracts
+
+on:
+  pull_request:
+    paths:
+      - 'app/hibi/contracts/**'
+      - 'app/hibi/android/**'
+      - 'app/hibi/backend/**'
+      - 'app/hibi/localization/**'
+      - '.github/workflows/check-hibi-contracts.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shopping-provider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.8
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate OpenAPI and named examples
+        run: python3 app/hibi/contracts/validate.py
+      - name: Check the real Shopping router against disposable PostgreSQL
+        working-directory: app/hibi/backend
+        env:
+          HIBI_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
+        run: cargo test --locked postgres_shopping -- --ignored
+
+  shopping-consumer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/hibi/android
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check Android build logic and build test APKs
+        run: |
+          export JAVA_HOME="$JAVA_HOME_25_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon :app:checkHibiBuildLogic :app:assembleIntegration :app:assembleIntegrationAndroidTest
+      - name: Run HibiShoppingTest without Hibi services
+        run: |
+          # Use the runner's SDK tools and the same API 36 image family used for local verification.
+          sdk_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-36;google_apis_ps16k;x86_64'
+          test -c /dev/kvm || { echo 'This job requires Android emulator hardware acceleration.' >&2; exit 1; }
+          sudo chown "$(id -u)" /dev/kvm
+          "$sdk_tools/sdkmanager" emulator "$image"
+          printf 'no\n' | "$sdk_tools/avdmanager" create avd -n hibi-contracts -k "$image" -d pixel_2
+          adb="$ANDROID_HOME/platform-tools/adb"
+          serial=emulator-5554
+          "$ANDROID_HOME/emulator/emulator" -avd hibi-contracts -port 5554 -no-window -no-audio \
+            -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 > "$RUNNER_TEMP/hibi-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" -s "$serial" wait-for-device
+          for attempt in {1..90}; do
+            booted=$(timeout 5 "$adb" -s "$serial" shell getprop sys.boot_completed || true)
+            [[ "$booted" == 1 ]] && break
+            sleep 2
+          done
+          [[ "$booted" == 1 ]] || { echo 'Android emulator did not finish booting.' >&2; exit 1; }
+          "$adb" -s "$serial" shell cmd connectivity airplane-mode enable
+          "$adb" -s "$serial" shell svc wifi disable
+          "$adb" -s "$serial" install app/build/outputs/apk/integration/app-integration.apk
+          "$adb" -s "$serial" install -t app/build/outputs/apk/androidTest/integration/app-integration-androidTest.apk
+          result="$RUNNER_TEMP/hibi-shopping-result.txt"
+          timeout 120 "$adb" -s "$serial" shell am instrument -w -r \
+            -e class io.calcifer.hibi.demo.HibiShoppingTest \
+            io.calcifer.hibi.demo.fixture.test/androidx.test.runner.AndroidJUnitRunner > "$result"
+          # am instrument can exit zero even when tests fail or none were selected.
+          grep -Fxq 'INSTRUMENTATION_STATUS: test=requestsUseTheShoppingContractAndApplyOnlyServerData' "$result" &&
+            grep -Fxq 'INSTRUMENTATION_CODE: -1' "$result" &&
+            ! grep -Eq '^INSTRUMENTATION_STATUS_CODE: -|^INSTRUMENTATION_(FAILED|ABORTED):|^INSTRUMENTATION_RESULT: shortMsg=|^FAILURES!!!$' "$result" &&
+            grep -Ex 'OK \([1-9][0-9]* tests?\)' "$result" || {
+              echo 'HibiShoppingTest failed or did not complete.' >&2
+              exit 1
+            }

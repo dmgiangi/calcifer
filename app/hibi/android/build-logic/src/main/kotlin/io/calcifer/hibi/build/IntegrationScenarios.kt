@@ -8,7 +8,34 @@ import io.calcifer.hibi.build.ApiRoute.*
 import io.calcifer.hibi.build.FixtureMethod.*
 
 private const val TEST_CLASS = "io.calcifer.hibi.demo.HibiBrowserTest"
+private const val SHOPPING_TEST_CLASS = "io.calcifer.hibi.demo.HibiShoppingTest"
+private const val SHOPPING_CONTRACT_TEST = "requestsUseTheShoppingContractAndApplyOnlyServerData"
 private const val RUNNER = "$HIBI_TEST_APP/androidx.test.runner.AndroidJUnitRunner"
+
+internal fun verifyShoppingContract(host: HostCommands, device: IntegrationDevice) {
+    host.read(device.command("Shopping contract instrumentation", "shell", "am", "instrument", "-w", "-r",
+        "-e", "class", SHOPPING_TEST_CLASS, RUNNER, timeoutMs = 120_000), decode = ::requireShoppingContractVerdict)
+}
+
+internal fun requireShoppingContractVerdict(output: ByteArray) {
+    val lines = output.decodeToString().lineSequence().map(String::trim).toList()
+    val statuses = lines.filter { it.startsWith("INSTRUMENTATION_STATUS_CODE:") }
+    val tests = lines.filter { it.startsWith("INSTRUMENTATION_STATUS: test=") }
+        .map { it.substringAfter('=') }
+    val count = statuses.size / 2
+    val summary = if (count == 1) "OK (1 test)" else "OK ($count tests)"
+    requireIntegration(count > 0 && statuses.chunked(2).all {
+        it == listOf("INSTRUMENTATION_STATUS_CODE: 1", "INSTRUMENTATION_STATUS_CODE: 0")
+    } && tests.size == statuses.size && tests.chunked(2).all { it[0].isNotEmpty() && it[0] == it[1] } &&
+        tests.toSet().size == count && SHOPPING_CONTRACT_TEST in tests &&
+        lines.filter { it.startsWith("INSTRUMENTATION_STATUS: class=") } ==
+            List(statuses.size) { "INSTRUMENTATION_STATUS: class=$SHOPPING_TEST_CLASS" } &&
+        lines.count { it == summary } == 1 &&
+        lines.filter { it.startsWith("INSTRUMENTATION_CODE:") } == listOf("INSTRUMENTATION_CODE: -1") &&
+        lines.none { it == "FAILURES!!!" || it.startsWith("INSTRUMENTATION_FAILED:") ||
+            it.startsWith("INSTRUMENTATION_ABORTED:") || it.startsWith("INSTRUMENTATION_RESULT: shortMsg=") },
+        "HibiShoppingTest: missing or failed instrumentation verdict")
+}
 
 internal enum class Scenario(val verdict: String, val test: String, val refreshPhase: Boolean = false) {
     CATALOG("catalog", "catalogUpdate"),

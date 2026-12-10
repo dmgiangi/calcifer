@@ -204,6 +204,34 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
     }
 }
 
+@CacheableTask
+abstract class PackageHibiShoppingContract @Inject constructor(private val execOperations: ExecOperations) : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val openApi: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val examples: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val validator: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun verifyAndCopy() {
+        execOperations.exec { commandLine("python3", validator.get().asFile) }
+        val assets = output.get().asFile.resolve("hibi-contracts")
+        openApi.get().asFile.copyTo(assets.resolve("openapi.yaml"), overwrite = true)
+        examples.get().asFile.copyTo(assets.resolve("shopping-examples.json"), overwrite = true)
+    }
+}
+
+// Both supported test build types compile the same androidTest sources. Never attach these to the app APK.
+androidComponents.onVariants { variant ->
+    val instrumentation = variant.androidTest ?: return@onVariants
+    val contracts = rootProject.layout.projectDirectory.dir("../contracts")
+    val packageContract = tasks.register<PackageHibiShoppingContract>("package${variant.name.replaceFirstChar(Char::uppercaseChar)}ShoppingContractForAndroidTest") {
+        openApi.set(contracts.file("openapi.yaml"))
+        examples.set(contracts.file("shopping-examples.json"))
+        validator.set(contracts.file("validate.py"))
+    }
+    checkNotNull(instrumentation.sources.assets).addGeneratedSourceDirectory(packageContract, PackageHibiShoppingContract::output)
+}
+
 androidComponents.onVariants(androidComponents.selector().withBuildType("integration")) { variant ->
     val sdk = androidComponents.sdkComponents.sdkDirectory
     val appApkFile = variant.artifacts.get(SingleArtifact.APK).map { it.file("app-integration.apk") }
@@ -226,7 +254,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("integra
     }
     tasks.register<VerifyHibiIntegration>("verifyIntegration") {
         group = "verification"
-        description = "Verify Hibi against real disposable services on explicitly selected AVDs."
+        description = "Verify the offline Shopping contract and real disposable services on explicitly selected AVDs."
         adbExecutable.set(adb)
         integrationApk.set(appApkFile)
         instrumentationApk.set(testApkFile)

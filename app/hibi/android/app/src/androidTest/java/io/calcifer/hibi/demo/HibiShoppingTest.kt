@@ -1,6 +1,7 @@
 package io.calcifer.hibi.demo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,37 +26,35 @@ import kotlin.coroutines.suspendCoroutine
 class HibiShoppingTest {
     @Test
     fun requestsUseTheShoppingContractAndApplyOnlyServerData() = onMain {
+        val contract = ShoppingContract()
         val replies = ArrayDeque(listOf(
-            Reply("GET", ROOT, 200, null, list(cart(OTHER_CART, "Bakery", item(OTHER_ITEM, "Bread")))),
-            Reply("POST", ROOT, 201, mapOf("name" to " Market "), cart(CART, "Market")),
-            Reply("POST", "$ROOT/$CART/items", 201, mapOf("name" to "Milk", "quantity" to "2", "note" to "Oat"),
-                item(ITEM, "Milk").put("quantity", "2").put("note", "Oat")),
-            Reply("POST", "$ROOT/$CART/items", 201, mapOf("name" to "Eggs"), item(EXTRA_ITEM, "Eggs")),
-            Reply("DELETE", "$ROOT/$CART/items/$ITEM", 204, null, JSONObject()),
-            Reply("DELETE", "$ROOT/$CART", 204, null, JSONObject()),
+            "emptyCarts", "blankCartName", "newCart", "itemWithText", "itemWithOmittedText",
+            "populatedCarts", "itemDeleted", "cartDeleted",
         ))
-        val shopping = HibiShopping(SPACE) { call ->
-            val (method, path, status, body, response) = replies.removeFirst()
-            assertEquals(method, call.method)
-            assertEquals(path, call.path)
-            assertEquals(status, call.success)
-            assertEquals(body, call.body?.let { json -> json.keys().asSequence().associateWith(json::getString) })
-            response
-        }
-        val bakery = HibiShoppingCart(OTHER_CART, "Bakery", listOf(HibiShoppingItem(OTHER_ITEM, "Bread", null, null)))
+        val space = contract.parameter("emptyCarts", "space")
+        val cartId = contract.parameter("itemWithText", "cart")
+        val itemId = contract.parameter("itemDeleted", "item")
+        val shopping = HibiShopping(space) { call -> contract.reply(replies.removeFirst(), call) }
+        val cart = HibiShoppingCart(cartId, "Market", emptyList())
+        val apples = HibiShoppingItem(itemId, "Apples", "2 kg", "Green")
+        val eggs = HibiShoppingItem(contract.responseId("itemWithOmittedText"), "Eggs", null, null)
 
         shopping.refresh()
-        assertEquals(listOf(bakery), shopping.view.carts)
-        assertTrue(shopping.createCart(" Market "))
-        assertEquals(HibiShoppingCart(CART, "Market", emptyList()), shopping.view.carts?.last())
-        assertTrue(shopping.addItem(CART, "Milk", "2", "Oat"))
-        assertTrue(shopping.addItem(CART, "Eggs", null, " "))
-        assertEquals(listOf(HibiShoppingItem(ITEM, "Milk", "2", "Oat"), HibiShoppingItem(EXTRA_ITEM, "Eggs", null, null)),
-            shopping.view.carts?.last()?.items)
-        assertTrue(shopping.deleteItem(CART, ITEM))
-        assertEquals(listOf(EXTRA_ITEM), shopping.view.carts?.last()?.items?.map { it.id })
-        assertTrue(shopping.deleteCart(CART))
-        assertEquals(HibiShoppingView(carts = listOf(bakery)), shopping.view)
+        assertEquals(emptyList<HibiShoppingCart>(), shopping.view.carts)
+        assertFalse(shopping.createCart(" "))
+        assertEquals(HibiMessage("shopping.error.invalid_input"), shopping.view.message)
+        assertTrue(shopping.createCart(" Market　"))
+        assertEquals(listOf(cart), shopping.view.carts)
+        assertTrue(shopping.addItem(cartId, " Apples ", " 2 kg　", " Green "))
+        assertTrue(shopping.addItem(cartId, "Eggs", null, " "))
+        val populated = listOf(cart.copy(items = listOf(apples, eggs)))
+        assertEquals(populated, shopping.view.carts) // Decode both create responses.
+        shopping.refresh()
+        assertEquals(populated, shopping.view.carts) // Decode the nested list response.
+        assertTrue(shopping.deleteItem(cartId, itemId))
+        assertEquals(listOf(cart.copy(items = listOf(eggs))), shopping.view.carts)
+        assertTrue(shopping.deleteCart(cartId))
+        assertEquals(HibiShoppingView(carts = emptyList()), shopping.view)
         assertTrue(replies.isEmpty())
     }
 
@@ -65,13 +64,15 @@ class HibiShoppingTest {
         var reads = 0
         shopping = HibiShopping(SPACE) { call ->
             if (call.method == "DELETE") throw failure(404, "shopping_not_found")
-            if (++reads == 1) list(cart(CART, "Market")) else {
+            if (++reads == 1) list(cart(CART, "Market", JSONObject().put("id", LEGACY_ITEM).put("name", "Bread"))) else {
                 assertNull(shopping.view.carts)
                 assertTrue(shopping.view.busy)
                 list(cart(OTHER_CART, "Bakery"))
             }
         }
         shopping.refresh()
+        // The router emits nulls, but the decoder also tolerates absent old optional keys.
+        assertEquals(listOf(HibiShoppingItem(LEGACY_ITEM, "Bread", null, null)), shopping.view.carts?.single()?.items)
         assertFalse(shopping.deleteCart(CART))
         assertEquals(listOf(OTHER_CART), shopping.view.carts?.map { it.id })
         assertEquals(HibiMessage("shopping.error.target_missing"), shopping.view.message)
@@ -163,17 +164,57 @@ class HibiShoppingTest {
     private fun list(vararg carts: JSONObject) = JSONObject().put("carts", JSONArray(carts.toList()))
     private fun cart(id: String, name: String, vararg items: JSONObject) =
         JSONObject().put("id", id).put("name", name).put("items", JSONArray(items.toList()))
-    private fun item(id: String, name: String) = JSONObject().put("id", id).put("name", name).put("quantity", JSONObject.NULL)
 
-    private data class Reply(val method: String, val path: String, val status: Int, val body: Map<String, String>?, val response: JSONObject)
+    private class ShoppingContract {
+        // Packaging this instrumentation APK first validates these exact examples against OpenAPI.
+        private val paths = asset("openapi.yaml").getJSONObject("paths")
+        private val examples = asset("shopping-examples.json")
+
+        fun parameter(name: String, key: String): String =
+            examples.getJSONObject(name).getJSONObject("pathParameters").getString(key)
+
+        fun responseId(name: String): String = examples.getJSONObject(name).getJSONObject("response").getString("id")
+
+        fun reply(name: String, call: HibiApiRequest): JSONObject {
+            val example = examples.getJSONObject(name)
+            val (method, template, operation) = paths.keys().asSequence().flatMap { path ->
+                val entry = paths.getJSONObject(path)
+                entry.keys().asSequence().mapNotNull { verb ->
+                    entry.optJSONObject(verb)?.takeIf { it.optString("operationId") == example.getString("operationId") }
+                        ?.let { Triple(verb, path, it) }
+                }
+            }.single()
+            val path = example.getJSONObject("pathParameters").keys().asSequence().fold(template) { current, key ->
+                current.replace("{$key}", parameter(name, key))
+            }
+            val success = operation.getJSONObject("responses").keys().asSequence().map(String::toInt).single { it in 200..299 }
+            assertEquals("$name method", method.uppercase(), call.method)
+            assertEquals("$name path", path, call.path)
+            assertEquals("$name expected success status", success, call.success)
+            assertEquals("$name request JSON", structuralJson(example.opt("request")), structuralJson(call.body))
+
+            val status = example.getInt("status")
+            val response = example.optJSONObject("response")
+            if (status != success) throw HibiApiFailure(hibiApiError(status, checkNotNull(response).getString("error")))
+            // The real transport converts a wire-level 204 to an empty object before Shopping sees it.
+            return response ?: JSONObject()
+        }
+
+        private fun asset(name: String): JSONObject = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("hibi-contracts/$name").bufferedReader().use { JSONObject(it.readText()) }
+
+        private fun structuralJson(value: Any?): Any? = when {
+            value === JSONObject.NULL -> null
+            value is JSONObject -> value.keys().asSequence().associateWith { structuralJson(value.get(it)) }
+            value is JSONArray -> List(value.length()) { structuralJson(value.get(it)) }
+            else -> value
+        }
+    }
 
     private companion object {
         const val SPACE = "00000000-0000-0000-0000-000000000001"
         const val CART = "00000000-0000-0000-0000-000000000002"
         const val OTHER_CART = "00000000-0000-0000-0000-000000000003"
-        const val ITEM = "00000000-0000-0000-0000-000000000004"
-        const val OTHER_ITEM = "00000000-0000-0000-0000-000000000005"
-        const val EXTRA_ITEM = "00000000-0000-0000-0000-000000000006"
-        const val ROOT = "/api/v1/spaces/$SPACE/shopping/carts"
+        const val LEGACY_ITEM = "00000000-0000-0000-0000-000000000005"
     }
 }

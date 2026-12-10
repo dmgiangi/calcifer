@@ -1,0 +1,142 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Hibi Shopping API",
+    "version": "1.0.0",
+    "description": "Existing shared-space Shopping operations. Only active space members may read or modify Shopping data. Unknown, invalid, cross-space and inaccessible targets are not disclosed. Responses use Cache-Control: no-store."
+  },
+  "security": [{"bearerAuth": []}],
+  "paths": {
+    "/api/v1/spaces/{space}/shopping/carts": {
+      "parameters": [{"$ref": "#/components/parameters/SpaceId"}],
+      "get": {
+        "operationId": "listCarts",
+        "summary": "List carts with their items, in creation order",
+        "responses": {
+          "200": {"description": "Carts, possibly empty", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CartList"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
+        }
+      },
+      "post": {
+        "operationId": "createCart",
+        "summary": "Create an empty cart",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CartInput"}}}},
+        "responses": {
+          "201": {"description": "Created cart", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Cart"}}}},
+          "400": {"$ref": "#/components/responses/InvalidInput"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/shopping/carts/{cart}": {
+      "parameters": [{"$ref": "#/components/parameters/SpaceId"}, {"$ref": "#/components/parameters/CartId"}],
+      "delete": {
+        "operationId": "deleteCart",
+        "summary": "Delete a cart and all its items",
+        "responses": {
+          "204": {"description": "Cart deleted; no body"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/shopping/carts/{cart}/items": {
+      "parameters": [{"$ref": "#/components/parameters/SpaceId"}, {"$ref": "#/components/parameters/CartId"}],
+      "post": {
+        "operationId": "createItem",
+        "summary": "Add an item to a cart",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ItemInput"}}}},
+        "responses": {
+          "201": {"description": "Created item", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}}},
+          "400": {"$ref": "#/components/responses/InvalidInput"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/shopping/carts/{cart}/items/{item}": {
+      "parameters": [{"$ref": "#/components/parameters/SpaceId"}, {"$ref": "#/components/parameters/CartId"}, {"$ref": "#/components/parameters/ItemId"}],
+      "delete": {
+        "operationId": "deleteItem",
+        "summary": "Delete an item from a cart",
+        "responses": {
+          "204": {"description": "Item deleted; no body"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+    },
+    "parameters": {
+      "SpaceId": {"name": "space", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}},
+      "CartId": {"name": "cart", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}},
+      "ItemId": {"name": "item", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}}
+    },
+    "schemas": {
+      "Id": {"type": "string", "format": "uuid", "description": "Use the canonical hyphenated UUID returned by the API."},
+      "InputName": {"type": "string", "description": "Required. After trimming, 1 to 120 Unicode characters. Control characters are rejected even in surrounding whitespace."},
+      "CartInput": {
+        "type": "object", "required": ["name"], "properties": {"name": {"$ref": "#/components/schemas/InputName"}}
+      },
+      "ItemInput": {
+        "type": "object", "required": ["name"],
+        "properties": {
+          "name": {"$ref": "#/components/schemas/InputName"},
+          "quantity": {"type": ["string", "null"], "description": "Optional; omitted, null and blank all mean no quantity. Trimmed text may have up to 60 Unicode characters; control characters are rejected."},
+          "note": {"type": ["string", "null"], "description": "Optional; omitted, null and blank all mean no note. Trimmed text may have up to 280 Unicode characters; control characters are rejected."}
+        }
+      },
+      "Item": {
+        "type": "object", "additionalProperties": false, "required": ["id", "name", "quantity", "note"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Id"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 120},
+          "quantity": {"type": ["string", "null"], "minLength": 1, "maxLength": 60},
+          "note": {"type": ["string", "null"], "minLength": 1, "maxLength": 280}
+        }
+      },
+      "Cart": {
+        "type": "object", "additionalProperties": false, "required": ["id", "name", "items"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/Id"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 120},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}
+        }
+      },
+      "CartList": {
+        "type": "object", "additionalProperties": false, "required": ["carts"],
+        "properties": {"carts": {"type": "array", "items": {"$ref": "#/components/schemas/Cart"}}}
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Bearer access token missing or invalid",
+        "headers": {"WWW-Authenticate": {"required": true, "schema": {"type": "string", "const": "Bearer"}}},
+        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "unauthorized"}}}}}
+      },
+      "NotFound": {
+        "description": "Missing or malformed space, cart or item ID, a target outside the parent scope, or no active space membership",
+        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "shopping_not_found"}}}}}
+      },
+      "InvalidInput": {
+        "description": "Missing or invalid JSON request, unsupported content type, body over 8192 bytes, or rejected field values",
+        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "invalid_shopping_input"}}}}}
+      },
+      "DatabaseUnavailable": {
+        "description": "The database operation could not complete",
+        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "database_unavailable"}}}}}
+      }
+    }
+  }
+}

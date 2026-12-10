@@ -27,6 +27,7 @@ public object HibiIntegrationSelfTest {
         redisStartupRetriesAnEarlyClose()
         subprocessFailureDoesNotExposeInputOrOutput()
         instrumentationAndMatrixFailClosed()
+        shoppingContractInstrumentationFailsClosed()
         serviceVerdictsRequireRealTraffic()
         loopbackTlsAndRouting()
         println("Hibi integration host tests passed")
@@ -272,6 +273,39 @@ public object HibiIntegrationSelfTest {
         check(!hasCompleteMatrix(passing.dropLast(1) + passing.first()))
     }
 
+    private fun shoppingContractInstrumentationFailsClosed() {
+        val className = "io.calcifer.hibi.demo.HibiShoppingTest"
+        val contractTest = "requestsUseTheShoppingContractAndApplyOnlyServerData"
+        fun test(method: String, endCode: Int = 0) = listOf(1, endCode).joinToString("\n") { code -> """
+            INSTRUMENTATION_STATUS: class=$className
+            INSTRUMENTATION_STATUS: numtests=2
+            INSTRUMENTATION_STATUS: test=$method
+            INSTRUMENTATION_STATUS_CODE: $code
+        """.trimIndent() }
+        val otherTest = test("validationFailurePreservesTheLastVerifiedSnapshot")
+        val ending = "OK (2 tests)\nINSTRUMENTATION_CODE: -1"
+        val passing = "${test(contractTest)}\n$otherTest\n$ending"
+        val adbReplies = listOf(
+            passing,
+            passing.replace("$className", "io.calcifer.hibi.demo.HibiBrowserTest"),
+            "$otherTest\nOK (1 test)\nINSTRUMENTATION_CODE: -1",
+            "${test(contractTest, -2)}\n$otherTest\nFAILURES!!!\nINSTRUMENTATION_CODE: -1",
+            "${test(contractTest, -3)}\n$otherTest\n$ending",
+            passing.substringBefore("\nINSTRUMENTATION_CODE:"),
+            "$passing\nINSTRUMENTATION_ABORTED: unexpected",
+            "OK (0 tests)\nINSTRUMENTATION_CODE: -1",
+        )
+        for ((index, reply) in adbReplies.withIndex()) {
+            val label = "Shopping contract instrumentation"
+            val host = FakeDevice(api36, wrong = mapOf(label to reply),
+                expectedShoppingCommand = listOf("shell", "am", "instrument", "-w", "-r", "-e", "class", className,
+                    "$HIBI_TEST_APP/androidx.test.runner.AndroidJUnitRunner"))
+            if (index == 0) verifyShoppingContract(host, host.device)
+            else failure("HibiShoppingTest: missing or failed") { verifyShoppingContract(host, host.device) }
+            check(host.reads == listOf(label) && host.mutations.isEmpty())
+        }
+    }
+
     private fun serviceVerdictsRequireRealTraffic() {
         val auth = Authorization(GET, 200, true)
         val approval = Authorization(POST, 302, false)
@@ -455,7 +489,7 @@ public object HibiIntegrationSelfTest {
     }
 
     private class FakeDevice(val profile: IntegrationProfile, private val wrong: Map<String, String> = emptyMap(),
-        private val failedMutation: String? = null) : HostCommands {
+        private val failedMutation: String? = null, private val expectedShoppingCommand: List<String>? = null) : HostCommands {
         val device = IntegrationDevice(this, fakeAdb, profile)
         val reads = mutableListOf<String>()
         val mutations = mutableListOf<String>()
@@ -512,6 +546,7 @@ public object HibiIntegrationSelfTest {
         override fun <T> read(command: Command, limit: Int, decode: (ByteArray) -> T): T {
             val label = label(command)
             reads += label
+            if (label == "Shopping contract instrumentation") check(command.args.drop(3) == expectedShoppingCommand)
             val output = wrong[label] ?: when (label) {
                 "ADB state" -> "device"
                 "AVD name" -> "${profile.avd}\nOK"

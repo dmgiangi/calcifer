@@ -1,0 +1,85 @@
+{
+  "emptyCarts": {
+    "operationId": "listCarts",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001"},
+    "status": 200,
+    "response": {"carts": []}
+  },
+  "newCart": {
+    "operationId": "createCart",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001"},
+    "request": {"name": " Market　"},
+    "status": 201,
+    "response": {"id": "00000000-0000-0000-0000-000000000002", "name": "Market", "items": []}
+  },
+  "itemWithText": {
+    "operationId": "createItem",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"},
+    "request": {"name": " Apples ", "quantity": " 2 kg　", "note": " Green "},
+    "status": 201,
+    "response": {"id": "00000000-0000-0000-0000-000000000004", "name": "Apples", "quantity": "2 kg", "note": "Green"}
+  },
+  "itemWithOmittedText": {
+    "operationId": "createItem",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"},
+    "request": {"name": "Eggs"},
+    "status": 201,
+    "response": {"id": "00000000-0000-0000-0000-000000000006", "name": "Eggs", "quantity": null, "note": null}
+  },
+  "itemWithNullAndBlankText": {
+    "operationId": "createItem",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"},
+    "request": {"name": "Milk", "quantity": "　 ", "note": null},
+    "status": 201,
+    "response": {"id": "00000000-0000-0000-0000-000000000007", "name": "Milk", "quantity": null, "note": null}
+  },
+  "populatedCarts": {
+    "operationId": "listCarts",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001"},
+    "status": 200,
+    "response": {"carts": [{
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "Market",
+      "items": [
+        {"id": "00000000-0000-0000-0000-000000000004", "name": "Apples", "quantity": "2 kg", "note": "Green"},
+        {"id": "00000000-0000-0000-0000-000000000006", "name": "Eggs", "quantity": null, "note": null}
+      ]
+    }]}
+  },
+  "itemDeleted": {
+    "operationId": "deleteItem",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002", "item": "00000000-0000-0000-0000-000000000004"},
+    "status": 204
+  },
+  "cartDeleted": {
+    "operationId": "deleteCart",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"},
+    "status": 204
+  },
+  "cartNotFound": {
+    "operationId": "deleteCart",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"},
+    "status": 404,
+    "response": {"error": "shopping_not_found"}
+  },
+  "listUnauthorized": {
+    "operationId": "listCarts",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001"},
+    "status": 401,
+    "responseHeaders": {"WWW-Authenticate": "Bearer"},
+    "response": {"error": "unauthorized"}
+  },
+  "blankCartName": {
+    "operationId": "createCart",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001"},
+    "request": {"name": " "},
+    "status": 400,
+    "response": {"error": "invalid_shopping_input"}
+  },
+  "databaseUnavailable": {
+    "operationId": "listCarts",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001"},
+    "status": 503,
+    "response": {"error": "database_unavailable"}
+  }
+}

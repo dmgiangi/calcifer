@@ -99,6 +99,9 @@ public abstract class HibiIntegrationService : BuildService<BuildServiceParamete
                             OwnedResources().use { owned ->
                                 val session = startFixture(host, binaries, owned)
                                 device.prepare(owned, session.tls.ca, session.tls.caName, apk.toAbsolutePath(), testApk.toAbsolutePath())
+                                verifyShoppingContract(host, device)
+                                target.shoppingContractPassed = true
+                                log("${device.profile.serial}: shopping-contract pass")
                                 runFixtureScenarios(host, device, session, report) { result ->
                                     target.results += result
                                     log("${device.profile.serial}: ${result.scenario.verdict} ${result.outcome.name.lowercase()}" +
@@ -129,8 +132,8 @@ public abstract class HibiIntegrationService : BuildService<BuildServiceParamete
 }
 
 private data class TargetReport(val profile: IntegrationProfile, val results: MutableList<ScenarioResult> = mutableListOf(),
-    val failures: MutableList<String> = mutableListOf()) {
-    val passed get() = failures.isEmpty() && hasCompleteMatrix(results)
+    val failures: MutableList<String> = mutableListOf(), var shoppingContractPassed: Boolean = false) {
+    val passed get() = shoppingContractPassed && failures.isEmpty() && hasCompleteMatrix(results)
 }
 
 private fun writeReport(directory: Path, targets: List<TargetReport>, failures: List<String>) {
@@ -149,7 +152,7 @@ private fun writeReport(directory: Path, targets: List<TargetReport>, failures: 
         }
         val profile = target.profile
         val missing = Scenario.entries.filter { needed -> target.results.none { it.scenario == needed } }.map { it.verdict }
-        """{"serial":"${profile.serial}","avd":"${profile.avd}","api":${profile.api},"passed":${target.passed},"failures":${strings(target.failures)},"missing":${strings(missing)},"scenarios":$rows}"""
+        """{"serial":"${profile.serial}","avd":"${profile.avd}","api":${profile.api},"passed":${target.passed},"shoppingContractPassed":${target.shoppingContractPassed},"failures":${strings(target.failures)},"missing":${strings(missing)},"scenarios":$rows}"""
     }
     val passed = targets.isNotEmpty() && targets.all { it.passed } && failures.isEmpty()
     val file = Files.createFile(directory.resolve("results.json"), PRIVATE_FILE)

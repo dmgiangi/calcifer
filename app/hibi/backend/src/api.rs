@@ -154,6 +154,8 @@ mod tests {
     use sqlx::postgres::PgConnectOptions;
     use tower::ServiceExt;
 
+    mod shopping_contract;
+
     const ISSUER: &str = "https://issuer.example.test";
 
     fn fixture_router(pool: PgPool) -> (Router, EncodingKey) {
@@ -217,6 +219,24 @@ mod tests {
         bearer: Option<&str>,
         body: Option<String>,
     ) -> (StatusCode, Value) {
+        let response = raw_call(router, method, path, bearer, body).await;
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 32768).await.unwrap();
+        let payload = if body.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&body).unwrap()
+        };
+        (status, payload)
+    }
+
+    async fn raw_call(
+        router: &Router,
+        method: &str,
+        path: &str,
+        bearer: Option<&str>,
+        body: Option<String>,
+    ) -> Response {
         let mut request = Request::builder().method(method).uri(path);
         if let Some(bearer) = bearer {
             request = request.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
@@ -233,14 +253,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        let status = response.status();
-        let body = to_bytes(response.into_body(), 32768).await.unwrap();
-        let payload = if body.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&body).unwrap()
-        };
-        (status, payload)
+        response
     }
 
     #[tokio::test]
