@@ -3,9 +3,76 @@
   "info": {
     "title": "Hibi Shopping API",
     "version": "1.0.0",
-    "description": "Existing shared-space Shopping operations. Only active space members may read or modify Shopping data. Unknown, invalid, cross-space and inaccessible targets are not disclosed. Responses use Cache-Control: no-store."
+    "description": "Shared-space Shopping operations and the public Shopping catalog. Only active space members may read or modify cart data. Unknown, invalid, cross-space and inaccessible cart targets are not disclosed. Cart responses use Cache-Control: no-store."
   },
   "security": [{"bearerAuth": []}],
+  "x-catalog-examples": {
+    "catalogManifestV1": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=1", "status": 200,
+      "responseHeaders": {"ETag": "\"catalog-v1-41\"", "Cache-Control": "public, no-cache"},
+      "response": {"schemaVersion": 1, "revision": 41, "files": [
+        {"path": "products.json", "sha256": "b970190a060ebceeeae06fbaab7f528e3b6e3967627d29bc23dc0161f83da96c"},
+        {"path": "locales/it.json", "sha256": "a50d3665b4a41b56518630d9b92173e1eb0a0138e78ce9049db1b1694614ed2c"},
+        {"path": "locales/en.json", "sha256": "52010f78fa69c03b2ad0b029e966879f50c722c25af88d53ea222992fe9cf4ff"},
+        {"path": "icons/bread-loaf.svg", "sha256": "682a6f215acc954881d8daefe7a10e2133386c6b0cf7dbe296e16fa13311cd04"}
+      ]}
+    },
+    "catalogManifestNotModified": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=1",
+      "requestHeaders": {"If-None-Match": "\"catalog-v1-41\""}, "status": 304,
+      "responseHeaders": {"ETag": "\"catalog-v1-41\"", "Cache-Control": "public, no-cache"}
+    },
+    "catalogManifestMissingSelector": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "status": 400,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "invalid_catalog_selector"}
+    },
+    "catalogManifestMalformedSelector": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=01", "status": 400,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "invalid_catalog_selector"}
+    },
+    "catalogManifestRepeatedSelector": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=1&schemaVersion=1", "status": 400,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "invalid_catalog_selector"}
+    },
+    "catalogManifestUnavailableFormat": {
+      "operationId": "getCatalogManifest", "pathParameters": {}, "queryString": "schemaVersion=2", "status": 404,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "catalog_not_found"}
+    },
+    "catalogProducts": {
+      "operationId": "getCatalogFile", "pathParameters": {"sha256": "b970190a060ebceeeae06fbaab7f528e3b6e3967627d29bc23dc0161f83da96c"}, "status": 200,
+      "responseHeaders": {"Cache-Control": "public, max-age=31536000, immutable"}, "responseMediaType": "application/json",
+      "responseText": "{\"schemaVersion\":1,\"products\":[{\"id\":\"bread\",\"iconId\":\"bread-loaf\",\"quickQuantities\":[{\"amount\":1,\"unit\":\"piece\"},{\"amount\":2,\"unit\":\"piece\"},{\"amount\":500,\"unit\":\"gram\"}]},{\"id\":\"wholegrain-bread\",\"iconId\":\"bread-loaf\",\"quickQuantities\":[{\"amount\":0.5,\"unit\":\"piece\"}]}]}\n"
+    },
+    "catalogItalian": {
+      "operationId": "getCatalogFile", "pathParameters": {"sha256": "a50d3665b4a41b56518630d9b92173e1eb0a0138e78ce9049db1b1694614ed2c"}, "status": 200,
+      "responseHeaders": {"Cache-Control": "public, max-age=31536000, immutable"}, "responseMediaType": "application/json",
+      "responseText": "{\"bread\":{\"name\":\"Pane\",\"aliases\":[\"Pagnotta\"]},\"wholegrain-bread\":{\"name\":\"Pane integrale\"}}\n"
+    },
+    "catalogEnglish": {
+      "operationId": "getCatalogFile", "pathParameters": {"sha256": "52010f78fa69c03b2ad0b029e966879f50c722c25af88d53ea222992fe9cf4ff"}, "status": 200,
+      "responseHeaders": {"Cache-Control": "public, max-age=31536000, immutable"}, "responseMediaType": "application/json",
+      "responseText": "{\"bread\":{\"name\":\"Bread\",\"aliases\":[\"Loaf\"]},\"wholegrain-bread\":{\"name\":\"Wholegrain bread\"}}\n"
+    },
+    "catalogIcon": {
+      "operationId": "getCatalogFile", "pathParameters": {"sha256": "682a6f215acc954881d8daefe7a10e2133386c6b0cf7dbe296e16fa13311cd04"}, "status": 200,
+      "responseHeaders": {"Cache-Control": "public, max-age=31536000, immutable"}, "responseMediaType": "image/svg+xml",
+      "responseText": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M4 18h16V10a8 5 0 0 0-16 0Z\"/></svg>\n"
+    },
+    "catalogUnpublishedFile": {
+      "operationId": "getCatalogFile", "pathParameters": {"sha256": "0000000000000000000000000000000000000000000000000000000000000000"}, "status": 404,
+      "responseHeaders": {"Cache-Control": "no-store"}, "response": {"error": "catalog_not_found"}
+    },
+    "itemWithCatalogPreset": {
+      "operationId": "createItem", "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"}, "status": 201,
+      "request": {"name": "Pane", "quantity": "500 g", "catalogContext": {"schemaVersion": 1, "revision": 41, "locale": "it", "productSource": "catalog", "productId": "bread", "quantitySource": "preset"}},
+      "response": {"id": "00000000-0000-0000-0000-000000000008", "name": "Pane", "quantity": "500 g", "note": null}
+    },
+    "itemWithManualPresetText": {
+      "operationId": "createItem", "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"}, "status": 201,
+      "request": {"name": "Pagnotta", "quantity": "500 g", "catalogContext": {"schemaVersion": 1, "revision": 41, "locale": "it", "productSource": "manual", "quantitySource": "manual"}},
+      "response": {"id": "00000000-0000-0000-0000-000000000009", "name": "Pagnotta", "quantity": "500 g", "note": null}
+    }
+  },
   "paths": {
     "/api/v1/spaces/{space}/shopping/carts": {
       "parameters": [{"$ref": "#/components/parameters/SpaceId"}],
@@ -50,6 +117,7 @@
       "post": {
         "operationId": "createItem",
         "summary": "Add an item to a cart",
+        "description": "The optional catalog context reports the draft revision and the origin of final input. It never supplies or replaces saved text and is not echoed. An otherwise valid request still saves if the optional context is absent or malformed; CatalogContext describes what clients should send.",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ItemInput"}}}},
         "responses": {
           "201": {"description": "Created item", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Item"}}}},
@@ -72,6 +140,52 @@
           "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
         }
       }
+    },
+    "/api/v1/shopping/catalog/manifest": {
+      "parameters": [],
+      "get": {
+        "operationId": "getCatalogManifest",
+        "summary": "Get the newest active catalog manifest for the selected format",
+        "description": "Public, without bearer authentication. A client selects a format explicitly; the server does not fall back to another format. Conditional GET uses standard HTTP If-None-Match matching against the selected manifest.",
+        "security": [],
+        "parameters": [
+          {"name": "schemaVersion", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]*(?![\\s\\S])"}, "description": "Exactly one canonical positive decimal format number in the query, with no sign, leading zero or whitespace. V1 clients send 1. Other well-formed selectors return 404 when no publication is available."},
+          {"name": "If-None-Match", "in": "header", "required": false, "schema": {"type": "string", "minLength": 1}, "description": "Optional HTTP entity-tag list or wildcard for revalidation."}
+        ],
+        "responses": {
+          "200": {
+            "description": "UTF-8 JSON of the selected active publication. Hash each asset's original bytes, not reserialized JSON or XML.",
+            "headers": {"ETag": {"$ref": "#/components/headers/CatalogManifestETag"}, "Cache-Control": {"$ref": "#/components/headers/CatalogManifestCache"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogManifest"}}}
+          },
+          "304": {
+            "description": "The selected representation matches If-None-Match. No body; return the same ETag and caching policy as for 200.",
+            "headers": {"ETag": {"$ref": "#/components/headers/CatalogManifestETag"}, "Cache-Control": {"$ref": "#/components/headers/CatalogManifestCache"}}
+          },
+          "400": {"$ref": "#/components/responses/InvalidCatalogSelector"},
+          "404": {"$ref": "#/components/responses/CatalogNotFound"}
+        }
+      }
+    },
+    "/api/v1/shopping/catalog/files/{sha256}": {
+      "parameters": [{"name": "sha256", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/CatalogSha256"}}],
+      "get": {
+        "operationId": "getCatalogFile",
+        "summary": "Get the original bytes of a published catalog file by SHA-256",
+        "description": "Public, without bearer authentication. Only digests registered in a published manifest are available. Staged objects and private storage locations are not exposed. The response bytes are the bytes used to compute the digest.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Original bytes of a published bundle file: UTF-8 JSON for product and locale files, or SVG for icons.",
+            "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "const": "public, max-age=31536000, immutable"}}},
+            "content": {
+              "application/json": {"schema": {"type": "object", "properties": {}, "description": "The on-disk v1 JSON bundle format is specified in OpenSpec; no reserialization is implied."}},
+              "image/svg+xml": {"schema": {"type": "string", "description": "The on-disk v1 SVG dialect is specified in OpenSpec."}}
+            }
+          },
+          "404": {"$ref": "#/components/responses/CatalogNotFound"}
+        }
+      }
     }
   },
   "components": {
@@ -83,7 +197,52 @@
       "CartId": {"name": "cart", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}},
       "ItemId": {"name": "item", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Id"}}
     },
+    "headers": {
+      "CatalogManifestETag": {
+        "required": true,
+        "description": "Strong entity tag for exactly the returned manifest representation; the value is opaque to clients.",
+        "schema": {"type": "string", "pattern": "^\"[!#-~]*\"(?![\\s\\S])"}
+      },
+      "CatalogManifestCache": {"required": true, "schema": {"type": "string", "const": "public, no-cache"}}
+    },
     "schemas": {
+      "CatalogSchemaVersion": {"type": "integer", "const": 1, "description": "Version of the catalog format described by this contract; not a publication revision."},
+      "CatalogRevision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "Globally increasing immutable publication identifier, independent of format version."},
+      "CatalogSha256": {"type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])", "description": "Lowercase hexadecimal SHA-256 of the original asset bytes."},
+      "CatalogManifest": {
+        "type": "object", "additionalProperties": false, "required": ["schemaVersion", "revision", "files"],
+        "properties": {
+          "schemaVersion": {"$ref": "#/components/schemas/CatalogSchemaVersion"},
+          "revision": {"$ref": "#/components/schemas/CatalogRevision"},
+          "files": {
+            "type": "array",
+            "description": "Exactly one entry per published path: products.json, locales/it.json, locales/en.json, and each published icon. A path cannot repeat, even with a different digest.",
+            "items": {"$ref": "#/components/schemas/CatalogFileEntry"}
+          }
+        }
+      },
+      "CatalogFileEntry": {
+        "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^(?:products\\.json|locales/(?:it|en)\\.json|icons/[a-z][a-z0-9]*(?:-[a-z0-9]+)*\\.svg)(?![\\s\\S])"},
+          "sha256": {"$ref": "#/components/schemas/CatalogSha256"}
+        }
+      },
+      "CatalogContext": {
+        "type": "object", "additionalProperties": false,
+        "required": ["schemaVersion", "revision", "locale", "productSource", "quantitySource"],
+        "properties": {
+          "schemaVersion": {"$ref": "#/components/schemas/CatalogSchemaVersion"},
+          "revision": {"$ref": "#/components/schemas/CatalogRevision"},
+          "locale": {"type": "string", "enum": ["it", "en"]},
+          "productSource": {"type": "string", "enum": ["catalog", "manual"]},
+          "productId": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\\s\\S])", "description": "Supply the selected v1 product ID for catalog input; omit for manual input."},
+          "quantitySource": {"type": "string", "enum": ["preset", "manual", "none"], "description": "Origin of the final quantity; typing the same text as a preset is still manual."}
+        },
+        "if": {"properties": {"productSource": {"const": "catalog"}}},
+        "then": {"required": ["productId"]},
+        "else": {"not": {"required": ["productId"]}}
+      },
       "Id": {"type": "string", "format": "uuid", "description": "Use the canonical hyphenated UUID returned by the API."},
       "InputName": {"type": "string", "description": "Required. After trimming, 1 to 120 Unicode characters. Control characters are rejected even in surrounding whitespace."},
       "CartInput": {
@@ -94,7 +253,8 @@
         "properties": {
           "name": {"$ref": "#/components/schemas/InputName"},
           "quantity": {"type": ["string", "null"], "description": "Optional; omitted, null and blank all mean no quantity. Trimmed text may have up to 60 Unicode characters; control characters are rejected."},
-          "note": {"type": ["string", "null"], "description": "Optional; omitted, null and blank all mean no note. Trimmed text may have up to 280 Unicode characters; control characters are rejected."}
+          "note": {"type": ["string", "null"], "description": "Optional; omitted, null and blank all mean no note. Trimmed text may have up to 280 Unicode characters; control characters are rejected."},
+          "catalogContext": {"$ref": "#/components/schemas/CatalogContext"}
         }
       },
       "Item": {
@@ -120,6 +280,16 @@
       }
     },
     "responses": {
+      "InvalidCatalogSelector": {
+        "description": "Missing, malformed, or repeated schemaVersion selector; a repeat is ambiguous even if both values agree.",
+        "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "const": "no-store"}}},
+        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "invalid_catalog_selector"}}}}}
+      },
+      "CatalogNotFound": {
+        "description": "No active publication for the requested format, or no published file for the requested digest. Malformed digest paths are also treated as not found.",
+        "headers": {"Cache-Control": {"required": true, "schema": {"type": "string", "const": "no-store"}}},
+        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["error"], "properties": {"error": {"type": "string", "const": "catalog_not_found"}}}}}
+      },
       "Unauthorized": {
         "description": "Bearer access token missing or invalid",
         "headers": {"WWW-Authenticate": {"required": true, "schema": {"type": "string", "const": "Bearer"}}},
