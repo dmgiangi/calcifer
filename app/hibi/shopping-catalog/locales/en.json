@@ -154,5 +154,11 @@
     "aliases": [
       "Date fruit"
     ]
+  },
+  "fennel": {
+    "name": "Fennel",
+    "aliases": [
+      "Fennel bulb"
+    ]
   }
 }
