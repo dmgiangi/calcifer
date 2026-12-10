@@ -50,6 +50,28 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "apples",
+      "iconId": "apples",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
     }
   ]
 }

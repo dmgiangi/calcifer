@@ -10,5 +10,8 @@
   },
   "carrots": {
     "name": "Carote"
+  },
+  "apples": {
+    "name": "Mela"
   }
 }
