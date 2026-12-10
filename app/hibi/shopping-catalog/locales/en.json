@@ -46,5 +46,11 @@
     "aliases": [
       "Avocados"
     ]
+  },
+  "bananas": {
+    "name": "Bananas",
+    "aliases": [
+      "banana"
+    ]
   }
 }
