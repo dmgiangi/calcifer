@@ -185,5 +185,11 @@
     "aliases": [
       "uva da tavola"
     ]
+  },
+  "herbs": {
+    "name": "Erbe aromatiche",
+    "aliases": [
+      "Erbe da cucina"
+    ]
   }
 }

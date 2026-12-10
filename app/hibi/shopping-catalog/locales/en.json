@@ -189,5 +189,11 @@
       "grape",
       "table grapes"
     ]
+  },
+  "herbs": {
+    "name": "Herbs",
+    "aliases": [
+      "Culinary herbs"
+    ]
   }
 }
