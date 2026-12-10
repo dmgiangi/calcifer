@@ -4,7 +4,7 @@ metadata:
   name: hibi-backend
   namespace: hibi
 spec:
-  replicas: 0
+  replicas: 1
   # Catalog revisions reconcile against PostgreSQL at startup; do not mix revisions.
   strategy:
     type: Recreate
@@ -13,7 +13,7 @@ spec:
       containers:
         - name: hibi-backend
           # Smoke-tested linux/amd64 manifest from the Hibi publication workflow.
-          image: ghcr.io/dmgiangi/hibi-backend@sha256:b818c33f617c5ae3eb37c8acb86754cae14c33f0fe0a93de337e53d08ecc63d1
+          image: ghcr.io/dmgiangi/hibi-backend@sha256:99cc828d2e5e73f8a1595ceb470a144eefe2f0236f10811ff37a1f5aef05a293
           env:
             - name: HIBI_DATABASE_URL
               valueFrom:
