@@ -21,10 +21,16 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parent.parent
 FIELDS = ['source_name', 'product_id', 'status', 'completed_at']
 KEY = 'SHOPPING_CATALOG_OPENROUTER_APY_KEY'
-SVG_MODEL = 'google/gemini-3.1-flash-lite'
-VISION_MODEL = METADATA_MODEL = 'openai/gpt-5.4-mini'
+SVG_MODEL = 'openai/gpt-6.2-sol'
+SVG_EFFORT = 'high'
+SVG_MAX_TOKENS = 3072
+VISION_MODEL = 'openai/gpt-6.1-terra'
+METADATA_MODEL = 'openai/gpt-6.1-terra'
 
 class CatalogError(Exception):
+    pass
+
+class RecognitionNeedsReview(CatalogError):
     pass
 
 def git(*args, cwd=None, check=True):
@@ -82,10 +88,14 @@ def candidates(root):
         pending.append((name, product_id))
     return rows, pending
 
-def api_request(key, model, content, structured=False):
+def api_request(key, model, content, structured=False, *, effort=None, max_tokens=None):
     payload = {'model': model, 'messages': [{'role': 'user', 'content': content}]}
     if structured:
         payload['response_format'] = {'type': 'json_object'}
+    if effort is not None:
+        payload['reasoning'] = {'effort': effort}
+    if max_tokens is not None:
+        payload['max_tokens'] = max_tokens
     request = Request('https://openrouter.ai/api/v1/chat/completions', data=json.dumps(payload).encode(), headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
     try:
         with urlopen(request, timeout=120) as response:
@@ -119,28 +129,29 @@ def write_json(path, value):
 
 def svg_prompt(name):
     reference = (ROOT / 'icons' / 'bread-loaf.svg').read_text(encoding='utf-8')
-    return f'''Draw a recognizable shopping-list icon for the following product: {name}.
-Create an original illustration of this product, not of the reference object below.
-Show a single representative object, with its distinctive silhouette and essential
-features. Use simple, clean line art that remains legible at 24x24 pixels. Keep
-the object centered with a small margin. Use a thin consistent stroke (1.6 units),
-rounded ends and joins, and a few clear interior details. Avoid text, background,
-decorations, overlapping shapes and excessive detail. Do not draw a generic symbol.
+    return f'''Draw one 24 × 24 monochrome outline pictogram for this Hibi shopping catalog item: {name}.
 
-Output only SVG markup. The root must have xmlns="http://www.w3.org/2000/svg",
-viewBox="0 0 24 24", fill="none", stroke="currentColor", stroke-width="1.6",
-stroke-linecap="round", stroke-linejoin="round". Use only one or more direct
-path children, each with a d attribute only. No markdown, groups, other SVG
-elements, transforms, styles, fills, extra attributes or comments.
+Art direction: a small editorial ink drawing for a recipe index. Give it a warm, matter-of-fact character through simple proportions, gently curved lines where the object calls for them, and a consistent rounded stroke. Use the loaf below as the reference for how much ink, detail, and open space belong in one icon.
 
-This existing bread icon is an example of the expected SVG syntax, line weight
-and visual simplicity; draw the requested product instead:
+Start with the object's most recognizable everyday shape. Choose a front, side, or gentle three-quarter view that makes the shape read immediately. Keep its characteristic proportions and place its visual center in the square. Aim to occupy roughly 16–19 units along the longest dimension, leaving a clear margin around the painted strokes. Draw the main contour as clean, continuous geometry. Add one to three short identifying marks only where they help identify the item. Keep the interior mostly open, with clear gaps between adjacent lines. A natural angle or a slight asymmetry is welcome when it helps show the shape. Give manufactured objects their characteristic straight edges. Use sparse, easy-to-read packaging details such as a recognizable cap, seam, spout, or handle when appropriate.
+
+Check the icon at 24 px without a label: the silhouette should read first and the interior marks should remain distinct. The app supplies the foreground color and label.
+
+Return one complete raw SVG document. Use this exact root opening tag:
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+Use only direct <path d="…"/> children. No text, logo, border, background, fills, extra attributes, transforms, comments, XML declaration or Markdown fences.
+
+Style reference:
 {reference}'''
 
 def build_candidate(root, candidate, name, product_id, api_key, args, artifacts=None):
     import cairosvg
     validator = load_validator()
-    svg = api_request(api_key, args.svg_model, svg_prompt(name))
+    svg = api_request(
+        api_key, args.svg_model, svg_prompt(name),
+        effort=args.svg_effort,
+        max_tokens=SVG_MAX_TOKENS if args.svg_model == SVG_MODEL else None,
+    )
     if artifacts:
         (artifacts / 'generated.svg').write_text(svg.replace(api_key, '[REDACTED]'), encoding='utf-8')
     icon = candidate / 'icons' / (product_id + '.svg')
@@ -161,13 +172,30 @@ def build_candidate(root, candidate, name, product_id, api_key, args, artifacts=
     vision = parse_json(vision_raw)
     if not isinstance(vision.get('object'), str) or not vision['object'].strip():
         raise CatalogError('Recognition response has no object')
-    prompt = f'''Product: {name!r}. A separate vision model identified the icon as: {json.dumps(vision, ensure_ascii=False)}. Decide whether this is recognizably the same product. Return JSON with fields: recognizable (boolean), it and en (objects with name and optional aliases array), quickQuantities (array of at most 6 distinct objects with positive numeric amount and unit piece or gram). Omit unsuitable presets. Use no other units.'''
+    prompt = f'''Evaluate an icon displayed beside the label {name!r} in a shopping list.
+The blind recognition call reported: {json.dumps(vision, ensure_ascii=False)}.
+
+Use the reported visual details as evidence. Apply the same standard to all products:
+- recognizable: the report identifies the intended product itself.
+- compatible: the report identifies a common retail form and describes a visible feature that makes that form a useful cue for this product. The feature may be shared by related products. A packaging type alone is insufficient.
+- incompatible: the report identifies a different object or a visual feature that conflicts with the expected product.
+- uncertain: the report is too vague, the object is unclear, or the retail form has no specific cue for the expected product. Flag this for human review.
+
+Return a JSON object with recognition (one of those four values) and recognitionReason (a short explanation grounded in the reported details). Only for recognizable or compatible also provide it and en (objects with name and optional aliases array) and quickQuantities (up to 6 distinct positive amounts in piece or gram, omitting unsuitable presets).'''
     metadata_raw = api_request(api_key, args.metadata_model, prompt, True)
     if artifacts:
         (artifacts / 'metadata.json').write_text(metadata_raw.replace(api_key, '[REDACTED]'), encoding='utf-8')
     metadata = parse_json(metadata_raw)
-    if metadata.get('recognizable') is not True:
-        raise CatalogError('Icon not recognized as the intended product')
+    decision = metadata.get('recognition')
+    reason = metadata.get('recognitionReason')
+    if not isinstance(reason, str) or not reason.strip():
+        raise CatalogError('Missing reason for icon recognition decision')
+    if decision == 'uncertain':
+        raise RecognitionNeedsReview('Icon needs human review for recognition')
+    if decision == 'incompatible':
+        raise CatalogError('Icon is incompatible with the intended product')
+    if decision not in ('recognizable', 'compatible'):
+        raise CatalogError('Invalid icon recognition decision')
     quantities = metadata.get('quickQuantities', [])
     if not isinstance(quantities, list) or len(quantities) > 6:
         raise CatalogError('Invalid number of quick quantities')
@@ -229,7 +257,7 @@ def run(args):
                 artifact_root.mkdir(parents=True, exist_ok=True)
                 artifacts = Path(tempfile.mkdtemp(prefix='attempt-', dir=artifact_root))
                 print(f'Artifacts: {artifacts}', flush=True)
-                write_json(artifacts / 'context.json', {'product': name, 'product_id': product_id, 'attempt': attempt, 'created_at': datetime.now(timezone.utc).isoformat(), 'svg_model': args.svg_model, 'vision_model': args.vision_model, 'metadata_model': args.metadata_model})
+                write_json(artifacts / 'context.json', {'product': name, 'product_id': product_id, 'attempt': attempt, 'created_at': datetime.now(timezone.utc).isoformat(), 'svg_model': args.svg_model, 'svg_effort': args.svg_effort, 'vision_model': args.vision_model, 'metadata_model': args.metadata_model})
                 try:
                     with tempfile.TemporaryDirectory(prefix='hibi-catalog-') as tmp:
                         candidate = Path(tmp) / 'bundle'
@@ -254,6 +282,10 @@ def run(args):
                         print(f'Committed {product_id}; vision identified: {vision["object"]}', flush=True)
                         success = True
                         break
+                except RecognitionNeedsReview as exc:
+                    write_json(artifacts / 'result.json', {'status': 'needs_review', 'error': str(exc)})
+                    print(f'{name}: {exc}', file=sys.stderr, flush=True)
+                    break
                 except CatalogError as exc:
                     write_json(artifacts / 'result.json', {'status': 'failed', 'error': str(exc).replace(key, '[REDACTED]')})
                     if git('status', '--porcelain', '--untracked-files=all'):
@@ -267,10 +299,18 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--svg-model', default=SVG_MODEL)
+    parser.add_argument(
+        '--svg-effort', choices=('none', 'low', 'medium', 'high'),
+        help='SVG reasoning effort (default: high for GPT-6.2 Sol; otherwise omitted)',
+    )
     parser.add_argument('--vision-model', default=VISION_MODEL)
     parser.add_argument('--metadata-model', default=METADATA_MODEL)
     parser.add_argument('--attempts', type=int, default=3)
     args = parser.parse_args()
+    if args.svg_effort is None and args.svg_model == SVG_MODEL:
+        args.svg_effort = SVG_EFFORT
+    elif args.svg_effort == 'none':
+        args.svg_effort = None
     if args.attempts < 1:
         parser.error('--attempts must be positive')
     try:

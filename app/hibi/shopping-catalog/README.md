@@ -61,11 +61,13 @@ and the generator does not detect synonymous products.
 
 Set `SHOPPING_CATALOG_OPENROUTER_APY_KEY` in the process environment without
 placing its value in Git. From a clean worktree on a dedicated branch run
-`uv run --locked shopping-catalog`. `--svg-model`, `--vision-model`,
-`--metadata-model`, and `--attempts` override the defaults; see `--help`.
-The generator uses Gemini 3.1 Flash Lite for SVG and GPT-5.4 Mini for visual
-recognition and metadata. Calls consume OpenRouter credits: actual cost depends
-on prompts, model prices and retries. Inspect the first Carrots result before
+`uv run --locked shopping-catalog`. Use `--svg-model`, `--svg-effort`,
+`--vision-model`, `--metadata-model`, or `--attempts` to override the defaults.
+The SVG generator uses GPT-6.2 Sol with the editorial prompt, high reasoning
+effort, a 3072-token limit, and the endpoint's default temperature. GPT-6.1 Terra
+handles visual recognition and metadata in separate calls with the endpoint's
+default effort. OpenRouter charges depend on prompts,
+model prices and retries. Inspect the first Carrots result before
 adding the remaining input. A complete product and its CSV state are committed
 together; the command never pushes. The process uses a repository-wide lock.
 
@@ -75,6 +77,10 @@ available, model IDs, and outcome. Files from failed attempts are retained too;
 they are ignored by Git and can be removed when no longer needed. Credentials
 are excluded and redacted from saved text. These files are local diagnostics,
 not part of the published catalog.
+
+The recognition decision accepts a direct match or a familiar retail form with
+a stated visual cue. An incompatible icon can be regenerated within the attempt
+limit. An uncertain icon is reported for human review and remains pending.
 
 If the process stops with a dirty worktree, inspect `git status` and the diff,
 then explicitly finish or revert only the changes you own before retrying.

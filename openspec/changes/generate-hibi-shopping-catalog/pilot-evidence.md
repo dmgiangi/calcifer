@@ -15,3 +15,50 @@ An improved generic prompt requested a single recognizable object, thin outline,
 Three samples each used Recraft V4 Vector, Gemini 3.1 Pro Preview and GPT-5.4, with blind recognition by Gemini 3.5 Flash. Recraft: three recognized as carrots but all three fail the bundle validator; their SVGs contain C2PA metadata, transforms and filled paths outside the allowed dialect. GPT-5.4: three valid SVGs, all recognized as carrots. Gemini: an initial request was interrupted after a long wait; three responses at a 2048-token limit were truncated by reasoning. Three retries with an 8192-token limit produced one directly valid SVG identified as sugarcane and two SVGs wrapped in Markdown fences, both valid after extracting the SVG and recognized as carrots. Originals were preserved. Model judgment shares a provider family with the Gemini generator; visual review and the single-product sample limit conclusions.
 
 The recorded generation charges for completed requests total approximately $0.51, excluding the interrupted request and vision calls. Prompts, SVGs, previews, responses, usage and the comparison sheet remain in `.artifacts/carrots/comparison-pro-20261210T142853Z/`, which Git ignores. The experiment did not modify the catalog.
+
+## Mockup-informed prompt and model comparison
+
+The Hibi mockups use a standalone monochrome outline above the product label. The loaf has a recognizable outer shape, a uniform rounded stroke, and a few short identifying marks with open space around them. The revised prompt asks the model to choose a recognizable everyday form and viewpoint from the product name alone. It uses the catalog loaf as a reference for visual weight and density, and fixes the viewport and stroke at 24 px and 1.6 units with `currentColor`.
+
+One attempt per model and product used the same prompt, a request for low reasoning effort and a 3072-token limit. The twelve SVGs passed the catalog validator directly. Gemini 3.5 Flash saw a 96 px preview without the name or generator identity. The comparison sheet also includes 24 px renders for visual inspection.
+
+| Generator | Carrots | Milk | Laundry detergent | Generation charges for three |
+| --- | --- | --- | --- | ---: |
+| GPT-5.4 | Carrot | Gable-top carton | Scale weight | $0.06052 |
+| GPT-6.1 Terra | Carrot | Milk carton | Liquid jug | $0.00819 |
+| GPT-6.2 Sol | Carrot | Milk carton | Detergent jug | $0.01126 |
+| Kimi K3.1 Pro | Carrot | Milk carton | Bottle | $0.03976 |
+
+Sol led this sample in recognition and had the shortest median generation time (4.95 seconds). Terra had the lowest generation cost. These results cover a single attempt on each of three items. OpenRouter routed the models to different providers, so the recorded prices describe this run. Total generation cost was $0.11973 and recognition cost was $0.03505. The prompt template, comparison sheet, SVGs and individual responses are under `.artifacts/mockup-model-pilot-20261210T144321Z/`. The experiment did not add products or set generator defaults.
+
+## Sol reasoning effort and editorial style
+
+GPT-6.2 Sol generated carrots, milk and laundry detergent once each at high reasoning effort with the previous prompt, then once each at high effort with a revised prompt. The revised prompt keeps the same SVG constraints and describes a small editorial ink drawing for a recipe index. It asks for a clean silhouette, generous spacing, a longest dimension of roughly 16–19 units on the 24-unit canvas and up to three useful identifying marks. The product name remains the only variable. All three groups used the same OpenAI route, a 3072-token limit and omitted temperature. Gemini 3.5 Flash reviewed the rendered thumbnails without labels.
+
+| Prompt and effort | Valid and recognized | Generation charges for three | Median generation time |
+| --- | ---: | ---: | ---: |
+| Previous, low (earlier run) | 3/3 | $0.01126 | 4.95 s |
+| Previous, high | 3/3 | $0.03180 | 17.47 s |
+| Editorial, high | 3/3 | $0.03102 | 14.28 s |
+
+The editorial milk carton simplifies its top edge. The carrot and detergent jug are visually close to their counterparts from the previous prompt at high effort. All six new SVGs passed validation directly. With one result per product and configuration, the experiment demonstrated no recognition improvement from higher effort. The two high-effort runs charged $0.07974 including recognition. Both prompt templates, outputs, usage and the 96 and 24 px comparison sheet are under `.artifacts/sol-high-style-pilot/`.
+
+## Terra for recognition and metadata
+
+GPT-6.1 Terra handled blind visual recognition, then assessed the recognition result and generated metadata in a separate call. The test reused the three editorial Sol SVGs and ran the generator's candidate validation on temporary bundles. All six OpenRouter calls used the OpenAI route with the endpoint's default effort. Total cost was $0.005888.
+
+| Product | Visual response | Metadata decision | Outcome |
+| --- | --- | --- | --- |
+| Carrots | Carrot | Accepted | Valid bundle with `Carote` / `Carrots` and four presets |
+| Milk | Liquid carton | Rejected | Correct bilingual names returned, but no candidate bundle accepted |
+| Laundry detergent | Liquid jug | Accepted | Valid bundle with `Detersivo per bucato` / `Laundry detergent` and two presets |
+
+The recognition response was generic for both containers. Terra treated a generic jug as sufficient evidence for detergent and a generic carton as insufficient evidence for milk. This run covers one icon per product. Responses and costs are in `.artifacts/terra-roles-pilot-20261210T150035Z/`. No catalog assets or processing rows changed.
+
+## Recognition decisions with written reasons
+
+The next pilot reused the three editorial SVGs and added two controls. Terra identified the carrot and milk carton directly, accepted the detergent jug as a familiar retail form with visible cues, rejected the unrelated icon previously called a paperclip, and sent the generic bottle for human review. The three accepted candidates passed bundle validation.
+
+To isolate the decision from variability in vision, the pilot replayed the previous blind descriptions for milk and detergent. Terra accepted the jug with a handle and liquid line. It sent the carton described as a generic liquid carton with a droplet for review. In the new end-to-end run, milk passed because the blind call named a milk carton. Under the new rubric, the older result moves from rejection to review.
+
+The ten calls for the five images plus two metadata replay calls cost $0.017323. The images, recognition responses, decisions and reasons are in `.artifacts/terra-recognition-pilot-20261210T150750Z/`. No catalog assets or processing rows changed.

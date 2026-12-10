@@ -49,15 +49,16 @@ class CatalogValidationTests(unittest.TestCase):
         result = self.run_cli()
         self.assertEqual(result.returncode, 0, result.stderr)
         products = json.loads((MODULE / "products.json").read_text(encoding="utf-8"))["products"]
-        self.assertEqual([product["id"] for product in products], ["bread", "wholegrain-bread"])
-        self.assertEqual([product["iconId"] for product in products], ["bread-loaf", "bread-loaf"])
+        by_id = {product["id"]: product for product in products}
+        references = [by_id["bread"], by_id["wholegrain-bread"]]
+        self.assertEqual([product["iconId"] for product in references], ["bread-loaf", "bread-loaf"])
         self.assertEqual(
-            [[(q["amount"], q["unit"]) for q in p["quickQuantities"]] for p in products],
+            [[(q["amount"], q["unit"]) for q in p["quickQuantities"]] for p in references],
             [[(1, "piece"), (2, "piece"), (500, "gram")], [(0.5, "piece")]],
         )
         for locale, names in (("it", ("Pane", "Pane integrale")), ("en", ("Bread", "Wholegrain bread"))):
             data = json.loads((MODULE / f"locales/{locale}.json").read_text(encoding="utf-8"))
-            self.assertEqual(tuple(data[p["id"]]["name"] for p in products), names)
+            self.assertEqual(tuple(data[p["id"]]["name"] for p in references), names)
 
     def test_alternate_iconless_bundle_accepts_omitted_optional_fields(self):
         self.assertEqual(
