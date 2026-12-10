@@ -4,8 +4,8 @@ metadata:
   name: hibi-backend
   namespace: hibi
 spec:
-  # Keep all pods stopped until the old backend has drained, then start only the verified digest.
-  replicas: 0
+  replicas: 1
+  # Catalog revisions reconcile against PostgreSQL at startup; do not mix revisions.
   strategy:
     type: Recreate
   template:
