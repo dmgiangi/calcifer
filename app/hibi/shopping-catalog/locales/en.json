@@ -123,5 +123,11 @@
     "aliases": [
       "Fresh chives"
     ]
+  },
+  "coriander": {
+    "name": "Coriander",
+    "aliases": [
+      "Cilantro"
+    ]
   }
 }

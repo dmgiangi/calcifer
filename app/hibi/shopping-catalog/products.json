@@ -582,6 +582,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "coriander",
+      "iconId": "coriander",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
