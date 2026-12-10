@@ -273,6 +273,8 @@ def verify_publications(binary, tmp, database):
 
     def read(bundle, package, http, revision, label, stale=None):
         headers, body = http("GET", MANIFEST, status=200, label=f"{label} manifest", etag=stale)
+        check(body == (package / "manifests" / f"{revision}.json").read_bytes(),
+              f"{label}: served manifest bytes differ from the package")
         digest = sha(body)
         tag = headers.get("etag")
         check(tag == f'"sha256-{digest}"' and tag != stale, f"{label}: manifest ETag was not current and byte-derived")
@@ -335,7 +337,13 @@ def verify_publications(binary, tmp, database):
     copied, _ = pack(MODULE, 4, "unmodified", retained[:-1], packed[-1])
     check((copied / "manifests/4.json").read_bytes() == (packed[-1] / "manifests/4.json").read_bytes(), "Exact-byte rebuild changed the manifest")
 
-    before = sql("SELECT revision, manifest_digest FROM shopping_catalog_publications ORDER BY revision;")
+    def registry_state(query):
+        # Re-registration can change published_at, but not the manifest, lookup, or file rows.
+        return query("SELECT revision, schema_version, manifest, manifest_digest, lookup "
+                     "FROM shopping_catalog_publications ORDER BY revision; "
+                     "SELECT * FROM shopping_catalog_files ORDER BY revision, path;")
+
+    before = registry_state(sql)
     with backend(binary, tmp, db_url, jwks, packed[0], valid=False):
         pass
     with backend(binary, tmp, db_url, jwks, conflict, valid=False):
@@ -345,24 +353,25 @@ def verify_publications(binary, tmp, database):
     (corrupt / "objects" / results["rollback"]["files"][ICON]).write_bytes(b"corrupt")
     with backend(binary, tmp, db_url, jwks, corrupt, valid=False):
         pass
-    check(sql("SELECT revision, manifest_digest FROM shopping_catalog_publications ORDER BY revision;") == before,
-          "A rejected image changed the registry")
+    check(registry_state(sql) == before, "A rejected image changed the registry or lookup")
 
     restored = tmp / "restored"
     restored.mkdir()
     with postgres(restored) as (restored_url, restored_sql, restore):
         restore(old_backup)
         check(restored_sql("SELECT max(revision) FROM shopping_catalog_publications;").strip() == b"1", "Expected a backup before newer releases")
+        restored_before = registry_state(restored_sql)
         restored_sql("ALTER TABLE shopping_catalog_files ADD CONSTRAINT fixture_failed_registration CHECK (revision <> 3);")
         with backend(binary, tmp, restored_url, jwks, packed[-1], valid=False):
             pass
-        check(restored_sql("SELECT max(revision) FROM shopping_catalog_publications;").strip() == b"1", "Failed startup partially committed the package")
+        check(registry_state(restored_sql) == restored_before, "Failed startup partially committed the package")
         restored_sql("ALTER TABLE shopping_catalog_files DROP CONSTRAINT fixture_failed_registration;")
         with backend(binary, tmp, restored_url, jwks, packed[-1]) as http:
             _, body = http("GET", MANIFEST, status=200, label="Recovery with latest digest")
             check(sha(body) == results["rollback"]["manifest_sha256"], "Recovery rewrote or downgraded the published manifest")
-        check(restored_sql("SELECT revision, manifest_digest FROM shopping_catalog_publications ORDER BY revision;") == before,
-              "Recovery did not reconstruct the exact published registry")
+        check(registry_state(restored_sql) == before, "Recovery did not reconstruct the exact registry and lookup")
+    archive_rows = "SELECT to_jsonb(r) FROM shopping_item_archive r ORDER BY id;"
+    archived_before = sql(archive_rows)
     final_backup = snapshot()
     archive = tmp / "archive-restore"
     archive.mkdir()
@@ -370,8 +379,8 @@ def verify_publications(binary, tmp, database):
         restore(final_backup)
         with backend(binary, tmp, archive_url, jwks, packed[-1]) as http:
             http("GET", MANIFEST, status=200, label="Current packaged manifest after archive restore")
-        archive_summary = "SELECT count(*), count(DISTINCT created_by), count(DISTINCT removed_by) FROM shopping_item_archive;"
-        check(archive_sql(archive_summary) == sql(archive_summary) == b"5|1|1\n", "Archive and actors did not survive restore")
+        check(archived_before and archive_sql(archive_rows) == archived_before,
+              "Exact archive records and actors did not survive restore")
     return results
 
 

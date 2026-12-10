@@ -1,8 +1,25 @@
 # Hibi shopping catalog integration evidence
 
-## Image-bundled candidate: local PASS
+## Archive verification (2026-12-10)
 
-`python3 -B tests/hibi_shopping_catalog_integration.py` packaged real source bundles, started separate instances with read-only-style image directories against disposable PostgreSQL, and verified manifest bytes, `304`, retained assets, audit and archive. It rejected an invalid bundle, missing predecessor, removed history, revision reuse, multiple new revisions, and stale, conflicting or corrupt startup packages. A forced DB error during registration left the pre-upgrade registry intact. Starting the latest package on an older backup restored the exact registry and manifest; a separate restore preserved the archive and both actors. The earlier image was never used as a new release baseline. Both named OpenAPI checks and the Rust PostgreSQL contract suite passed separately.
+All six tasks are complete. This repo-local `spec-driven` change is marked `skip_specs: true`; it has no delta specs to sync.
+
+`CARGO_BUILD_JOBS=4 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false python3 -B tests/hibi_shopping_catalog_integration.py` passed on base commit `12bfc39bc18d07a370b4fa4ab523800559ac4dbe` with only the harness modified among tested files. It compared the served bytes directly with the packed manifests, checked exact asset bytes and ETags through four starts, and verified the decision-table writes and full-row archive retention. It compared manifests, historical lookup data and file rows across failed registrations and recovery (excluding registration timestamps for reconstructed rows), and matched full archive rows after backup and restore. All four manifest SHA-256 values matched the earlier local run below.
+
+| Rerun input | Identity |
+| --- | --- |
+| Source-input fingerprint | `5fbf8be346af665bf703322737d88753fad4b644dfc8fbfee9c54c62e2f3b6c3` |
+| Integration harness SHA-256 | `fd2a66bfe69787507f42ad3c375a6d62836c25b18c98628f4995a44f181481c9` |
+| Local executable SHA-256 | `262407f0fe414f49a09139b9b5b08c27fad40613510626e10ce6d9e998b2577a` |
+| PostgreSQL fixture | `sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae` |
+
+The checked-in catalog and 13 validator tests passed. The OpenAPI validator checked 7 operations, 12 legacy examples and 16 catalog examples; 6 Rust `postgres_shopping` provider tests passed against disposable PostgreSQL, including the legacy OpenAPI router test. Strict OpenSpec change validation passed.
+
+The companion backend change records [activation and the disposable rehearsal](../2026-12-10-release-hibi-backend-shopping-catalog/operator-approval.md#production-activation-33) on the exact published `linux/amd64` digest `sha256:cdf9571c7287c5ffc557268d617c509690d491ccaf1c45ccd7d97d30e10cfe1d`, from source `68f3f8580b5848f18a19dc34e517d161c1d19f7b`. The recorded [read-only HTTPS acceptance (3.4)](../2026-12-10-release-hibi-backend-shopping-catalog/operator-approval.md#live-https-acceptance-34) found that the active revision 1 manifest matched the local revision 1 digest below. This archive verification did not contact Cloud, republish an image, or build an APK; the local fixture executable is not the published image.
+
+## Image-bundled candidate: pre-release local PASS
+
+`python3 -B tests/hibi_shopping_catalog_integration.py` packaged real source bundles, started separate instances with image-directory fixtures against disposable PostgreSQL, and verified manifest bytes, `304`, retained assets, audit and archive. It rejected an invalid bundle, missing predecessor, removed history, revision reuse, multiple new revisions, and stale, conflicting or corrupt startup packages. A forced DB error during registration left the pre-upgrade revision bound intact. Starting the latest package on an older backup restored the registered revisions, digests and current manifest; a separate restore preserved the archive row and actor counts. The earlier image was never used as a new release baseline. Both named OpenAPI checks and the Rust PostgreSQL contract suite passed separately.
 
 | Local input | Identity |
 | --- | --- |
@@ -23,7 +40,7 @@ The `linux/amd64` locally built Docker image (local ID `sha256:8d13139a7f936f979
 
 | Input | Identity |
 | --- | --- |
-| Legacy image (current Cloud pin, run only locally) | `sha256:7b8782e8de5498ed584ed85254b6bc922dcab9b33d7d88dc3382d33c28c724b0` |
+| Legacy image (Cloud pin at rehearsal time, used locally for this check) | `sha256:7b8782e8de5498ed584ed85254b6bc922dcab9b33d7d88dc3382d33c28c724b0` |
 | Revision 1 candidate (local) | `sha256:8d13139a7f936f979f148df29b6d4b0d5d4dc3e35bca4b0935adf803e68b215f` |
 | Revision 2 fixture successor (local) | `sha256:5594092f90eda1f0aef6c656a668c08bf7bfddbb0b0ccdd37558231022ddff99` |
 | Revision 3 fixture content rollback (local) | `sha256:10c8bbc1ed209f2c734318fd9b2ea6112f5747b472871c4eae6f4a79cd336bbb` |
@@ -45,7 +62,7 @@ These commands describe the fingerprinted historical inputs below, not a reprodu
 
 The harness used disposable PostgreSQL on tmpfs, a private Unix socket, loopback HTTP, and a temporary filesystem object store with the counter initially set to 40. Identities and bundle variants were synthetic. SQL seeded the second membership and inspected registry and audit state. The harness cleaned up its own fixture on exit.
 
-## Tested candidate identity
+### Tested candidate identity
 
 | Input | Value |
 | --- | --- |
@@ -72,7 +89,7 @@ The input map covers backend Rust source and migrations, Cargo manifest/lockfile
 | Untracked | `src/shopping_catalog/audit.rs` | `4020902613c0533b27707588b53fad62169195f354108784993ecbc84cfd42c4` |
 | Untracked | `src/shopping_catalog/publish.rs` | `e682b6550cbf25222df328b65e5bc89888a324a9427751e341eb93e484782bf9` |
 
-## Publication results
+### Publication results
 
 Bundle hashes use the same path-to-digest encoding as the input map, with paths relative to the bundle root. Manifest hashes are over the exact HTTP response bytes.
 
@@ -88,9 +105,9 @@ Bundle hashes use the same path-to-digest encoding as the input map, with paths 
 - The current ETag returned a bodyless `304` with the same ETag/cache policy; stale ETags returned `200` with the new bytes and tag. The iconless manifest had exactly three JSON paths; its source had no icon references or `icons/` directory.
 - The standalone validator and the publisher rejected the invalid candidate; active bytes/ETag, registry, revision bound and object keys stayed unchanged. Rollback reused canonical object keys under a higher revision; earlier Banane digests still served their original bytes.
 
-## Provenance and archival results
+### Provenance and archival results
 
-These are the checked rows of the [audit decision table](../archive/2026-12-10-agree-hibi-shopping-catalog-contracts/design.md#audit-decision-table). Creates ran while revision 42 was active. Confirmed text and note remained unchanged, and audit fields did not leak into the HTTP item representation.
+These are the checked rows of the [audit decision table](../2026-12-10-agree-hibi-shopping-catalog-contracts/design.md#audit-decision-table). Creates ran while revision 42 was active. Confirmed text and note remained unchanged, and audit fields did not leak into the HTTP item representation.
 
 | Decision-table case | Reported / server revision | Draft → server product | Draft → server quantity | Quantity source |
 | --- | --- | --- | --- | --- |
@@ -104,4 +121,4 @@ After iconless publication and rollback, stored audit rows still exactly matched
 
 ## Promotion handoff
 
-The historical run found no material backend defects in the tested cases. Promotion requires fresh multi-start alignment evidence tied to the image-bundled candidate and verified image digest. This local executable is not a deploy pin, and the historical run does not certify image packaging, database recovery, ingress, or Cloud readiness.
+The historical filesystem run found no material backend defects in the tested cases, but did not certify image packaging, database recovery, ingress, or Cloud readiness. The first activation used the separate image-bundled evidence and the companion backend release's published-image rehearsal and acceptance record. Future promotions must use evidence from the exact reviewed candidate and verified image digest.
