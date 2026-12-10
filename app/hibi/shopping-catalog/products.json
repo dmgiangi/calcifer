@@ -976,6 +976,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "lettuce",
+      "iconId": "lettuce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

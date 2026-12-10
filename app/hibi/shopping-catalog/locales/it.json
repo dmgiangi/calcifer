@@ -209,5 +209,11 @@
     "aliases": [
       "limoni"
     ]
+  },
+  "lettuce": {
+    "name": "Lattuga",
+    "aliases": [
+      "Insalata"
+    ]
   }
 }
