@@ -1,1 +1,366 @@
 Carrots
+Apples
+Apricot
+Artichokes
+Asparagus
+Aubergine
+Avocado
+Bananas
+Basil
+Beetroot
+Berries
+Blackberries
+Blueberries
+Broccoli
+Cabbage
+Cauliflower
+Celery
+Cherries
+Cherry tomatoes
+Chillies
+Chives
+Coriander
+Courgette
+Cranberries
+Cucumber
+Dates
+Fennel
+Figs
+Fruit
+Garlic
+Ginger
+Grapefruit
+Grapes
+Herbs
+Kiwi fruit
+Leek
+Lemon
+Lettuce
+Lime
+Mandarins
+Mango
+Melon
+Mint
+Mushrooms
+Nectarine
+Olives
+Onions
+Orange
+Parsley
+Passion fruit
+Peach
+Pears
+Peas
+Pepper
+Pineapple
+Plums
+Potatoes
+Pumpkin
+Radish
+Raspberries
+Rhubarb
+Rocket
+Sage
+Salad
+Scallions
+Spinach
+Strawberries
+Sun-dried tomatoes
+Sweet corn
+Sweet Potatoes
+Thyme
+Tomatoes
+Vegetables
+Watermelon
+Bagels
+Baguette
+Bread roll
+Buns
+Crispbread
+Croissant
+Crumpets
+Dinner Rolls
+English Muffins
+Pancakes mix
+Pie
+Pizza dough
+Puff pastry
+Pumpkin Pie
+Scones
+Sliced bread
+Toast
+Tortillas
+Waffles
+Blue cheese
+Butter
+Cheddar
+Cheese
+Clotted Cream
+Cottage cheese
+Cream
+Cream cheese
+Creme fraiche
+Eggs
+Feta
+Gorgonzola
+Grated cheese
+Margarine
+Mascarpone
+Milk
+Mozzarella
+Parmesan
+Quark
+Ricotta
+Sour cream
+Soy Milk
+Yoghurt
+Anchovies
+Bacon
+Beef
+Bratwurst
+Chicken
+Chicken breast
+Cold cuts
+Fish
+Ham
+Lamb
+Lobster
+Meat
+Minced meat
+Mussels
+Oysters
+Pork
+Prawns
+Prosciutto
+Salami
+Salmon
+Sausage
+Sliced beef
+Steak
+Tuna
+Turkey
+Turkey breast
+Veal
+Almonds
+Apple sauce
+Baking powder
+Balsamic vinegar
+BBQ sauce
+Beans
+Bicarbonate Soda
+Breadcrumbs
+Brown Sauce
+Canned tomatoes
+Chutney
+Cinnamon
+Coconut milk
+Cornbread Stuffing
+Cornflour
+Cranberry Sauce
+Dip
+Gravy
+Hazelnuts
+Hot sauce
+Icing sugar
+Ketchup
+Lentils
+Maple syrup
+Marmite
+Mashed Potatoes
+Mayonnaise
+Mustard
+Nuts
+Oil
+Olive oil
+Oregano
+Paprika
+Pasta sauce
+Peanut butter
+Peppercorns
+Pfeffer
+Pickle
+Pine nuts
+Rosemary
+Salad dressing
+Salt
+Soy sauce
+Stock
+Sugar
+Tomato purée
+Tomato sauce
+Vanilla sugar
+Vinegar
+Walnuts
+Yeast
+Baked Beans
+Burritos
+Chicken Wings
+Chinese food
+Chips
+Dumplings
+Fish fingers
+Frozen vegetables
+Ice cream
+Indian food
+Italian food
+Lasagna
+Pizza
+Soup
+Thai food
+Basmati rice
+Cereal
+Chickpeas
+Corn flakes
+Couscous
+Flour
+Muesli
+Noodles
+Oatmeal
+Pasta
+Penne
+Rice
+Risotto rice
+Semolina
+Spaghetti
+Tofu
+Biscuits
+Cake
+Cereal bar
+Chewing gum
+Chocolate
+Christmas cookies
+Crackers
+Crisps
+Custard
+Dessert
+Dried fruit
+Gingerbread
+Honey
+Jam
+Jelly
+Lemon Curd
+Marshmallows
+Nougat cream
+Peanuts
+Pop corn
+Pretzels
+Snacks
+Sweets
+Tortilla Chips
+Ale
+Apple juice
+Beer
+Beverages
+Bottled water
+Champagne
+Cider
+Cigarettes
+Coffee
+Cola
+Diet Cola
+Diet soda
+Energy drink
+Fruit juice
+Gin
+Ginger Ale
+Hot chocolate
+Iced tea
+Kaffeebohnen
+Kaffeekapseln
+Kaffeepads
+Orange juice
+Prosecco
+Red wine
+Rum
+Smoothie
+Soda
+Spirits
+Sports drink
+Tea
+Tonic Water
+Vodka
+Water
+Whisky
+White wine
+Aluminium foil
+Baby food
+Bathroom cleaner
+Batteries
+Candles
+Cleaning supplies
+Cling film
+Dishwasher salt
+Dishwasher tabs
+Fabric softener
+Flowers
+Gift
+Glass cleaner
+Laundry detergent
+Light bulb
+Napkins
+Paper towels
+Parchment paper
+Rubbish sacks
+Sponge
+Toilet cleaner
+Washing-up liquid
+Wrapping paper
+Body lotion
+Conditioner
+Condoms
+Contact lens solution
+Cotton pads
+Cotton swabs
+Dental floss
+Deodorant
+Face cream
+Facial tissues
+Hair gel
+Hair spray
+Hand cream
+Insect Repellent
+Lib balm
+Makeup remover
+Mouthwash
+Nail polish
+Nail polish remover
+Nappies
+Pads
+Painkiller
+Plasters
+Razor
+Razor blades
+Shampoo
+Shaving cream
+Shower gel
+Soap
+Sunscreen
+Tampons
+Tissues
+Toilet paper
+Toothbrush
+Toothpaste
+Vitamins
+Wet wipes
+Bird food
+Cat food
+Cat litter
+Cat treats
+Dog food
+Dog treats
+Fish food
+Bolts
+Brush
+Charcoal
+Fertilizer
+Garden tool
+Grill
+Lawnmower
+Nails
+Parasol
+Plants
+Pots
+Potting soil
+Propane
+Seeds
+Watering can

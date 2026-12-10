@@ -13,7 +13,7 @@
 - [x] 2.3 Enforce clean worktree, dedicated branch and repository-wide singleton lock; test dirty, untracked, wrong-branch and concurrent execution without modifying user files.
 - [x] 2.4 Serialize work and commit only the validated product assets and completed CSV state together; test interrupted writes, failed commits, clean restarts, scope of staging and idempotent reruns in a disposable Git repository.
 - [x] 2.5 Document setup, model configuration, costs, input commits, run command and dirty-worktree recovery; verify instructions with an isolated dry run.
-- [ ] 2.6 Process `Carrots` first with the actual configurable models, inspect the final SVG, recognition, translations, quantity presets and committed CSV state; record model IDs and quality, and stop before bulk generation if the pilot cannot reliably satisfy the SVG contract.
+- [x] 2.6 Process `Carrots` first with the actual configurable models, inspect the final SVG, recognition, translations, quantity presets and committed CSV state; record model IDs and quality, and stop before bulk generation if the pilot cannot reliably satisfy the SVG contract.
 - [ ] 2.7 After the pilot, add the user's current curated scratch list to the tracked input without duplicating the existing `Carrots` line; generate the batch with a validated commit per completed product, record failures and confirm the final bundle passes offline validation.
 
 ## 3. Unified catalog revision and backend release

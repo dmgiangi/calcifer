@@ -62,3 +62,7 @@ The next pilot reused the three editorial SVGs and added two controls. Terra ide
 To isolate the decision from variability in vision, the pilot replayed the previous blind descriptions for milk and detergent. Terra accepted the jug with a handle and liquid line. It sent the carton described as a generic liquid carton with a droplet for review. In the new end-to-end run, milk passed because the blind call named a milk carton. Under the new rubric, the older result moves from rejection to review.
 
 The ten calls for the five images plus two metadata replay calls cost $0.017323. The images, recognition responses, decisions and reasons are in `.artifacts/terra-recognition-pilot-20261210T150750Z/`. No catalog assets or processing rows changed.
+
+## Committed Carrots pilot
+
+The normal CLI on the catalog branch processed `Carrots` on the first attempt using GPT-6.2 Sol with the editorial prompt and high reasoning effort for SVG generation, and GPT-6.1 Terra for blind recognition and metadata. The preview shows a tapered root and leafy greens, and Terra identified it as a carrot. The validated catalog adds `Carote` and `Carrots`, with presets for 1 piece, 3 pieces, 500 g, and 1000 g. Commit `7125ecd` contains the icon, both locales, the product record and the completed CSV row. The 23 offline tests passed after the commit. The run artifacts are under `.artifacts/carrots/attempt-0vjg_n8c/`.
