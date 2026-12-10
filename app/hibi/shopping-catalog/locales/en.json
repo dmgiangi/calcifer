@@ -110,5 +110,12 @@
     "aliases": [
       "Cherry tomato"
     ]
+  },
+  "chillies": {
+    "name": "Chillies",
+    "aliases": [
+      "Chilli peppers",
+      "Hot peppers"
+    ]
   }
 }

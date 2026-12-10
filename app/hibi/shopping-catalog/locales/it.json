@@ -113,5 +113,11 @@
       "Pomodori ciliegini",
       "Pomodorini ciliegia"
     ]
+  },
+  "chillies": {
+    "name": "Peperoncini",
+    "aliases": [
+      "Peperoncini piccanti"
+    ]
   }
 }
