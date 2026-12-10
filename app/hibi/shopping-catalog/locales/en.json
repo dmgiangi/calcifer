@@ -25,5 +25,12 @@
     "aliases": [
       "Artichoke"
     ]
+  },
+  "asparagus": {
+    "name": "Asparagus",
+    "aliases": [
+      "asparagus spears",
+      "fresh asparagus"
+    ]
   }
 }

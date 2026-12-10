@@ -132,6 +132,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "asparagus",
+      "iconId": "asparagus",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
     }
   ]
 }
