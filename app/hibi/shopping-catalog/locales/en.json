@@ -83,5 +83,8 @@
     "aliases": [
       "Blueberry"
     ]
+  },
+  "broccoli": {
+    "name": "Broccoli"
   }
 }

@@ -79,5 +79,11 @@
     "aliases": [
       "Mirtilli blu"
     ]
+  },
+  "broccoli": {
+    "name": "Broccoli",
+    "aliases": [
+      "broccolo"
+    ]
   }
 }
