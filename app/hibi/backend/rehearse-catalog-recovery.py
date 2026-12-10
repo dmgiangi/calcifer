@@ -150,7 +150,8 @@ def rules(work):
             and pvc["metadata"]["annotations"]["kustomize.toolkit.fluxcd.io/prune"] == "disabled"
             and pvc["spec"]["accessModes"] == ["ReadWriteOnce"],
             "catalog claim must reuse the retained local-path class and stay separate from the database")
-    require({key for key in active if active[key] != release[key]} == {route, deploy}, "unexpected release diff")
+    # After activation the baseline already has the final GET-only edge rule and Recreate.
+    require({key for key in active if active[key] != release[key]} <= {route, deploy}, "unexpected release diff")
     require({key for key in active if active[key] != maintenance[key]} == {route}, "unexpected maintenance diff")
     require({key for key in release if release[key] != fenced[key]} == {route}, "fence not applied last")
     pod = release[deploy]["spec"]["template"]["spec"]
@@ -170,7 +171,7 @@ def rules(work):
         "catalog storage is not a single read-only mount")
     require(fenced[route] == maintenance[route], "maintenance route varies with mount")
     require(packaged.keys() == packaged_fenced.keys() == active.keys()
-            and {key for key in active if active[key] != packaged[key]} == {route, deploy},
+            and {key for key in active if active[key] != packaged[key]} <= {route, deploy},
             "packaged release must not add storage or change networking")
     require(packaged[deploy]["spec"]["strategy"] == {"type": "Recreate"}
             and packaged[deploy]["spec"]["template"] == active[deploy]["spec"]["template"],
