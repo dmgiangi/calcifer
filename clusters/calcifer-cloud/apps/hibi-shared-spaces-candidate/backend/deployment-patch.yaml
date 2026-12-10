@@ -4,12 +4,16 @@ metadata:
   name: hibi-backend
   namespace: hibi
 spec:
+  # Keep all pods stopped until the old backend has drained, then start only the verified digest.
+  replicas: 0
+  strategy:
+    type: Recreate
   template:
     spec:
       containers:
         - name: hibi-backend
           # Smoke-tested linux/amd64 manifest from the Hibi publication workflow.
-          image: ghcr.io/dmgiangi/hibi-backend@sha256:7b8782e8de5498ed584ed85254b6bc922dcab9b33d7d88dc3382d33c28c724b0
+          image: ghcr.io/dmgiangi/hibi-backend@sha256:cdf9571c7287c5ffc557268d617c509690d491ccaf1c45ccd7d97d30e10cfe1d
           env:
             - name: HIBI_DATABASE_URL
               valueFrom:
