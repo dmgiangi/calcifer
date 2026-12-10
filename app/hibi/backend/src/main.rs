@@ -285,11 +285,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // No HTTP listener is opened until PostgreSQL is reachable and its schema is ready.
     let database_url = env::var("HIBI_DATABASE_URL").map_err(|_| "missing HIBI_DATABASE_URL")?;
     let pool = database::connect(&database_url).await?;
-    let listener = tokio::net::TcpListener::bind((bind, port)).await?;
+    // Reserve the port before changing the catalog registry, but do not listen until
+    // the verified package has reconciled successfully.
+    let socket = tokio::net::TcpSocket::new_v4()?;
+    #[cfg(unix)]
+    socket.set_reuseaddr(true)?;
+    socket.bind((bind, port).into())?;
     let objects = match env::var_os("HIBI_CATALOG_IMAGE_DIR") {
         Some(dir) => Some(shopping_catalog::image::install(&pool, dir.into()).await?),
         None => None,
     };
+    let listener = socket.listen(1024)?;
     let router = app(identity.clone(), assetlinks)
         .merge(api::router(identity, pool.clone()))
         .merge(shopping_catalog::router(pool, objects));

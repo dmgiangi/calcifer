@@ -1,12 +1,12 @@
 use super::audit::{Product, Quantity, Unit, decimal_milli, normalized};
-use super::{Manifest, sha256};
+use super::{FileEntry, Manifest, sha256};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use std::collections::BTreeMap;
 
 #[cfg(test)]
-use super::{FileEntry, MAX_REVISION, PUBLICATION_LOCK, hex, kebab_case, verified_bytes};
+use super::{MAX_REVISION, PUBLICATION_LOCK, hex, kebab_case, verified_bytes};
 #[cfg(test)]
 use std::{
     env, fs,
@@ -363,14 +363,26 @@ pub(super) async fn insert(
         .bind(revision).bind(manifest.schema_version).bind(bytes).bind(sha256(bytes)).bind(Json(products))
         .execute(&mut **tx).await?;
     for entry in &manifest.files {
-        let media_type = if entry.path.ends_with(".svg") {
-            "image/svg+xml"
-        } else {
-            "application/json"
-        };
-        sqlx::query("INSERT INTO shopping_catalog_files (revision, path, sha256, media_type) VALUES ($1,$2,$3,$4)")
-            .bind(revision).bind(&entry.path).bind(&entry.sha256).bind(media_type)
-            .execute(&mut **tx).await?;
+        insert_file(tx, revision, entry).await?;
     }
+    Ok(())
+}
+
+pub(super) fn media_type(path: &str) -> &'static str {
+    if path.ends_with(".svg") {
+        "image/svg+xml"
+    } else {
+        "application/json"
+    }
+}
+
+pub(super) async fn insert_file(
+    tx: &mut Transaction<'_, Postgres>,
+    revision: i64,
+    entry: &FileEntry,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO shopping_catalog_files (revision, path, sha256, media_type) VALUES ($1,$2,$3,$4)")
+        .bind(revision).bind(&entry.path).bind(&entry.sha256).bind(media_type(&entry.path))
+        .execute(&mut **tx).await?;
     Ok(())
 }

@@ -295,6 +295,25 @@ def verify_publications(binary, tmp, database):
                           "bundle_sha256": sha(encode_json(expected)), "files": expected}
         return revision, tag, body, expected
 
+    def verify_partial_registry_recovery(package):
+        publication = "SELECT revision, published_at, lookup FROM shopping_catalog_publications ORDER BY revision;"
+        files = "SELECT revision, path, sha256, media_type FROM shopping_catalog_files ORDER BY revision, path;"
+        healthy = (sql(publication), sql(files))
+        sql("UPDATE shopping_catalog_publications SET lookup = NULL WHERE revision = 1; "
+            "DELETE FROM shopping_catalog_files WHERE revision = 1 AND path = 'products.json';")
+        # A conflicting registration must not activate or leave any partial repairs.
+        sql("UPDATE shopping_catalog_files SET media_type = 'image/svg+xml' "
+            "WHERE revision = 1 AND path = 'locales/en.json';")
+        damaged = (sql(publication), sql(files))
+        with backend(binary, tmp, db_url, jwks, package, valid=False):
+            pass
+        check((sql(publication), sql(files)) == damaged, "A startup conflict partially repaired the registry")
+        sql("UPDATE shopping_catalog_files SET media_type = 'application/json' "
+            "WHERE revision = 1 AND path = 'locales/en.json';")
+        with backend(binary, tmp, db_url, jwks, package) as http:
+            read(MODULE, package, http, 1, "Partially restored registry")
+        check((sql(publication), sql(files)) == healthy, "Startup did not reconstruct exact missing registrations and lookup")
+
     retained = []
     stale = None
     for number, (bundle, label) in enumerate(((MODULE, "canonical"), (banane, "banane"), (iconless, "iconless"), (MODULE, "rollback")), start=1):
@@ -314,6 +333,8 @@ def verify_publications(binary, tmp, database):
                     _, served = http("GET", f"{CATALOG}/files/{digest}", status=200, label="Retained asset after rollback")
                     check(served == data, "Rollback changed an earlier published asset")
                 finish_audit(http)
+        if label == "canonical":
+            verify_partial_registry_recovery(package)
 
     check(results["canonical"]["files"][ICON] == results["banane"]["files"][ICON], "Unchanged SVG digest was not reused")
     check(all(results["canonical"]["files"][path] != results["banane"]["files"][path] for path in JSON_FILES), "Banane must change all three JSON digests")

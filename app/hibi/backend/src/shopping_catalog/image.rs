@@ -3,7 +3,7 @@ use super::{
     MAX_REVISION, Manifest, PUBLICATION_LOCK, audit::Product, open_object, publish, sha256,
     valid_digest, verified_bytes,
 };
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use std::{
     collections::BTreeMap,
     fs,
@@ -19,6 +19,7 @@ struct Publication {
 
 const INVALID: &str = "invalid packaged shopping catalog";
 const REGISTRY: &str = "could not register packaged shopping catalog";
+const CONFLICT: &str = "packaged shopping catalog conflicts with an immutable registered revision";
 
 fn load(root: &Path) -> Result<BTreeMap<i64, Publication>, &'static str> {
     let mut result = BTreeMap::new();
@@ -93,7 +94,7 @@ pub(crate) async fn install(pool: &PgPool, root: PathBuf) -> Result<PathBuf, &'s
         "SELECT revision, schema_version, manifest, manifest_digest FROM shopping_catalog_publications ORDER BY revision",
     ).fetch_all(&mut *tx).await.map_err(|_| REGISTRY)?;
     for (revision, version, bytes, digest) in registered {
-        // Reject an older image or an attempt to change an existing revision before writing anything.
+        // Reject an older image or any change to an existing revision; earlier repairs roll back.
         let Some(publication) = package.remove(&revision) else {
             return Err("packaged shopping catalog does not retain a registered revision");
         };
@@ -101,10 +102,9 @@ pub(crate) async fn install(pool: &PgPool, root: PathBuf) -> Result<PathBuf, &'s
             || bytes != publication.bytes
             || sha256(&bytes) != digest
         {
-            return Err(
-                "packaged shopping catalog conflicts with an immutable registered revision",
-            );
+            return Err(CONFLICT);
         }
+        reconcile(&mut tx, publication).await?;
     }
     // After a restore, a package can recover exact historical gaps as well as the current revision.
     // Those identities are checked against the immutable predecessor image by CI, not minted here.
@@ -120,4 +120,59 @@ pub(crate) async fn install(pool: &PgPool, root: PathBuf) -> Result<PathBuf, &'s
     }
     tx.commit().await.map_err(|_| REGISTRY)?;
     Ok(root.join("objects"))
+}
+
+async fn reconcile(
+    tx: &mut Transaction<'_, Postgres>,
+    publication: Publication,
+) -> Result<(), &'static str> {
+    let revision = publication.manifest.revision;
+    // The manifest can survive an incomplete restore even if its derived data does not.
+    let mut missing: BTreeMap<_, _> = publication
+        .manifest
+        .files
+        .iter()
+        .map(|entry| (entry.path.as_str(), entry))
+        .collect();
+    let registered: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT path, sha256, media_type FROM shopping_catalog_files WHERE revision = $1",
+    )
+    .bind(revision)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| REGISTRY)?;
+    for (path, digest, media_type) in registered {
+        let Some(entry) = missing.remove(path.as_str()) else {
+            return Err(CONFLICT);
+        };
+        if entry.sha256 != digest || publish::media_type(&entry.path) != media_type {
+            return Err(CONFLICT);
+        }
+    }
+    let lookup = Json(publication.lookup);
+    let (lookup_missing, lookup_matches): (bool, bool) = sqlx::query_as(
+        "SELECT lookup IS NULL, coalesce(lookup = $2, false) \
+         FROM shopping_catalog_publications WHERE revision = $1",
+    )
+    .bind(revision)
+    .bind(&lookup)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| REGISTRY)?;
+    if lookup_missing {
+        sqlx::query("UPDATE shopping_catalog_publications SET lookup = $2 WHERE revision = $1")
+            .bind(revision)
+            .bind(lookup)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| REGISTRY)?;
+    } else if !lookup_matches {
+        return Err(CONFLICT);
+    }
+    for entry in missing.into_values() {
+        publish::insert_file(tx, revision, entry)
+            .await
+            .map_err(|_| REGISTRY)?;
+    }
+    Ok(())
 }
