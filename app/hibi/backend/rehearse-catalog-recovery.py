@@ -257,7 +257,7 @@ def rehearsal(work, stack, candidate):
         if ready:
             wait(lambda: request(port, "GET", "/healthz")[0] == 204, "backend image did not become ready")
         else:
-            require(docker("wait", container).strip() == b"1", "old image accepted the migrated ledger")
+            require(docker("wait", container).strip() == b"1", "backend did not reject invalid startup state")
         return container, port
 
     def request(port, method, path, status=None, body=None, authorized=False, edge=False, headers=None):
@@ -425,6 +425,30 @@ def rehearsal(work, stack, candidate):
                 "'hibi.shopping_item_archive', 'INSERT,UPDATE,DELETE')") == "f", "backup role can write archive")
     snapshot = dump("preaudit_restore")
     stop(forward)
+
+    restore("partial_restore", snapshot)
+    registry_query = (
+        "SELECT to_jsonb(p) FROM hibi.shopping_catalog_publications p ORDER BY revision; "
+        "SELECT to_jsonb(f) FROM hibi.shopping_catalog_files f ORDER BY revision, path;"
+    )
+    intact = sql("partial_restore", registry_query)
+    sql("partial_restore", "UPDATE hibi.shopping_catalog_publications SET lookup = NULL WHERE revision = 1; "
+        "DELETE FROM hibi.shopping_catalog_files WHERE revision = 1 AND path = 'products.json'; "
+        "UPDATE hibi.shopping_catalog_files SET media_type = 'image/svg+xml' "
+        "WHERE revision = 1 AND path = 'locales/en.json';")
+    conflicting = sql("partial_restore", registry_query)
+    backend(candidate, "partial_restore", ready=False)
+    require(sql("partial_restore", registry_query) == conflicting, "conflict committed a partial repair")
+    sql("partial_restore", "UPDATE hibi.shopping_catalog_files SET media_type = 'application/json' "
+        "WHERE revision = 1 AND path = 'locales/en.json';")
+    repaired, repaired_port = backend(candidate, "partial_restore")
+    repaired_body, _ = catalog(edge(release_rule, repaired_port), 1)
+    require(repaired_body == original and sql("partial_restore", registry_query) == intact,
+            "partial recovery changed the manifest or did not restore the exact registry and lookup")
+    require(sql("partial_restore", history) == preserved, "partial recovery changed the Shopping archive")
+    stop(repaired)
+    print("PASS: partial restore repaired missing file and lookup; conflict rejected atomically; archive preserved")
+
     second, second_port = backend(image2, "preaudit_restore")
     request(edge(fence_rule, second_port), "GET", MANIFEST, 404, edge=True)
     second_edge = edge(release_rule, second_port)

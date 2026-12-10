@@ -22,7 +22,7 @@ jobs:
         working-directory: app/hibi/backend
     env:
       # Increment the final component for each new immutable backend image.
-      VERSION: '0.1.0-android-localization.2'
+      VERSION: '0.1.0-android-localization.3'
       CRATE_VERSION: '0.1.0'
       TARGET: x86_64-unknown-linux-gnu
       IMAGE_REPO: ghcr.io/dmgiangi/hibi-backend
