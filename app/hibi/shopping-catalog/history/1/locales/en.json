@@ -1,0 +1,4 @@
+{
+  "bread": {"name": "Bread", "aliases": ["Loaf"]},
+  "wholegrain-bread": {"name": "Wholegrain bread"}
+}
