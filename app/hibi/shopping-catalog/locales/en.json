@@ -129,5 +129,12 @@
     "aliases": [
       "Cilantro"
     ]
+  },
+  "courgette": {
+    "name": "Courgette",
+    "aliases": [
+      "courgettes",
+      "zucchini"
+    ]
   }
 }

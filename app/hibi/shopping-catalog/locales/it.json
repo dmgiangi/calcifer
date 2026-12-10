@@ -128,5 +128,12 @@
   },
   "coriander": {
     "name": "Coriandolo"
+  },
+  "courgette": {
+    "name": "Zucchina",
+    "aliases": [
+      "zucchine",
+      "zucchino"
+    ]
   }
 }
