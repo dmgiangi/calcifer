@@ -560,6 +560,28 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "chives",
+      "iconId": "chives",
+      "quickQuantities": [
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

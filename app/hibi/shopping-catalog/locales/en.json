@@ -117,5 +117,11 @@
       "Chilli peppers",
       "Hot peppers"
     ]
+  },
+  "chives": {
+    "name": "Chives",
+    "aliases": [
+      "Fresh chives"
+    ]
   }
 }
