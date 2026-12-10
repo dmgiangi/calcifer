@@ -322,6 +322,28 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "blackberries",
+      "iconId": "blackberries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
