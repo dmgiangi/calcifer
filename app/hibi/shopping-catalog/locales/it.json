@@ -167,5 +167,11 @@
   },
   "fruit": {
     "name": "Frutta"
+  },
+  "garlic": {
+    "name": "Aglio",
+    "aliases": [
+      "aglio fresco"
+    ]
   }
 }

@@ -170,5 +170,11 @@
   },
   "fruit": {
     "name": "Fruit"
+  },
+  "garlic": {
+    "name": "Garlic",
+    "aliases": [
+      "fresh garlic"
+    ]
   }
 }

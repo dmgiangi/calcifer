@@ -786,6 +786,36 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "garlic",
+      "iconId": "garlic",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }
