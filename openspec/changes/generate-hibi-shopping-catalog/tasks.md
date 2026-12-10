@@ -14,11 +14,11 @@
 - [x] 2.4 Serialize work and commit only the validated product assets and completed CSV state together; test interrupted writes, failed commits, clean restarts, scope of staging and idempotent reruns in a disposable Git repository.
 - [x] 2.5 Document setup, model configuration, costs, input commits, run command and dirty-worktree recovery; verify instructions with an isolated dry run.
 - [x] 2.6 Process `Carrots` first with the actual configurable models, inspect the final SVG, recognition, translations, quantity presets and committed CSV state; record model IDs and quality, and stop before bulk generation if the pilot cannot reliably satisfy the SVG contract.
-- [ ] 2.7 After the pilot, add the user's current curated scratch list to the tracked input without duplicating the existing `Carrots` line; generate the batch with a validated commit per completed product, record failures and confirm the final bundle passes offline validation.
+- [ ] 2.7 After the pilot, add the curated scratch list without duplicating `Carrots`. Record the validated product commits and failures at the requested stopping point, keep the remaining input eligible for later generation, and verify the release bundle offline.
 
 ## 3. Unified catalog revision and backend release
 
-- [ ] 3.1 Complete or coordinate with `release-hibi-backend-shopping-catalog` prerequisites, establish the verified published baseline, preserve its required history, and assign one higher revision to the batch; verify with the real packer and published-manifest comparison.
+- [ ] 3.1 Complete or coordinate with `release-hibi-backend-shopping-catalog` prerequisites, establish the verified published baseline, preserve its required history, and assign one higher revision to the completed selection; verify with the real packer and published-manifest comparison.
 - [ ] 3.2 Run the existing backend, package and integration checks for the exact release candidate, including the required recovery and backup evidence; record commands, results and candidate identity.
 - [ ] 3.3 Complete the runbook's production approval and activation gates, publish the backend image and deploy the exact verified digest to calcifer-cloud; record rollout, readiness, manifest and asset checks. If a gate is unmet, leave this task open and report the blocker.
 

@@ -24,6 +24,8 @@ The v1 bundle and validator are in `app/hibi/shopping-catalog`. Icons are restri
 
 4. **Revision and release.** Product commits accumulate a single candidate; do not increment the revision per product. Preserve exact published snapshots and select one new higher revision based on the verified published image chain. Package and test against that baseline, including the existing first-release rules. Satisfy the active release change's backup, recovery, release evidence, approval and Cloud fence gates; publish and deploy using its runbook, recording image digest and verification. Never treat a Git commit or a local candidate as a production publication. Roll back or recover using that runbook and immutable revisions.
 
+   For this release, freeze the candidate at the operator's requested stopping point. Leave the remaining names in the tracked input for later generation. The completion CSV and published bundle reflect the committed selection.
+
 For generated metadata, request zero to six useful, nonduplicate quick quantities per product, ordered by usefulness, using only the v1 `piece` and `gram` units. Never invent presets to fill six slots. This is a generator constraint; the existing bundle format is not changed. The final Android review checks the intended three-column, up-to-two-row presentation and records any implementation gap.
 
 5. **Frontend review.** After backend release, inspect Android's actual catalog support, verify behavior against the released revision where possible, and document evidence, gaps and needed follow-up. Do not assume catalog consumption already exists. A frontend implementation or release requires a separately agreed scope if review discovers missing functionality.

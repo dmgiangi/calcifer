@@ -8,7 +8,7 @@ The shopping catalog currently contains only manually authored examples. Buildin
 
 - Add a uv-managed Python catalog generator using a manually maintained product list, CSV processing state initialized with `Carrots` as the first pending test product, and configurable OpenRouter models for SVG generation, visual recognition and metadata including Italian and English translations; read its API key from `SHOPPING_CATALOG_OPENROUTER_APY_KEY`.
 - Process one product at a time under a singleton lock in a clean Git worktree on a dedicated branch; validate the updated bundle and commit each completed product together with its CSV state.
-- Prepare one catalog revision for the generated batch, preserve required published history, and release the backend using the existing release and Cloud activation gates.
+- Release one catalog revision from the products committed at the agreed stopping point. Preserve published history and keep the remaining names eligible for a later run. Use the existing backend release and Cloud activation gates.
 - After backend release, review the Android frontend against the released catalog and record findings and any needed follow-up.
 
 ## Capabilities
