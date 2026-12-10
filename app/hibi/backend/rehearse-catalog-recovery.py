@@ -304,8 +304,11 @@ def rehearsal(work, stack, candidate):
     predecessor1, bundle2, bundle3 = (work / name for name in ("image1-manifests", "bundle2", "bundle3"))
     image_manifests(candidate, predecessor1)
     require(sorted(p.name for p in predecessor1.iterdir()) == ["1.json"], "expected the first catalog image")
-    copy_bundle(MODULE, bundle2)
-    copy_bundle(MODULE, bundle2 / "history/1")
+    reference = MODULE / "history/1"
+    if not reference.is_dir():
+        reference = MODULE
+    copy_bundle(reference, bundle2)
+    copy_bundle(reference, bundle2 / "history/1")
     (bundle2 / "revision.txt").write_text("2\n")
     for relative, extra in (("products.json", {"id": "banana"}), ("locales/en.json", {"name": "Bananas"}),
                             ("locales/it.json", {"name": "Banane"})):
@@ -317,8 +320,8 @@ def rehearsal(work, stack, candidate):
             doc["banana"] = extra
         path.write_text(json.dumps(doc))
 
-    copy_bundle(MODULE, bundle3)
-    copy_bundle(MODULE, bundle3 / "history/1")
+    copy_bundle(reference, bundle3)
+    copy_bundle(reference, bundle3 / "history/1")
     copy_bundle(bundle2, bundle3 / "history/2")
     (bundle3 / "revision.txt").write_text("3\n")
     package2 = work / "image2" / "package"

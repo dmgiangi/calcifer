@@ -67,6 +67,7 @@ def source_fingerprints():
     paths.update(f"app/hibi/localization/{locale}.json" for locale in ("en", "it"))
     paths.add(str((BACKEND / "pack-shopping-catalog.py").relative_to(ROOT)))
     paths.update(str((MODULE / name).relative_to(ROOT)) for name in (*JSON_FILES, ICON, "validate.py", "revision.txt"))
+    paths.update(str(path.relative_to(ROOT)) for path in (MODULE / "icons").glob("*.svg"))
     paths.update(str(path.relative_to(ROOT)) for path in (MODULE / "history").rglob("*") if path.is_file())
     head = git("rev-parse", "HEAD").decode().strip()
     changed = set(git("diff", "--name-only", "-z", head, "--", "app/hibi").decode().split("\0"))
@@ -216,13 +217,13 @@ def payloads(bundle):
     return {name: (bundle / name).read_bytes() for name in paths}
 
 
-def variants(tmp):
+def variants(tmp, reference):
     def write(bundle, path, data):
         dest = bundle / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
 
-    base = payloads(MODULE)
+    base = payloads(reference)
     banane, iconless, invalid = (tmp / name for name in ("banane", "iconless", "invalid"))
     for path, data in base.items():
         if path == ICON:
@@ -249,7 +250,11 @@ def variants(tmp):
 def verify_publications(binary, tmp, database):
     db_url, sql, snapshot = database
     jwks, creator, remover = fixture_auth(tmp)
-    banane, iconless, invalid = variants(tmp)
+    # Historical audit scenarios use the published bread-only catalog as their seed.
+    reference = MODULE / "history/1"
+    if not reference.is_dir():
+        reference = MODULE
+    banane, iconless, invalid = variants(tmp, reference)
     results = {}
     packed = []
 
@@ -311,12 +316,12 @@ def verify_publications(binary, tmp, database):
         sql("UPDATE shopping_catalog_files SET media_type = 'application/json' "
             "WHERE revision = 1 AND path = 'locales/en.json';")
         with backend(binary, tmp, db_url, jwks, package) as http:
-            read(MODULE, package, http, 1, "Partially restored registry")
+            read(reference, package, http, 1, "Partially restored registry")
         check((sql(publication), sql(files)) == healthy, "Startup did not reconstruct exact missing registrations and lookup")
 
     retained = []
     stale = None
-    for number, (bundle, label) in enumerate(((MODULE, "canonical"), (banane, "banane"), (iconless, "iconless"), (MODULE, "rollback")), start=1):
+    for number, (bundle, label) in enumerate(((reference, "canonical"), (banane, "banane"), (iconless, "iconless"), (reference, "rollback")), start=1):
         package, _ = pack(bundle, number, label, retained, packed[-1] if packed else None)
         packed.append(package)
         retained.append((number, bundle))
@@ -345,17 +350,17 @@ def verify_publications(binary, tmp, database):
     check(b"missing locale entries: banana" in diagnostic, "Invalid catalog failed for the wrong reason")
     _, diagnostic = pack(banane, 4, "rebound", retained[:-1], packed[-1], valid=False)
     check(b"drops or changes a published" in diagnostic, "A reused revision was not rejected at build time")
-    _, diagnostic = pack(MODULE, 5, "forgotten", retained[1:], packed[-1], valid=False)
+    _, diagnostic = pack(reference, 5, "forgotten", retained[1:], packed[-1], valid=False)
     check(b"drops or changes a published" in diagnostic, "Dropping an old revision was not rejected at build time")
-    _, diagnostic = pack(MODULE, 6, "two-new", [*retained, (5, banane)], packed[-1], valid=False)
+    _, diagnostic = pack(reference, 6, "two-new", [*retained, (5, banane)], packed[-1], valid=False)
     check(b"at most one" in diagnostic, "Multiple unpublished releases were not rejected")
     missing_predecessor = tmp / "missing-predecessor"
-    _, diagnostic = pack(MODULE, 5, "no-baseline", retained, missing_predecessor, valid=False)
+    _, diagnostic = pack(reference, 5, "no-baseline", retained, missing_predecessor, valid=False)
     check(b"No such file or directory" in diagnostic, "Missing predecessor did not stop packaging")
     # Bypass the CI baseline only for this fixture: the runtime must independently
     # refuse a re-bound revision when the original is already registered.
     conflict, _ = pack(banane, 4, "runtime-conflict", retained[:-1])
-    copied, _ = pack(MODULE, 4, "unmodified", retained[:-1], packed[-1])
+    copied, _ = pack(reference, 4, "unmodified", retained[:-1], packed[-1])
     check((copied / "manifests/4.json").read_bytes() == (packed[-1] / "manifests/4.json").read_bytes(), "Exact-byte rebuild changed the manifest")
 
     def registry_state(query):
