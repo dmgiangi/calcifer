@@ -58,5 +58,12 @@
     "aliases": [
       "Fresh basil"
     ]
+  },
+  "beetroot": {
+    "name": "Beetroot",
+    "aliases": [
+      "beet",
+      "red beet"
+    ]
   }
 }
