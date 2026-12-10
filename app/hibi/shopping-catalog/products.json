@@ -894,6 +894,32 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "kiwi-fruit",
+      "iconId": "kiwi-fruit",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

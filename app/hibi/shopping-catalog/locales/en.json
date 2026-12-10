@@ -195,5 +195,12 @@
     "aliases": [
       "Culinary herbs"
     ]
+  },
+  "kiwi-fruit": {
+    "name": "Kiwi fruit",
+    "aliases": [
+      "kiwifruit",
+      "kiwi"
+    ]
   }
 }

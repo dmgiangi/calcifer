@@ -191,5 +191,11 @@
     "aliases": [
       "Erbe da cucina"
     ]
+  },
+  "kiwi-fruit": {
+    "name": "Kiwi",
+    "aliases": [
+      "frutto del kiwi"
+    ]
   }
 }
