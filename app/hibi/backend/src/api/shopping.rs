@@ -62,11 +62,16 @@ struct Item {
     name: String,
     quantity: Option<String>,
     note: Option<String>,
+    catalog_product_id: Option<String>,
 }
 
 impl Item {
     fn into_json(self) -> Value {
-        json!({"id": self.id.to_string(), "name": self.name, "quantity": self.quantity, "note": self.note})
+        let mut item = json!({"id": self.id.to_string(), "name": self.name, "quantity": self.quantity, "note": self.note});
+        if let Some(product_id) = self.catalog_product_id {
+            item["catalogProductId"] = json!(product_id);
+        }
+        item
     }
 }
 
@@ -125,7 +130,9 @@ async fn list(
     .fetch_all(&mut *tx)
     .await?;
     let items: Vec<Item> = sqlx::query_as(
-        "SELECT i.id, i.cart_id, i.name, i.quantity, i.note FROM shopping_items i \
+        "SELECT i.id, i.cart_id, i.name, i.quantity, i.note, \
+         CASE WHEN i.catalog_product_source = 'catalog' THEN i.catalog_resolved_product_id END AS catalog_product_id \
+         FROM shopping_items i \
          JOIN shopping_carts c ON c.id = i.cart_id WHERE c.space_id = $1 \
          ORDER BY i.cart_id, i.created_at, i.id",
     )
@@ -238,7 +245,8 @@ async fn create_item(
          catalog_resolved_product_id, catalog_quantity_milli, catalog_quantity_unit, \
          catalog_draft_product, catalog_draft_quantity, catalog_server_product, catalog_server_quantity) \
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) \
-         RETURNING id, cart_id, name, quantity, note",
+         RETURNING id, cart_id, name, quantity, note, \
+         CASE WHEN catalog_product_source = 'catalog' THEN catalog_resolved_product_id END AS catalog_product_id",
     )
     .bind(cart)
     .bind(confirmed_name)

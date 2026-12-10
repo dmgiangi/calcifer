@@ -312,13 +312,20 @@ class Contract:
 
     def check_catalog_examples(self, examples):
         self.check_examples(examples, catalog=True)
-        for name, sources in (("itemWithCatalogPreset", ("catalog", "preset")),
-                              ("itemWithManualPresetText", ("manual", "manual"))):
+        for name, sources, verified in (
+            ("itemWithCatalogPreset", ("catalog", "preset"), True),
+            ("itemWithManualPresetText", ("manual", "manual"), False),
+            ("itemWithInconsistentCatalogSelection", ("catalog", "none"), False),
+        ):
             example = examples.get(name, {})
             context = (example.get("request") or {}).get("catalogContext", {})
             require(example.get("operationId") == "createItem" and example.get("status") == 201
                     and (context.get("productSource"), context.get("quantitySource")) == sources,
                     f"{name}: missing catalog write example or unexpected sources")
+            item = example["response"]
+            require(("catalogProductId" in item) == verified
+                    and (not verified or item["catalogProductId"] == context["productId"]),
+                    f"{name}: response must identify only the verified selection")
         assets = {}
         manifests = {}
         referenced_digests = set()

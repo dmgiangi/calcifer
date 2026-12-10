@@ -804,6 +804,50 @@ async fn postgres_shopping_catalog_provenance_and_atomic_archive() {
         contract_items.push((result, row));
     }
 
+    let outsider = bearer(&signing, "outsider", "fixture");
+    assert_eq!(
+        call(
+            &router,
+            "GET",
+            &shopping_path(&space),
+            Some(&outsider),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+
+    let inconsistent_example = &examples["itemWithInconsistentCatalogSelection"];
+    let (status, inconsistent_item) = call(
+        &router,
+        "POST",
+        &items,
+        Some(&alice),
+        Some(inconsistent_example["request"].clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mut expected = inconsistent_example["response"].clone();
+    expected["id"] = inconsistent_item["id"].clone();
+    assert_eq!(inconsistent_item, expected);
+
+    let mut unknown_revision = examples["itemWithCatalogPreset"]["request"].clone();
+    unknown_revision["catalogContext"]["revision"] = json!(99);
+    let (status, unverifiable_item) = call(
+        &router,
+        "POST",
+        &items,
+        Some(&alice),
+        Some(unknown_revision),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        unverifiable_item,
+        json!({"id":unverifiable_item["id"],"name":"Pane","quantity":"500 g","note":null})
+    );
+
     let manual = |revision| json!({"schemaVersion":1,"revision":revision,"locale":"it","productSource":"manual","quantitySource":"manual"});
     let mut bad_locale = manual(41);
     bad_locale["locale"] = json!("xx");
@@ -1043,15 +1087,35 @@ async fn postgres_shopping_catalog_provenance_and_atomic_archive() {
         Some(json!({"name":"Legacy"})),
     )
     .await;
-    let legacy = item_row(&pool, &legacy).await;
-    assert_eq!(legacy["created_by"], remover.to_string());
-    assert!(legacy["catalog_reported_revision"].is_null());
-    assert!(legacy["catalog_server_revision"].is_null());
-    assert_eq!(legacy["catalog_draft_quantity"], "not_applicable");
+    assert_eq!(
+        legacy,
+        json!({"id":legacy["id"],"name":"Legacy","quantity":null,"note":null})
+    );
+    let legacy_row = item_row(&pool, &legacy).await;
+    assert_eq!(legacy_row["created_by"], remover.to_string());
+    assert!(legacy_row["catalog_reported_revision"].is_null());
+    assert!(legacy_row["catalog_server_revision"].is_null());
+    assert_eq!(legacy_row["catalog_draft_quantity"], "not_applicable");
 
-    let (_, other_space) = create_space(&router, &bob, "Other").await;
     let (first, original_first) = &contract_items[0];
     let (second, original_second) = &contract_items[1];
+    let (status, listed) = call(&router, "GET", &shopping_path(&space), Some(&bob), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let listed = listed["carts"][0]["items"].as_array().unwrap();
+    for item in [
+        first,
+        second,
+        &inconsistent_item,
+        &unverifiable_item,
+        &legacy,
+    ] {
+        assert_eq!(
+            listed.iter().find(|row| row["id"] == item["id"]),
+            Some(item)
+        );
+    }
+
+    let (_, other_space) = create_space(&router, &bob, "Other").await;
     let item_path = |item: &Value| format!("{items}/{}", item["id"].as_str().unwrap());
     let cart_id = cart["id"].as_str().unwrap();
     let wrong = format!("{}/{cart_id}", shopping_path(&other_space));

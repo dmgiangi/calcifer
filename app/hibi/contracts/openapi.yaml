@@ -78,12 +78,17 @@
     "itemWithCatalogPreset": {
       "operationId": "createItem", "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"}, "status": 201,
       "request": {"name": "Pane", "quantity": "500 g", "catalogContext": {"schemaVersion": 1, "revision": 41, "locale": "it", "productSource": "catalog", "productId": "bread", "quantitySource": "preset"}},
-      "response": {"id": "00000000-0000-0000-0000-000000000008", "name": "Pane", "quantity": "500 g", "note": null}
+      "response": {"id": "00000000-0000-0000-0000-000000000008", "name": "Pane", "quantity": "500 g", "note": null, "catalogProductId": "bread"}
     },
     "itemWithManualPresetText": {
       "operationId": "createItem", "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"}, "status": 201,
       "request": {"name": "Pagnotta", "quantity": "500 g", "catalogContext": {"schemaVersion": 1, "revision": 41, "locale": "it", "productSource": "manual", "quantitySource": "manual"}},
       "response": {"id": "00000000-0000-0000-0000-000000000009", "name": "Pagnotta", "quantity": "500 g", "note": null}
+    },
+    "itemWithInconsistentCatalogSelection": {
+      "operationId": "createItem", "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"}, "status": 201,
+      "request": {"name": "Pane", "catalogContext": {"schemaVersion": 1, "revision": 41, "locale": "it", "productSource": "catalog", "productId": "wholegrain-bread", "quantitySource": "none"}},
+      "response": {"id": "00000000-0000-0000-0000-000000000010", "name": "Pane", "quantity": null, "note": null}
     }
   },
   "paths": {
@@ -278,7 +283,8 @@
           "id": {"$ref": "#/components/schemas/Id"},
           "name": {"type": "string", "minLength": 1, "maxLength": 120},
           "quantity": {"type": ["string", "null"], "minLength": 1, "maxLength": 60},
-          "note": {"type": ["string", "null"], "minLength": 1, "maxLength": 280}
+          "note": {"type": ["string", "null"], "minLength": 1, "maxLength": 280},
+          "catalogProductId": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\\s\\S])", "description": "Stable ID of a verified explicit catalog selection. Omitted for manual entry, legacy items, and unverified selections."}
         }
       },
       "Cart": {
