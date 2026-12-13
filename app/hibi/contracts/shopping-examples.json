@@ -12,6 +12,12 @@
     "status": 201,
     "response": {"id": "00000000-0000-0000-0000-000000000002", "name": "Market", "items": []}
   },
+  "moveCartToTop": {
+    "operationId": "moveCart",
+    "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"},
+    "request": {"afterCartId": null},
+    "status": 204
+  },
   "itemWithText": {
     "operationId": "createItem",
     "pathParameters": {"space": "00000000-0000-0000-0000-000000000001", "cart": "00000000-0000-0000-0000-000000000002"},

@@ -72,7 +72,7 @@ mod tests {
                 .fetch_all(&fresh)
                 .await
                 .unwrap();
-        assert_eq!(versions, [1, 2, 3, 4, 5]);
+        assert_eq!(versions, [1, 2, 3, 4, 5, 6]);
         // The previous Shopping binary uses the same startup gate with only these entries.
         let pre_audit = Migrator::with_migrations(MIGRATOR.iter().take(3).cloned().collect());
         assert!(matches!(
@@ -108,7 +108,13 @@ mod tests {
         .fetch_one(&upgrade)
         .await
         .unwrap();
+        MIGRATOR.run_to(5, &upgrade).await.unwrap();
         migrate(&upgrade).await.unwrap();
+        let upgraded_version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+            .fetch_one(&upgrade)
+            .await
+            .unwrap();
+        assert_eq!(upgraded_version, 6);
         let preserved_item: (String, String, String, bool, Option<sqlx::types::Uuid>) = sqlx::query_as(
             "SELECT name, quantity, note, created_at = '2025-02-03T04:05:06Z', created_by FROM shopping_items WHERE id = $1",
         )

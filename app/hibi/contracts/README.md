@@ -35,7 +35,7 @@ Use a fresh, disposable PostgreSQL 16 database. The tests create schemas, run th
 )
 ```
 
-This runs the two existing behavior tests and `postgres_shopping_openapi_contract`, which sends sample requests through the real Axum router. The contract test validates status, media type, required headers, JSON or empty bytes, and expected data after mapping synthetic IDs to the IDs created by PostgreSQL. The **Check Hibi Shopping contracts** GitHub workflow runs the validator, PostgreSQL provider checks, and a separate emulator job for the Android consumer without publishing anything.
+This runs the Shopping behavior tests, including personal cart ordering across members, and `postgres_shopping_openapi_contract`, which sends sample requests through the real Axum router. The contract test validates status, media type, required headers, JSON or empty bytes, and expected data after mapping synthetic IDs to the IDs created by PostgreSQL. The **Check Hibi Shopping contracts** GitHub workflow runs the validator, PostgreSQL provider checks, and a separate emulator job for the Android consumer without publishing anything.
 
 ### Android consumer
 

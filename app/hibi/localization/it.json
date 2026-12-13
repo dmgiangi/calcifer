@@ -1,7 +1,7 @@
 {
   "locale": "it",
   "schemaVersion": 1,
-  "revision": 5,
+  "revision": 7,
   "messages": {
     "appearance.device_only": "Vale per Hibi solo su questo dispositivo.",
     "appearance.forest": "Bosco",
@@ -114,6 +114,8 @@
     "shopping.collapse_cart": "Chiudi carrello",
     "shopping.confirm_delete": "Elimina carrello e articoli",
     "shopping.confirm_delete_body": "Vuoi eliminare «{cart}» e tutti i suoi articoli per tutti i membri dello spazio? Non potrai annullare questa operazione.",
+    "shopping.confirm_delete_item_body": "Vuoi eliminare «{item}» per tutti i membri dello spazio? Non potrai annullare questa operazione.",
+    "shopping.confirm_delete_item_title": "Eliminare l’articolo?",
     "shopping.confirm_delete_title": "Eliminare il carrello?",
     "shopping.create_cart": "Crea carrello",
     "shopping.delete_cart": "Elimina carrello",
@@ -132,6 +134,8 @@
     "shopping.item_count": "{count, plural, one {# articolo} other {# articoli}}",
     "shopping.item_name": "Nome dell’articolo",
     "shopping.item_options": "Opzioni dell’articolo",
+    "shopping.move_cart_down": "Sposta il carrello in basso",
+    "shopping.move_cart_up": "Sposta il carrello in alto",
     "shopping.loading_carts": "Caricamento dei carrelli…",
     "shopping.new_cart": "Nuovo carrello",
     "shopping.no_carts": "Non ci sono ancora carrelli",

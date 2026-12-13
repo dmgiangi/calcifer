@@ -96,7 +96,8 @@
       "parameters": [{"$ref": "#/components/parameters/SpaceId"}],
       "get": {
         "operationId": "listCarts",
-        "summary": "List carts with their items, in creation order",
+        "summary": "List carts with their items in the authenticated member’s order",
+        "description": "Carts without a saved position follow ordered carts, oldest first with ID as a tie-breaker.",
         "responses": {
           "200": {"description": "Carts, possibly empty", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CartList"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -124,6 +125,21 @@
         "summary": "Delete a cart and all its items",
         "responses": {
           "204": {"description": "Cart deleted; no body"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
+        }
+      }
+    },
+    "/api/v1/spaces/{space}/shopping/carts/{cart}/position": {
+      "parameters": [{"$ref": "#/components/parameters/SpaceId"}, {"$ref": "#/components/parameters/CartId"}],
+      "put": {
+        "operationId": "moveCart",
+        "summary": "Move a cart in the authenticated member’s order",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CartPosition"}}}},
+        "responses": {
+          "204": {"description": "Position saved for this member; no body"},
+          "400": {"$ref": "#/components/responses/InvalidInput"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"$ref": "#/components/responses/NotFound"},
           "503": {"$ref": "#/components/responses/DatabaseUnavailable"}
@@ -267,6 +283,12 @@
       "InputName": {"type": "string", "description": "Required. After trimming, 1 to 120 Unicode characters. Control characters are rejected even in surrounding whitespace."},
       "CartInput": {
         "type": "object", "required": ["name"], "properties": {"name": {"$ref": "#/components/schemas/InputName"}}
+      },
+      "CartPosition": {
+        "type": "object", "additionalProperties": false, "required": ["afterCartId"],
+        "properties": {
+          "afterCartId": {"type": ["string", "null"], "format": "uuid", "description": "A different cart in this space, or null to move to the top."}
+        }
       },
       "ItemInput": {
         "type": "object", "required": ["name"],

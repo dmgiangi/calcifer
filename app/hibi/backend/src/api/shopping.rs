@@ -7,7 +7,7 @@ use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
@@ -25,6 +25,10 @@ pub(super) fn routes() -> Router<Api> {
             delete(delete_cart),
         )
         .route(
+            "/api/v1/spaces/{space}/shopping/carts/{cart}/position",
+            put(move_cart),
+        )
+        .route(
             "/api/v1/spaces/{space}/shopping/carts/{cart}/items",
             post(create_item),
         )
@@ -39,6 +43,13 @@ pub(super) fn routes() -> Router<Api> {
 #[derive(Deserialize)]
 struct CartInput {
     name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CartPosition {
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    after_cart_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -117,18 +128,30 @@ async fn locked_member_space(
     Ok((tx, space, account))
 }
 
+async fn ordered_carts(
+    tx: &mut Transaction<'_, Postgres>,
+    space: Uuid,
+    account: Uuid,
+) -> Result<Vec<(Uuid, String)>, ApiError> {
+    Ok(sqlx::query_as(
+        "SELECT c.id, c.name FROM shopping_carts c \
+         LEFT JOIN shopping_cart_positions p \
+           ON p.space_id = c.space_id AND p.cart_id = c.id AND p.account_id = $2 \
+         WHERE c.space_id = $1 ORDER BY p.position NULLS LAST, c.created_at, c.id",
+    )
+    .bind(space)
+    .bind(account)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 async fn list(
     State(api): State<Api>,
     headers: HeaderMap,
     Path(space): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (mut tx, space, _) = locked_member_space(&api, &headers, &space).await?;
-    let carts: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, name FROM shopping_carts WHERE space_id = $1 ORDER BY created_at, id",
-    )
-    .bind(space)
-    .fetch_all(&mut *tx)
-    .await?;
+    let (mut tx, space, account) = locked_member_space(&api, &headers, &space).await?;
+    let carts = ordered_carts(&mut tx, space, account).await?;
     let items: Vec<Item> = sqlx::query_as(
         "SELECT i.id, i.cart_id, i.name, i.quantity, i.note, \
          CASE WHEN i.catalog_product_source = 'catalog' THEN i.catalog_resolved_product_id END AS catalog_product_id \
@@ -172,6 +195,62 @@ async fn create_cart(
     .await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(cart_json(cart, vec![]))))
+}
+
+async fn move_cart(
+    State(api): State<Api>,
+    headers: HeaderMap,
+    Path((space, cart)): Path<(String, String)>,
+    input: Result<Json<CartPosition>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let (mut tx, space, account) = locked_member_space(&api, &headers, &space).await?;
+    let cart = resource_id(&cart)?;
+    let Json(input) = input.map_err(|_| ApiError::InvalidShoppingInput)?;
+    let after = input
+        .after_cart_id
+        .as_deref()
+        .map(resource_id)
+        .transpose()?;
+    let mut order: Vec<_> = ordered_carts(&mut tx, space, account)
+        .await?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let from = order
+        .iter()
+        .position(|id| *id == cart)
+        .ok_or(ApiError::ShoppingNotFound)?;
+    if after == Some(cart) {
+        return Err(ApiError::InvalidShoppingInput);
+    }
+    order.remove(from);
+    let to = match after {
+        Some(after) => {
+            order
+                .iter()
+                .position(|id| *id == after)
+                .ok_or(ApiError::ShoppingNotFound)?
+                + 1
+        }
+        None => 0,
+    };
+    order.insert(to, cart);
+    sqlx::query("DELETE FROM shopping_cart_positions WHERE space_id = $1 AND account_id = $2")
+        .bind(space)
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO shopping_cart_positions (space_id, account_id, cart_id, position) \
+         SELECT $1, $2, id, position FROM unnest($3::uuid[]) WITH ORDINALITY AS sorted(id, position)",
+    )
+    .bind(space)
+    .bind(account)
+    .bind(&order)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delete_cart(
