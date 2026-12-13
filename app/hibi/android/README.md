@@ -161,6 +161,8 @@ To build the design instrumentation APK, run `./gradlew :app:assembleDesignAndro
 
 The production Shopping APK uses the migrated Hibi backend through the existing Cloud Hibi ingress. The design preview does not contact the backend.
 
+The checked-in `hibi-shopping-catalog.zip` APK asset contains the exact published v1 revision 2 manifest (SHA-256 `a11e44e1c8e68019d8c5daef6ad374e935af235d62ca840cbdaa723b1a879264`) and its 41 digest-addressed objects. APK builds do not regenerate this seed. Shopping revalidates against the configured Hibi origin when opened or resumed, and keeps the most recent complete verified snapshot available offline.
+
 ## Authenticated session integration
 
 Start both pinned disposable AVDs in airplane mode with Wi-Fi off, with no personal accounts. Select their exact ADB serials (substitute yours if using different ports):
@@ -171,7 +173,7 @@ Start both pinned disposable AVDs in airplane mode with Wi-Fi off, with no perso
 
 Gradle prepares isolated Redis, PostgreSQL, the real Rust issuer and API on the host, then runs instrumentation on the selected devices. It cleans up services, app/browser test state and temporary test trust on normal completion or handled failure. Only use these tasks on disposable AVDs. Before running, check that no other integration run owns localhost port 18443 and that no leftover ADB forwarding remains on either selected AVD. The task refuses to take over an existing mapping. After a forced termination, verify which resources belong to that run before removing any leftover containers, test apps, forwarding, or CA files. Prerequisites include local Docker with the pinned cached Redis and PostgreSQL images, OpenSSL, `htpasswd`, Rust/Cargo with offline dependencies, and the documented Android SDK tools. The task never pulls service images or contacts production. Logs and cropped evidence go under `app/build/reports/hibi-integration/`; host-side checks run with `:app:checkHibiBuildLogic`.
 
-On these disposable AVDs, the runner temporarily enables Chrome automation to suppress the password-save prompt. It refuses to overwrite an existing Chrome command line and removes only its own file at teardown. The tests still submit the issuer's real login and offline consent forms.
+On these disposable AVDs, the runner temporarily enables Chrome automation to suppress the password-save prompt. It refuses to overwrite an existing Chrome command line and removes only its own file at teardown. The tests still submit the issuer's real login and offline consent forms. To diagnose repeated consent separately from Shopping and space operations, add `-PhibiIntegrationConsentOnly=true`. The `offline-consent` report is not a full integration verdict.
 
 The suite checks both public catalogs and their conditional responses over the fixture HTTPS origin. It then simulates a newer publication through the disposable proxy and checks that reopening Hibi applies the new wording without reinstalling and that the wording survives a process restart. It also checks sign-in and denial, protected and shared spaces, silent restoration, and refresh coordination and recovery. Results include Android verdicts and allowlisted issuer/API observations, not browser logs, passwords, invite codes, or tokens.
 

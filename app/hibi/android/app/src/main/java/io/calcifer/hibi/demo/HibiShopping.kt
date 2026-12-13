@@ -10,12 +10,61 @@ import kotlinx.coroutines.sync.Mutex
 import org.json.JSONObject
 
 internal data class HibiShoppingCart(val id: String, val name: String, val items: List<HibiShoppingItem>)
-internal data class HibiShoppingItem(val id: String, val name: String, val quantity: String?, val note: String?)
+internal data class HibiShoppingItem(
+    val id: String, val name: String, val quantity: String?, val note: String?, val catalogProductId: String? = null,
+)
 internal data class HibiShoppingView(
     val carts: List<HibiShoppingCart>? = null,
     val busy: Boolean = false,
     val message: HibiMessage? = null,
 )
+
+internal data class ShoppingCatalogContext(
+    val revision: Long, val locale: String, val productId: String?, val quantitySource: String,
+) {
+    fun toJson() = JSONObject().put("schemaVersion", 1).put("revision", revision).put("locale", locale)
+        .put("productSource", if (productId == null) "manual" else "catalog")
+        .put("quantitySource", quantitySource)
+        .apply { productId?.let { put("productId", it) } }
+}
+
+/** An open add-item dialog owns its snapshot, locale, and final input sources. */
+internal class ShoppingItemDraft(private val snapshot: ShoppingCatalogSnapshot?, val locale: String) {
+    var query by mutableStateOf("")
+    var choice by mutableStateOf<ShoppingChoice?>(null)
+        private set
+    var quantity by mutableStateOf("")
+        private set
+    var selectedPreset by mutableStateOf<ShoppingPreset?>(null)
+        private set
+    var note by mutableStateOf("")
+
+    fun choices() = shoppingChoices(snapshot, locale, query)
+
+    fun select(next: ShoppingChoice) {
+        if (next != choice) editQuantity("")
+        choice = next
+    }
+
+    fun editQuantity(text: String) {
+        quantity = text
+        selectedPreset = null
+    }
+
+    fun selectPreset(preset: ShoppingPreset) {
+        require(preset in (choice as? ShoppingChoice.Catalog)?.product?.presets.orEmpty())
+        quantity = preset.label(locale)
+        selectedPreset = preset
+    }
+
+    fun catalogContext(): ShoppingCatalogContext? = snapshot?.let {
+        ShoppingCatalogContext(it.revision, locale, (choice as? ShoppingChoice.Catalog)?.product?.id, when {
+            quantity.isBlank() -> "none"
+            selectedPreset != null -> "preset"
+            else -> "manual"
+        })
+    }
+}
 
 /** Main-dispatcher state owned by one space and authenticated session, with no coroutine scope of its own. */
 internal class HibiShopping(
@@ -35,11 +84,15 @@ internal class HibiShopping(
         carts.filterNot { it.id == cart.id } + cart
     }
 
-    suspend fun addItem(cartId: String, name: String, quantity: String?, note: String?): Boolean =
-        mutate({ HibiApiRequest.addItem(spaceId, cartId, name, quantity, note) }) { carts, data ->
+    suspend fun addItem(
+        cartId: String, name: String, quantity: String?, note: String?, catalogContext: ShoppingCatalogContext? = null,
+    ): Boolean = mutate({ HibiApiRequest.addItem(spaceId, cartId, name, quantity, note, catalogContext) }) { carts, data ->
             val item = readItem(data)
             carts.editCart(cartId) { cart -> cart.copy(items = cart.items.filterNot { it.id == item.id } + item) }
         }
+
+    suspend fun moveCart(cartId: String, afterCartId: String?): Boolean =
+        mutate({ HibiApiRequest.moveCart(spaceId, cartId, afterCartId) }) { _, _ -> null }
 
     suspend fun deleteCart(cartId: String): Boolean = mutate({ HibiApiRequest.deleteCart(spaceId, cartId) }) { carts, _ ->
         carts.filterNot { it.id == cartId }
@@ -150,6 +203,9 @@ private fun <T> JSONObject.objects(field: String, read: (JSONObject) -> T): List
     List(array.length()) { read(array.getJSONObject(it)) }
 }
 private fun readCart(data: JSONObject) = HibiShoppingCart(data.text("id"), data.text("name"), data.objects("items", ::readItem))
-private fun readItem(data: JSONObject) = HibiShoppingItem(data.text("id"), data.text("name"), data.optionalText("quantity"), data.optionalText("note"))
+private fun readItem(data: JSONObject) = HibiShoppingItem(
+    data.text("id"), data.text("name"), data.optionalText("quantity"), data.optionalText("note"),
+    data.opt("catalogProductId") as? String,
+)
 private fun List<HibiShoppingCart>.editCart(id: String, update: (HibiShoppingCart) -> HibiShoppingCart): List<HibiShoppingCart>? =
     if (none { it.id == id }) null else map { if (it.id == id) update(it) else it }

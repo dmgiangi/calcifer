@@ -38,11 +38,18 @@ internal class HibiApiRequest private constructor(
         fun shoppingCarts(id: String) = HibiApiRequest("GET", cartsPath(id), loadFailure = HibiMessage("shopping.error.load_carts"))
         fun createCart(id: String, name: String) = HibiApiRequest("POST", cartsPath(id), 201, JSONObject().put("name", name))
         fun deleteCart(id: String, cart: String) = HibiApiRequest("DELETE", cartPath(id, cart), 204)
-        fun addItem(id: String, cart: String, name: String, quantity: String?, note: String?) = HibiApiRequest(
+        fun moveCart(id: String, cart: String, afterCart: String?) = HibiApiRequest(
+            "PUT", "${cartPath(id, cart)}/position", 204,
+            JSONObject().put("afterCartId", afterCart?.let(::uuid) ?: JSONObject.NULL),
+        )
+        fun addItem(
+            id: String, cart: String, name: String, quantity: String?, note: String?, catalogContext: ShoppingCatalogContext?,
+        ) = HibiApiRequest(
             "POST", "${cartPath(id, cart)}/items", 201, JSONObject().apply {
                 put("name", name)
                 if (!quantity.isNullOrBlank()) put("quantity", quantity)
                 if (!note.isNullOrBlank()) put("note", note)
+                catalogContext?.let { put("catalogContext", it.toJson()) }
             },
         )
         fun deleteItem(id: String, cart: String, item: String) = HibiApiRequest("DELETE", "${cartPath(id, cart)}/items/${uuid(item)}", 204)

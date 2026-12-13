@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal enum class HibiButtonVariant(val filled: Boolean = false, val destructive: Boolean = false) {
-    Primary(filled = true), Secondary, Quiet, Danger(destructive = true), DangerPrimary(filled = true, destructive = true),
+    Primary(filled = true), Secondary, Tonal, Quiet, Danger(destructive = true), DangerPrimary(filled = true, destructive = true),
 }
 
 internal val hibiMinTouchTarget = 48.dp
@@ -104,6 +104,7 @@ internal fun Modifier.hibiButtonSurface(
     val fill = when {
         solid && pressed -> lerp(solidFill, focusColor, 0.12f)
         solid -> solidFill
+        variant == HibiButtonVariant.Tonal -> if (enabled && pressed) lerp(colors.tint, focusColor, 0.12f) else colors.tint
         selected == true || variant.filled || (enabled && pressed) -> colors.tint
         else -> Color.Transparent
     }

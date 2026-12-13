@@ -24,7 +24,7 @@ Android SHALL use a verified published v1 snapshot from its APK or local cache. 
 
 ### Requirement: Add item searches localized catalog products and supports manual names
 
-Android SHALL offer a two-step add-item flow in the selected cart. The first step SHALL search names and aliases in the app language as the person types. Exact matches SHALL precede partial matches. Without an exact match, the manual text action SHALL appear before any partial results. The person SHALL be able to keep the typed text. Distinct products SHALL remain distinct even when they share an icon.
+Android SHALL offer a two-step add-item flow in the selected cart. The first step SHALL search names and aliases in the app language as the person types. Exact matches SHALL precede partial matches. Without an exact match, the manual text action SHALL appear before any partial results. The person SHALL be able to keep the typed text. Distinct products SHALL remain distinct even when they share an icon. The suggestions SHALL use a vertically scrollable grid of three columns with a viewport sized for up to two full rows. Each tile SHALL use a tonal surface from the active theme and center its outline icon in a slot up to 52 dp, with no separate icon background. The manual choice SHALL have the same tile dimensions as catalog choices and show a decorative question mark above its descriptive label. The dialog SHALL use the step titles without displaying a numeric step counter. Suggestion labels SHALL stay on one line and shrink to fit down to a readable minimum, with ellipsis only when the label still does not fit. The full label SHALL remain accessible. The dialog SHALL omit the standalone Refresh button on both steps and retain pull-to-refresh, its accessibility action, and retry after an error.
 
 #### Scenario: Products share an icon
 - **WHEN** `Pane` and `Pane integrale` match a query and share one icon
@@ -33,6 +33,10 @@ Android SHALL offer a two-step add-item flow in the selected cart. The first ste
 #### Scenario: The typed name has no exact match
 - **WHEN** the person searches for a nonblank item without an exact match
 - **THEN** Android SHALL offer the exact typed name first and allow the person to proceed with a manual item
+
+#### Scenario: More than six name choices are available
+- **WHEN** the search produces more than two rows of choices
+- **THEN** the first six choices SHALL be visible in the grid and the remaining choices SHALL be reachable by scrolling within it
 
 ### Requirement: The quantity step records the final input for the pinned draft
 

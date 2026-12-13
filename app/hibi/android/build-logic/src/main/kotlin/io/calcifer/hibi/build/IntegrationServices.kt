@@ -190,7 +190,7 @@ internal class LocalDocker(private val host: HostCommands) {
     }
 }
 
-internal data class RustBinaries(val issuer: Path, val api: Path, val catalogDirectory: Path)
+internal data class RustBinaries(val issuer: Path, val api: Path, val catalogDirectory: Path, val shoppingPacker: Path)
 
 internal fun prepareIntegrationHost(host: HostCommands, root: Path): RustBinaries {
     LocalDocker(host).preflight()
@@ -207,7 +207,8 @@ internal fun prepareIntegrationHost(host: HostCommands, root: Path): RustBinarie
         }
     }
     return RustBinaries(build("app/authorization-server", "calcifer-authorization-server", "Rust issuer"),
-        build("app/hibi/backend", "hibi-backend", "Rust API"), root.resolve("app/hibi/localization"))
+        build("app/hibi/backend", "hibi-backend", "Rust API"), root.resolve("app/hibi/localization"),
+        root.resolve("app/hibi/backend/pack-shopping-catalog.py"))
 }
 
 internal enum class Login(val username: String, val group: String = "hibi-users") {
@@ -371,9 +372,13 @@ internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: Own
         Files.createFile(jwksFile, PRIVATE_FILE)
         Files.write(jwksFile, checkNotNull(jwks))
     }
+    val shoppingPackage = directory.resolve("shopping-catalog")
+    host.run(Command("Pack the published Shopping catalog fixture", listOf("python3", "-B", binaries.shoppingPacker.toString(),
+        "--output", shoppingPackage.toString())))
     val api = host.start(Command("Start local Rust API", listOf(binaries.api.toString()), directory = directory,
         environment = mapOf("HIBI_ISSUER" to FIXTURE_ORIGIN, "HIBI_JWKS_FILE" to jwksFile.toString(), "HIBI_PORT" to "$apiPort",
-            "HIBI_BIND_ADDR" to "127.0.0.1", "HIBI_DATABASE_URL" to "postgresql://postgres:$postgresPassword@127.0.0.1:$postgresPort/postgres")))
+            "HIBI_CATALOG_IMAGE_DIR" to shoppingPackage.toString(), "HIBI_BIND_ADDR" to "127.0.0.1",
+            "HIBI_DATABASE_URL" to "postgresql://postgres:$postgresPassword@127.0.0.1:$postgresPort/postgres")))
     owned.own("stop local Rust API") { LocalCommands.stop(api) }
     // The real API binds only after connecting to the database and applying its schema. Probe
     // through TLS and routing too; an unauthenticated request must be rejected by its auth layer.

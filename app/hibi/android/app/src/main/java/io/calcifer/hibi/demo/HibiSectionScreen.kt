@@ -87,7 +87,7 @@ internal fun HibiSectionScreen(
     val sectionScroll = rememberScrollState()
     val pull = remember { HibiPullState() }
     val shoppingView = shopping?.view
-    val openCart = shoppingUi?.openCart(shoppingView?.carts)
+    val defaultCart = shoppingView?.carts?.firstOrNull()
     val corners = CornerMenu.entries.filter {
         when (it) {
             CornerMenu.Sections -> hasActiveSpace
@@ -147,9 +147,9 @@ internal fun HibiSectionScreen(
                 shoppingUi?.newCart()
             },
             HibiWheelItem("hibi-shopping-add-item", hibiText("shopping.add_item"), icon = DrawScope::addItemGlyph,
-                detail = openCart?.let { hibiText("shopping.add_item_cart_detail", "cart" to it.name) },
-                contentDescription = openCart?.let { hibiText("shopping.add_item_in_cart", "cart" to it.name) },
-            ) { shoppingUi?.addItem(openCart) },
+                detail = defaultCart?.let { hibiText("shopping.add_item_cart_detail", "cart" to it.name) },
+                contentDescription = defaultCart?.let { hibiText("shopping.add_item_in_cart", "cart" to it.name) },
+            ) { shoppingUi?.addItem(defaultCart) },
         )
         null -> emptyList()
     }
