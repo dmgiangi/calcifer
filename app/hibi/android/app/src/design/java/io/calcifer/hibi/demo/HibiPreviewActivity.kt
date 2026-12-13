@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.Dispatchers
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,7 +25,12 @@ class HibiPreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         session.startBrowser(::finishPreviewSignIn)
-        setContent { HibiScreen(session, shareInvite = {}, navigation = navigation, openBrowser = ::finishPreviewSignIn) }
+        val shoppingCatalog = hibiShoppingCatalog(this, useNetwork = false)
+        setContent {
+            CompositionLocalProvider(LocalHibiShoppingCatalog provides shoppingCatalog) {
+                HibiScreen(session, shareInvite = {}, navigation = navigation, openBrowser = ::finishPreviewSignIn)
+            }
+        }
     }
 
     override fun onDestroy() {

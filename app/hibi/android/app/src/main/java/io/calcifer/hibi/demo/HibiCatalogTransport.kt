@@ -23,17 +23,21 @@ internal fun interface HibiCatalogFetcher {
 private val entityTag = Regex("(?:W/)?\"[!#-~]*\"")
 internal fun String?.usableHibiEtag(): String? = this?.takeIf { it.length <= 512 && entityTag.matches(it) }
 
-internal fun hibiCatalogUrl(origin: String, locale: String): String {
+private fun hibiCatalogOrigin(origin: String): URI {
     val uri = URI(origin)
     require(uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null &&
         uri.rawPath == "" && uri.rawQuery == null && uri.rawFragment == null &&
         (uri.port == -1 || uri.port in 1..65535))
+    return uri
+}
+
+internal fun hibiCatalogUrl(origin: String, locale: String): String {
     require(locale == "en" || locale == "it")
-    return uri.resolve("/api/v1/i18n/android?locale=$locale").toASCIIString()
+    return hibiCatalogOrigin(origin).resolve("/api/v1/i18n/android?locale=$locale").toASCIIString()
 }
 
 /** Android's HttpEngine does not use the VM-wide cookie handler or HTTP authenticator. */
-internal class HibiCatalogTransport(context: Context, private val origin: String) : HibiCatalogFetcher {
+internal class HibiCatalogTransport(context: Context, private val origin: String) : HibiCatalogFetcher, ShoppingCatalogFetcher {
     private val engine by lazy {
         HttpEngine.Builder(context.applicationContext)
             .setEnableHttpCache(HttpEngine.Builder.HTTP_CACHE_DISABLED, 0)
@@ -41,7 +45,21 @@ internal class HibiCatalogTransport(context: Context, private val origin: String
             .build()
     }
 
-    override suspend fun fetch(locale: String, etag: String?): HibiCatalogDownload? = withTimeoutOrNull(8_000) {
+    override suspend fun fetch(locale: String, etag: String?): HibiCatalogDownload? =
+        download(hibiCatalogUrl(origin, locale), etag, HIBI_CATALOG_MAX_BYTES, "application/json")
+
+    override suspend fun shoppingManifest(etag: String?): HibiCatalogDownload? = download(
+        hibiCatalogOrigin(origin).resolve("/api/v1/shopping/catalog/manifest?schemaVersion=1").toASCIIString(),
+        etag, HIBI_SHOPPING_MANIFEST_LIMIT, "application/json",
+    )
+
+    override suspend fun shoppingObject(digest: String, limit: Int, media: String): ByteArray? {
+        require(hibiShoppingDigest.matches(digest))
+        val url = hibiCatalogOrigin(origin).resolve("/api/v1/shopping/catalog/files/$digest").toASCIIString()
+        return download(url, null, limit, media)?.bytes
+    }
+
+    private suspend fun download(url: String, etag: String?, limit: Int, media: String): HibiCatalogDownload? = withTimeoutOrNull(8_000) {
         suspendCancellableCoroutine { result ->
             val callback = object : UrlRequest.Callback {
                 private val bytes = ByteArrayOutputStream()
@@ -53,7 +71,7 @@ internal class HibiCatalogTransport(context: Context, private val origin: String
 
                 override fun onResponseStarted(request: UrlRequest, info: UrlResponseInfo) {
                     val length = info.header("Content-Length")?.toLongOrNull()
-                    if (info.httpStatusCode != 200 || (length != null && length > HIBI_CATALOG_MAX_BYTES)) {
+                    if (info.httpStatusCode != 200 || (length != null && length > limit)) {
                         // Includes 304 and HTTP errors. Do not consume their bodies or follow up with auth.
                         request.cancel()
                     } else {
@@ -64,7 +82,7 @@ internal class HibiCatalogTransport(context: Context, private val origin: String
                 override fun onReadCompleted(request: UrlRequest, info: UrlResponseInfo, buffer: ByteBuffer) {
                     buffer.flip()
                     val count = buffer.remaining()
-                    if (bytes.size() + count > HIBI_CATALOG_MAX_BYTES) {
+                    if (bytes.size() + count > limit) {
                         request.cancel()
                         return
                     }
@@ -86,10 +104,10 @@ internal class HibiCatalogTransport(context: Context, private val origin: String
                     result.resume(null)
                 }
             }
-            val request = engine.newUrlRequestBuilder(hibiCatalogUrl(origin, locale), Dispatchers.IO.asExecutor(), callback)
+            val request = engine.newUrlRequestBuilder(url, Dispatchers.IO.asExecutor(), callback)
                 .setHttpMethod("GET")
                 .setCacheDisabled(true)
-                .addHeader("Accept", "application/json")
+                .addHeader("Accept", media)
                 .apply { etag.usableHibiEtag()?.let { addHeader("If-None-Match", it) } }
                 .build()
             request.start()

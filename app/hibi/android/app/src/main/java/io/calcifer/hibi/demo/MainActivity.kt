@@ -25,8 +25,9 @@ class MainActivity : ComponentActivity() {
         catalogs = hibiCatalogUpdates(this)
         selectCatalog()
         if (HibiSession.enabled) {
+            val shoppingCatalog = hibiShoppingCatalog(this, useNetwork = true)
             setContent {
-                CompositionLocalProvider(LocalHibiCatalog provides { catalogs.snapshot }) {
+                CompositionLocalProvider(LocalHibiCatalog provides { catalogs.snapshot }, LocalHibiShoppingCatalog provides shoppingCatalog) {
                     HibiScreen { url -> startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url)) }
                 }
             }

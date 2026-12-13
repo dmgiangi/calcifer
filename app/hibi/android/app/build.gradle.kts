@@ -261,6 +261,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("integra
         repositoryRoot.set(rootProject.layout.projectDirectory.dir("../../.."))
         reportDirectory.set(layout.buildDirectory.dir("reports/hibi-integration"))
         serials.set(providers.gradleProperty("hibiIntegrationSerials").map { it.split(',').map(String::trim) }.orElse(emptyList()))
+        consentOnly.set(providers.gradleProperty("hibiIntegrationConsentOnly").map(String::toBooleanStrict).orElse(false))
         integrationService.set(service)
         usesService(service)
     }

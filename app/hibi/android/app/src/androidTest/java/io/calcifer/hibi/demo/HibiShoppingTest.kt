@@ -2,6 +2,11 @@ package io.calcifer.hibi.demo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +20,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +31,108 @@ import kotlin.coroutines.suspendCoroutine
 
 @RunWith(AndroidJUnit4::class)
 class HibiShoppingTest {
+    @Test
+    fun catalogRefreshKeepsACompleteSnapshotAndReusesVerifiedObjects() = onMain {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = ShoppingPublicationFixture()
+        val context = instrumentation.targetContext
+        val directory = Files.createTempDirectory(context.cacheDir.toPath(), "shopping-catalog-").toFile()
+        fun updates() = HibiShoppingCatalogUpdates(directory, { context.assets.open("hibi-shopping-catalog.zip") }, source)
+        val catalog = updates()
+        try {
+            catalog.revalidate()
+            val initial = checkNotNull(catalog.snapshot)
+            assertNotNull(initial.product("it", "wholegrain-bread"))
+            val seedEtag = context.assets.open("hibi-shopping-catalog.zip").use { input ->
+                java.util.zip.ZipInputStream(input).use { zip ->
+                    assertEquals("manifest.json", zip.nextEntry.name)
+                    "\"sha256-${shoppingDigest(zip.readBytes())}\""
+                }
+            }
+            assertEquals(seedEtag, source.lastEtag)
+            assertTrue(source.requests.isEmpty())
+
+            val revision = initial.revision + 1
+            source.publish(revision)
+            catalog.revalidate()
+            assertEquals(revision, catalog.snapshot?.revision)
+            assertEquals("Wholegrain bread", catalog.snapshot?.product("en", "wholegrain-bread")?.name)
+
+            source.requests.clear()
+            val next = revision + 1
+            val changedName = "Whole grain bread"
+            val english = """{"bread":{"name":"Bread"},"wholegrain-bread":{"name":"$changedName"}}"""
+            val changed = source.publish(next, english)
+            source.reply = { throw IOException("interrupted download") }
+            catalog.revalidate()
+            assertEquals(revision, catalog.snapshot?.revision)
+            source.reply = { "bad digest".toByteArray() }
+            catalog.revalidate()
+            assertEquals(revision, catalog.snapshot?.revision)
+            source.reply = null
+            val invalid = source.publish(next, "{}")
+            catalog.revalidate()
+            assertEquals(revision, catalog.snapshot?.revision)
+            assertEquals(listOf(changed, changed, invalid), source.requests)
+
+            source.requests.clear()
+            source.publish(next, english)
+            catalog.revalidate()
+            assertEquals(next, catalog.snapshot?.revision)
+            assertEquals(changedName, catalog.snapshot?.product("en", "wholegrain-bread")?.name)
+            assertEquals(listOf(changed), source.requests)
+
+            source.requests.clear()
+            source.publish(revision)
+            catalog.revalidate()
+            assertEquals(next, catalog.snapshot?.revision)
+            assertTrue(source.requests.isEmpty())
+            source.manifest = null // Transport maps a bodyless 304 to no download.
+            val restarted = updates()
+            restarted.revalidate()
+            assertEquals("\"fixture-$next\"", source.lastEtag)
+            assertEquals(next, restarted.snapshot?.revision)
+            assertEquals(changedName, restarted.snapshot?.product("en", "wholegrain-bread")?.name)
+            assertTrue(source.requests.isEmpty())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun shoppingIconViewBoxUsesCatalogSeparators() {
+        fun icon(viewBox: String) = readShoppingIcon("""
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="$viewBox" fill="none" stroke="currentColor">
+                <path d="M0 0h24"/>
+            </svg>
+        """.trimIndent().toByteArray())
+
+        assertEquals(listOf(-1f, -2f, 24f, 24f), icon("-1,-2 2.4e1,24").viewBox)
+        assertThrows(IllegalArgumentException::class.java) { icon("0,,0 24 24") }
+    }
+
+    @Test
+    fun suggestionsMatchLocalizedNamesAndAliasesWithoutMergingSharedIcons() {
+        val snapshot = ShoppingPublicationFixture().snapshot()
+        val bread = checkNotNull(snapshot.product("it", "bread"))
+        val wholegrain = checkNotNull(snapshot.product("it", "wholegrain-bread"))
+        val exact = " PANe\t"
+        assertEquals(listOf(ShoppingChoice.Catalog(bread), ShoppingChoice.Manual(exact), ShoppingChoice.Catalog(wholegrain)),
+            shoppingChoices(snapshot, "it", exact))
+        assertEquals(listOf(ShoppingChoice.Catalog(bread), ShoppingChoice.Manual("paGNOTta")),
+            shoppingChoices(snapshot, "it", "paGNOTta"))
+        assertEquals(listOf(ShoppingChoice.Catalog(wholegrain), ShoppingChoice.Manual("pane　 integrale")),
+            shoppingChoices(snapshot, "it", "pane　 integrale"))
+        assertEquals(listOf("br", "Bread", "Wholegrain bread"), shoppingChoices(snapshot, "en", "br").map { it.name })
+        assertEquals(listOf("grAiN", "Wholegrain bread"), shoppingChoices(snapshot, "en", "grAiN").map { it.name })
+        assertEquals(listOf(ShoppingChoice.Manual("Pagnotta")), shoppingChoices(snapshot, "en", "Pagnotta"))
+        assertEquals(listOf(ShoppingChoice.Manual("Custom item")), shoppingChoices(null, "it", "Custom item"))
+        assertTrue(shoppingChoices(snapshot, "it", "  ").isEmpty())
+        assertSame(bread.icon, wholegrain.icon)
+        assertEquals(listOf("1 pezzo", "2 pezzi", "500 g"), bread.presets.map { it.label("it") })
+        assertEquals(listOf("0,5 pezzi"), wholegrain.presets.map { it.label("it") })
+    }
+
     @Test
     fun requestsUseTheShoppingContractAndApplyOnlyServerData() = onMain {
         val contract = ShoppingContract()
@@ -56,6 +165,66 @@ class HibiShoppingTest {
         assertTrue(shopping.deleteCart(cartId))
         assertEquals(HibiShoppingView(carts = emptyList()), shopping.view)
         assertTrue(replies.isEmpty())
+    }
+
+    @Test
+    fun draftSendsPinnedContextAndUsesFinalInputSourcesAcrossCartRetry() = onMain {
+        val contract = ShoppingContract()
+        val source = ShoppingPublicationFixture()
+        val draft = ShoppingItemDraft(source.snapshot(), "it")
+        draft.query = "Pane"
+        val selected = draft.choices().first() as ShoppingChoice.Catalog
+        draft.select(selected)
+        draft.selectPreset(selected.product.presets.last())
+        assertEquals(42L, source.snapshot(42).revision)
+        val posts = mutableListOf<HibiApiRequest>()
+        val shopping = HibiShopping(SPACE) { call ->
+            if (call.method == "GET") list(cart(CART, "Market")) else {
+                posts += call
+                if (posts.size == 1) throw failure(404, "shopping_not_found")
+                when (posts.size) {
+                    2 -> contract.reply("itemWithCatalogPreset", call)
+                    5 -> contract.reply("itemWithManualPresetText", call)
+                    6 -> contract.reply("itemWithOmittedText", call)
+                    else -> JSONObject().put("id", LEGACY_ITEM).put("name", draft.choice?.name)
+                }
+            }
+        }
+        suspend fun save(item: ShoppingItemDraft) = shopping.addItem(CART, checkNotNull(item.choice).name,
+            item.quantity, item.note, item.catalogContext())
+
+        shopping.refresh()
+        assertFalse(save(draft))
+        assertEquals(HibiMessage("shopping.error.target_missing"), shopping.view.message)
+        assertEquals(listOf(CART), shopping.view.carts?.map { it.id })
+        assertTrue(save(draft))
+        assertEquals(posts[0].body.toString(), posts[1].body.toString())
+        assertEquals("bread", shopping.view.carts?.single()?.items?.single()?.catalogProductId)
+
+        draft.editQuantity("500 g")
+        draft.note = "Keep this note"
+        assertTrue(save(draft))
+        val typed = checkNotNull(posts[2].body)
+        assertEquals("500 g", typed.getString("quantity"))
+        assertEquals("Keep this note", typed.getString("note"))
+        assertEquals("manual", typed.getJSONObject("catalogContext").getString("quantitySource"))
+
+        draft.editQuantity(" ")
+        assertTrue(save(draft))
+        val cleared = checkNotNull(posts[3].body)
+        assertFalse(cleared.has("quantity"))
+        assertEquals("none", cleared.getJSONObject("catalogContext").getString("quantitySource"))
+
+        draft.query = "Pagnotta"
+        draft.select(draft.choices().filterIsInstance<ShoppingChoice.Manual>().single())
+        assertEquals("Keep this note", draft.note)
+        assertEquals("", draft.quantity)
+        draft.note = ""
+        draft.editQuantity("500 g")
+        assertTrue(save(draft))
+        val offline = ShoppingItemDraft(null, "en").apply { select(ShoppingChoice.Manual("Eggs")) }
+        assertTrue(save(offline))
+        assertEquals(6, posts.size)
     }
 
     @Test
@@ -165,18 +334,98 @@ class HibiShoppingTest {
     private fun cart(id: String, name: String, vararg items: JSONObject) =
         JSONObject().put("id", id).put("name", name).put("items", JSONArray(items.toList()))
 
+    internal class ShoppingPublicationFixture : ShoppingCatalogFetcher {
+        private val examples = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("hibi-contracts/openapi.yaml").bufferedReader().use { JSONObject(it.readText()) }
+            .getJSONObject("x-catalog-examples")
+        private val objects = listOf("catalogProducts", "catalogItalian", "catalogEnglish", "catalogIcon")
+            .map(examples::getJSONObject).associate { example ->
+                example.getJSONObject("pathParameters").getString("sha256") to
+                    example.getString("responseText").toByteArray()
+            }.toMutableMap()
+        val requests = mutableListOf<String>()
+        var manifest: HibiCatalogDownload? = null
+        var lastEtag: String? = null
+        var reply: ((String) -> ByteArray)? = null
+
+        fun publish(revision: Long, english: String? = null): String? {
+            val document = JSONObject(examples.getJSONObject("catalogManifestV1").getJSONObject("response").toString())
+            document.put("revision", revision)
+            val digest = english?.toByteArray()?.let { bytes ->
+                shoppingDigest(bytes).also { hash ->
+                    objects[hash] = bytes
+                    val files = document.getJSONArray("files")
+                    (0 until files.length()).map(files::getJSONObject)
+                        .single { it.getString("path") == "locales/en.json" }.put("sha256", hash)
+                }
+            }
+            manifest = HibiCatalogDownload(document.toString().toByteArray(), "\"fixture-$revision\"")
+            return digest
+        }
+
+        fun snapshot(revision: Long = 41): ShoppingCatalogSnapshot {
+            publish(revision)
+            val document = ShoppingManifest.read(checkNotNull(manifest).bytes)
+            return ShoppingCatalogSnapshot.read(document) { objects.getValue(it.digest) }
+        }
+
+        fun bundleWithIconlessProduct(): ByteArray {
+            publish(41)
+            val document = JSONObject(checkNotNull(manifest).bytes.decodeToString())
+            val files = document.getJSONArray("files")
+            val output = ByteArrayOutputStream()
+            val assets = mutableMapOf<String, ByteArray>()
+            for (index in 0 until files.length()) {
+                val file = files.getJSONObject(index)
+                val original = objects.getValue(file.getString("sha256"))
+                val bytes = when (file.getString("path")) {
+                    "products.json" -> JSONObject(original.decodeToString()).apply {
+                        getJSONArray("products").put(JSONObject().put("id", "salt"))
+                    }.toString().toByteArray()
+                    "locales/en.json", "locales/it.json" -> JSONObject(original.decodeToString()).apply {
+                        put("salt", JSONObject().put("name", if (file.getString("path").endsWith("en.json")) "Salt" else "Sale"))
+                    }.toString().toByteArray()
+                    else -> original
+                }
+                val digest = shoppingDigest(bytes)
+                file.put("sha256", digest)
+                assets["objects/$digest"] = bytes
+            }
+            ZipOutputStream(output).use { zip ->
+                (mapOf("manifest.json" to document.toString().toByteArray()) + assets).forEach { (path, bytes) ->
+                    zip.putNextEntry(ZipEntry(path))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            return output.toByteArray()
+        }
+
+        override suspend fun shoppingManifest(etag: String?): HibiCatalogDownload? {
+            lastEtag = etag
+            return manifest
+        }
+
+        override suspend fun shoppingObject(digest: String, limit: Int, media: String): ByteArray {
+            requests += digest
+            return reply?.invoke(digest) ?: objects.getValue(digest)
+        }
+    }
+
     private class ShoppingContract {
         // Packaging this instrumentation APK first validates these exact examples against OpenAPI.
-        private val paths = asset("openapi.yaml").getJSONObject("paths")
+        private val document = asset("openapi.yaml")
+        private val paths = document.getJSONObject("paths")
         private val examples = asset("shopping-examples.json")
+        private fun example(name: String) = examples.optJSONObject(name) ?: document.getJSONObject("x-catalog-examples").getJSONObject(name)
 
         fun parameter(name: String, key: String): String =
-            examples.getJSONObject(name).getJSONObject("pathParameters").getString(key)
+            example(name).getJSONObject("pathParameters").getString(key)
 
-        fun responseId(name: String): String = examples.getJSONObject(name).getJSONObject("response").getString("id")
+        fun responseId(name: String): String = example(name).getJSONObject("response").getString("id")
 
         fun reply(name: String, call: HibiApiRequest): JSONObject {
-            val example = examples.getJSONObject(name)
+            val example = example(name)
             val (method, template, operation) = paths.keys().asSequence().flatMap { path ->
                 val entry = paths.getJSONObject(path)
                 entry.keys().asSequence().mapNotNull { verb ->
@@ -207,6 +456,7 @@ class HibiShoppingTest {
             value === JSONObject.NULL -> null
             value is JSONObject -> value.keys().asSequence().associateWith { structuralJson(value.get(it)) }
             value is JSONArray -> List(value.length()) { structuralJson(value.get(it)) }
+            value is Number -> value.toString().toBigDecimal().stripTrailingZeros()
             else -> value
         }
     }

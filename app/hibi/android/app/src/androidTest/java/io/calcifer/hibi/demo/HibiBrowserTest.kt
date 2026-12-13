@@ -58,7 +58,7 @@ class HibiBrowserTest {
     private val compose = createEmptyComposeRule()
     @get:Rule val spacesCompose = TestRule { statement, description ->
         // Only cases that inspect Compose semantics need the Compose rule.
-        if (description.methodName in setOf("catalogUpdate", "catalogRelaunch", "member", "sharedSpaces",
+        if (description.methodName in setOf("catalogUpdate", "catalogRelaunch", "member", "sharedSpaces", "offlineConsent",
                 "restoreAndRenewConcurrently", "restoreAgain")) {
             compose.apply(statement, description)
         } else statement
@@ -108,6 +108,18 @@ class HibiBrowserTest {
         return activity
     }
 
+    @Test fun offlineConsent() = fixtureCheck("offline-consent") {
+        synchronizeCompose = true
+        val (creator, recipient, ineligible) = readFixtureInputs(3)
+        signIn(creator, allowed = true)
+        switchBrowserAccount(signedIn = true)
+        signIn(ineligible, allowed = false)
+        switchBrowserAccount(signedIn = false)
+        signIn(recipient, allowed = true)
+        switchBrowserAccount(signedIn = true)
+        signIn(creator, allowed = true)
+    }
+
     @Test fun sharedSpaces() = fixtureCheck("shared-spaces") {
         synchronizeCompose = true
         val users = readFixtureInputs(3)
@@ -123,6 +135,8 @@ class HibiBrowserTest {
         waitForNode(hasText(EMPTY_SPACES)).assertIsDisplayed()
         createSpace(shared)
         val sharedTag = membershipTag(shared)
+        stage = "adding Italian catalog and manual items to the shared cart"
+        addSharedShoppingItems()
         stage = "issuing a share code"
         openSpaceAction("invite")
         clickInSpaces("Create invitation")
@@ -156,6 +170,8 @@ class HibiBrowserTest {
         verifySectionSelection(shared)
         stage = "checking the accepted space identifier"
         check(membershipTag(shared) == sharedTag)
+        stage = "reading the shared cart in English"
+        readSharedShoppingItems()
 
         stage = "creating the recipient private space"
         createSpace(privateSpace)
@@ -181,6 +197,56 @@ class HibiBrowserTest {
         leaveSelectedSpace()
         verifySectionSelection(null)
         waitForNode(hasText(EMPTY_SPACES)).assertExists()
+    }
+
+    private fun addSharedShoppingItems() {
+        fun tap(tag: String, scroll: Boolean = false) {
+            val node = waitForNode(hasTestTag(tag))
+            if (scroll) node.performScrollTo()
+            node.performClick()
+        }
+        fun selectLanguage(locale: String) {
+            tap("hibi-account")
+            tap("hibi-open-language")
+            tap("hibi-language-$locale")
+        }
+        fun startItem(name: String) {
+            tap("hibi-shopping-actions-toggle")
+            tap("hibi-shopping-add-item")
+            enterInSpaces("hibi-shopping-item-name", name)
+        }
+        selectLanguage("it")
+        tap("hibi-shopping-actions-toggle")
+        tap("hibi-shopping-new-cart")
+        enterInSpaces("hibi-shopping-cart-name", "Spesa condivisa")
+        tap("hibi-shopping-submit", scroll = true)
+        waitForNode(hasText("Spesa condivisa")).performScrollTo().performClick()
+        startItem("Pane integrale")
+        tap("hibi-shopping-suggestion-wholegrain-bread", scroll = true)
+        enterInSpaces("hibi-shopping-item-quantity", "500 g")
+        enterInSpaces("hibi-shopping-item-note", "Ben cotto")
+        tap("hibi-shopping-submit", scroll = true)
+        waitForNode(hasText("Pane integrale") and hasText("Ben cotto")).assertIsDisplayed()
+        startItem("Focaccia")
+        tap("hibi-shopping-use-manual", scroll = true)
+        enterInSpaces("hibi-shopping-item-quantity", "2 fette")
+        tap("hibi-shopping-submit", scroll = true)
+        waitForNode(hasText("Focaccia") and hasText("2 fette")).assertIsDisplayed()
+        selectLanguage("en")
+    }
+
+    private fun readSharedShoppingItems() {
+        waitForNode(hasText("Spesa condivisa")).performScrollTo().performClick()
+        fun verifyIcon(row: SemanticsMatcher, visible: Boolean) {
+            val tag = waitForNode(row).performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+                .config[SemanticsProperties.TestTag]
+            check(tag.startsWith("hibi-shopping-item-"))
+            val icon = compose.onNodeWithTag("hibi-shopping-item-icon-${tag.removePrefix("hibi-shopping-item-")}",
+                useUnmergedTree = true)
+            if (visible) icon.assertIsDisplayed() else icon.assertDoesNotExist()
+        }
+        verifyIcon(hasText("Wholegrain bread") and hasText("Original: Pane integrale") and hasText("500 g") and hasText("Ben cotto"), true)
+        verifyIcon(hasText("Focaccia") and hasText("2 fette"), false)
     }
 
     @Test fun restoreAndRenewConcurrently() = fixtureCheck("concurrent") {
@@ -514,7 +580,10 @@ class HibiBrowserTest {
             device.currentPackageName != CHROME -> "callback timed out with neither Chrome nor Hibi foreground"
             showsChromeCertError() -> "Chrome showed a certificate error before callback"
             approved -> "waiting for Hibi callback after offline approval"
-            sawConsent -> stage
+            sawConsent && device.hasObject(activeKeyboard) -> "offline approval timed out with the keyboard visible"
+            sawConsent && device.findObject(webPage)?.visibleBounds?.height()?.let { it >= 200 } != true ->
+                "offline approval timed out without a usable Chrome web viewport"
+            sawConsent -> "offline approval button was not exposed in the Chrome web viewport"
             device.hasObject(activeKeyboard) -> "callback timed out with Chrome and the keyboard visible"
             else -> "callback timed out with Chrome foreground and no offline approval visible"
         }

@@ -36,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -48,10 +49,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -276,18 +279,20 @@ internal data class HibiDialogAction(
     val variant: HibiButtonVariant = HibiButtonVariant.Primary, val onClick: () -> Unit,
 )
 
-internal data class HibiDialogRefresh(val enabled: Boolean, val refreshing: Boolean, val onRefresh: () -> Unit)
+internal data class HibiDialogRefresh(
+    val enabled: Boolean, val refreshing: Boolean, val showButton: Boolean = true, val onRefresh: () -> Unit,
+)
 
 @Composable
 internal fun HibiDialog(
     title: String, colors: ShellColors, onDismiss: () -> Unit, context: String? = null,
     dismissLabel: String = hibiText("common.cancel"), dismissEnabled: Boolean = true, primaryAction: HibiDialogAction? = null,
-    refresh: HibiDialogRefresh? = null, content: @Composable ColumnScope.() -> Unit,
+    refresh: HibiDialogRefresh? = null, scrollKey: Any? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = { if (dismissEnabled) onDismiss() }) {
-        HibiDialogSurface(title, colors, context, refresh) {
+        HibiDialogSurface(title, colors, context, refresh, scrollKey) {
             content()
-            if (refresh != null) {
+            if (refresh?.showButton == true) {
                 HibiButton(hibiText("common.refresh"), colors, Modifier.testTag("hibi-dialog-refresh"),
                     variant = HibiButtonVariant.Quiet, enabled = refresh.enabled && !refresh.refreshing,
                     onClick = refresh.onRefresh)
@@ -346,10 +351,11 @@ internal fun HibiDialogActions(
 @Composable
 internal fun HibiDialogSurface(
     title: String, colors: ShellColors, context: String? = null,
-    refresh: HibiDialogRefresh? = null, content: @Composable ColumnScope.() -> Unit,
+    refresh: HibiDialogRefresh? = null, scrollKey: Any? = null, content: @Composable ColumnScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalHibiDialogStyle provides true) {
-        val scroll = rememberScrollState()
+        val scroll = key(scrollKey) { rememberScrollState() }
+        val refreshActionLabel = if (refresh?.showButton == false) hibiText("common.refresh") else null
         val pull = if (refresh == null) Modifier else Modifier.hibiPullRefresh(
             enabled = refresh.enabled && !refresh.refreshing,
             atTop = { !scroll.canScrollBackward },
@@ -362,8 +368,12 @@ internal fun HibiDialogSurface(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                BasicText(title, Modifier.semantics { heading() },
-                    hibiTitleStyle(colors).copy(fontSize = 28.sp, lineHeight = 34.sp))
+                BasicText(title, Modifier.semantics {
+                    heading()
+                    if (refreshActionLabel != null && refresh?.enabled == true && !refresh.refreshing) {
+                        customActions = listOf(CustomAccessibilityAction(refreshActionLabel) { refresh.onRefresh(); true })
+                    }
+                }, hibiTitleStyle(colors).copy(fontSize = 28.sp, lineHeight = 34.sp))
                 context?.let { BodyText(it, colors) }
             }
             HibiAccentRule(colors)

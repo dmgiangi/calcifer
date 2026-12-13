@@ -259,7 +259,8 @@ public object HibiIntegrationSelfTest {
         val browserStage = "login timed out with Chrome foreground and no login fields"
         val unsafeStage = protocol("AssertionError: Hibi browser flow failed at: $browserStage (not a public stage)")
         check(browserStage !in failure("member") { requireInstrumentationVerdict(unsafeStage, scenario) }.toString())
-        for (stage in listOf("capturing only the Hibi result screen", browserStage)) {
+        for (stage in listOf("capturing only the Hibi result screen", browserStage,
+            "offline approval timed out without a usable Chrome web viewport")) {
             failure("failed at $stage") {
                 requireInstrumentationVerdict(protocol("AssertionError: Hibi browser flow failed at: $stage"), scenario)
             }
@@ -268,9 +269,13 @@ public object HibiIntegrationSelfTest {
         runScenarioMatrix(Observations(), outcomes::add) { if (it == scenario) throw IntegrationFailure("test fail") }
         check(outcomes.map { it.outcome } == listOf(Outcome.PASS, Outcome.FAIL, Outcome.SKIP, Outcome.SKIP,
             Outcome.SKIP, Outcome.PASS, Outcome.PASS))
-        val passing = Scenario.entries.map { ScenarioResult(it, Outcome.PASS) }
+        val passing = fullIntegrationScenarios.map { ScenarioResult(it, Outcome.PASS) }
         check(!hasCompleteMatrix(outcomes) && hasCompleteMatrix(passing) && !hasCompleteMatrix(passing.dropLast(1)))
         check(!hasCompleteMatrix(passing.dropLast(1) + passing.first()))
+        val consentOnly = listOf(Scenario.OFFLINE_CONSENT)
+        val isolated = mutableListOf<ScenarioResult>()
+        runScenarioMatrix(Observations(), isolated::add, consentOnly) { check(it == Scenario.OFFLINE_CONSENT) }
+        check(hasCompleteMatrix(isolated, consentOnly) && !hasCompleteMatrix(isolated))
     }
 
     private fun shoppingContractInstrumentationFailsClosed() {
@@ -337,10 +342,18 @@ public object HibiIntegrationSelfTest {
         requireServiceVerdict(Scenario.RESTORED, listOf(refresh, account, read))
         requireServiceVerdict(Scenario.REAUTHENTICATE, listOf(TokenCall(TokenGrant.REFRESH, 400)))
         failure("unexpected refresh") { requireServiceVerdict(Scenario.REAUTHENTICATE, listOf(refresh)) }
-        val shared = listOf(auth, approval, code, account, create, ApiCall(POST, INVITATIONS, 201), auth, approval, code,
-            account, ApiCall(POST, ACCEPT, 200), create, ApiCall(POST, LEAVE, 204), auth, approval, code, account, ApiCall(POST, LEAVE, 204))
+        val isolatedConsent = (1..3).flatMap { listOf(auth, approval, code, account) }
+        requireServiceVerdict(Scenario.OFFLINE_CONSENT, isolatedConsent)
+        failure("offline approvals") { requireServiceVerdict(Scenario.OFFLINE_CONSENT, isolatedConsent - approval) }
+        failure("unexpected writes") { requireServiceVerdict(Scenario.OFFLINE_CONSENT, isolatedConsent + shoppingWrite) }
+        val shoppingManifest = ApiCall(GET, SHOPPING_CATALOG_MANIFEST, 304)
+        val shoppingItem = ApiCall(POST, SHOPPING_ITEMS, 201)
+        val shared = listOf(auth, approval, code, account, create, shoppingManifest, shoppingWrite, shoppingItem, shoppingItem,
+            ApiCall(POST, INVITATIONS, 201), auth, approval, code, account, ApiCall(POST, ACCEPT, 200), create,
+            ApiCall(POST, LEAVE, 204), auth, approval, code, account, ApiCall(POST, LEAVE, 204))
         requireServiceVerdict(Scenario.SHARED_SPACES, shared)
         failure("shared-space writes") { requireServiceVerdict(Scenario.SHARED_SPACES, shared.dropLast(1)) }
+        failure("did not revalidate") { requireServiceVerdict(Scenario.SHARED_SPACES, shared - shoppingManifest) }
     }
 
     private fun loopbackTlsAndRouting() {

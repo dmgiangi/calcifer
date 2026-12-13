@@ -23,6 +23,8 @@ internal const val ANDROID_CATALOG_PATH = "/api/v1/i18n/android"
 
 internal enum class ApiRoute(val label: String, path: String) {
     ANDROID_CATALOG("android_catalog", ANDROID_CATALOG_PATH),
+    SHOPPING_CATALOG_MANIFEST("shopping_catalog_manifest", "/api/v1/shopping/catalog/manifest"),
+    SHOPPING_CATALOG_OBJECT("shopping_catalog_object", "/api/v1/shopping/catalog/files/{sha256}"),
     ACCOUNT("account", "/api/v1/account"),
     SPACES("spaces", "/api/v1/spaces"),
     DETAIL("detail", "/api/v1/spaces/{id}"),
@@ -35,7 +37,9 @@ internal enum class ApiRoute(val label: String, path: String) {
     SHOPPING_ITEMS("shopping_items", "/api/v1/spaces/{id}/shopping/carts/{id}/items"),
     SHOPPING_ITEM("shopping_item", "/api/v1/spaces/{id}/shopping/carts/{id}/items/{id}");
 
-    private val pattern = Regex(path.replace("{id}", "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"))
+    val publicCatalog get() = this == ANDROID_CATALOG || this == SHOPPING_CATALOG_MANIFEST || this == SHOPPING_CATALOG_OBJECT
+    private val pattern = Regex(path.replace("{id}", "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+        .replace("{sha256}", "[0-9a-f]{64}"))
     companion object {
         fun match(path: String) = entries.firstOrNull { it.pattern.matches(path) }
     }
@@ -145,7 +149,7 @@ internal class FixtureProxy(
             val path = uri.rawPath ?: return exchange.sendResponseHeaders(400, -1)
             if (uri.isAbsolute || !path.startsWith("/") || path.startsWith("//")) return exchange.sendResponseHeaders(400, -1)
             val route = ApiRoute.match(path)
-            if (route == ApiRoute.ANDROID_CATALOG && method != FixtureMethod.GET) {
+            if (route?.publicCatalog == true && method != FixtureMethod.GET) {
                 exchange.responseHeaders.set("Allow", "GET")
                 return exchange.sendResponseHeaders(405, -1)
             }
@@ -153,14 +157,16 @@ internal class FixtureProxy(
             val body = exchange.requestBody.readNBytes(REQUEST_LIMIT + 1)
             if (body.size > REQUEST_LIMIT) return exchange.sendResponseHeaders(413, -1)
             if (method == FixtureMethod.GET && body.isNotEmpty()) return exchange.sendResponseHeaders(400, -1)
-            if (route == ApiRoute.ANDROID_CATALOG) {
+            if (route?.publicCatalog == true) {
                 // Refuse, rather than silently strip, accidental session credentials from
                 // a fixture request so the integration test detects an auth/transport regression.
                 if (listOf("Authorization", "Cookie", "Cookie2").any(exchange.requestHeaders::containsKey)) {
                     observations.record(ApiCall(method, route, 400))
                     return exchange.sendResponseHeaders(400, -1)
                 }
-                if (uri.rawQuery == "locale=en") catalogPublication?.let { return serveCatalog(exchange, it) }
+                if (route == ApiRoute.ANDROID_CATALOG && uri.rawQuery == "locale=en") {
+                    catalogPublication?.let { return serveCatalog(exchange, it) }
+                }
             }
             val target = if (route != null) api else issuer
             // Follow no redirects. Chrome must see original redirects and cookies from the real issuer.

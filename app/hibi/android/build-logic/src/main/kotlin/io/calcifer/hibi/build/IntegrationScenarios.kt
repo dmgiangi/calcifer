@@ -44,8 +44,11 @@ internal enum class Scenario(val verdict: String, val test: String, val refreshP
     RESTORED("restored", "restoreAgain", true),
     REAUTHENTICATE("reauthenticate", "restoreRejected", true),
     DENIED("denied", "nonMember"),
-    SHARED_SPACES("shared-spaces", "sharedSpaces");
+    SHARED_SPACES("shared-spaces", "sharedSpaces"),
+    OFFLINE_CONSENT("offline-consent", "offlineConsent");
 }
+
+internal val fullIntegrationScenarios = Scenario.entries.filterNot { it == Scenario.OFFLINE_CONSENT }
 
 // Failure text is never trusted even when it begins with the Android test's diagnostic prefix.
 private val safeStages = setOf(
@@ -53,6 +56,7 @@ private val safeStages = setOf(
     "leaving Hibi in the background",
     "applying a newer catalog on foreground return", "restoring catalog wording after process death",
     "creating the shared space", "issuing a share code",
+    "adding Italian catalog and manual items to the shared cart", "reading the shared cart in English",
     "checking a denied recipient cannot reach invitations", "checking the new recipient starts without memberships",
     "entering the share code", "checking no membership before confirmation", "confirming the invitation",
     "checking the accepted space identifier", "creating the recipient private space", "checking shared space selection in the section",
@@ -66,6 +70,8 @@ private val safeStages = setOf(
     "waiting for Hibi callback", "exchanging or validating the returned tokens", "returning from the browser without a callback",
     "validating callback state", "checking authorization outcome", "signing out of Hibi", "signing out of the isolated issuer",
     "waiting for offline approval button", "unexpected Chrome password prompt in isolated fixture",
+    "offline approval timed out with the keyboard visible", "offline approval timed out without a usable Chrome web viewport",
+    "offline approval button was not exposed in the Chrome web viewport",
     "approving offline access", "waiting for Hibi callback after offline approval",
     "callback timed out with Hibi foreground and no sign-in result",
     "callback timed out with neither Chrome nor Hibi foreground", "Chrome showed a certificate error before callback",
@@ -134,7 +140,7 @@ private fun membershipCalls(calls: List<ApiCall>) = calls.filter { it.method != 
 
 internal fun requireServiceVerdict(scenario: Scenario, events: List<ServiceEvent>) {
     val allCalls = events.filterIsInstance<ApiCall>()
-    val calls = allCalls.filter { it.route != ANDROID_CATALOG }
+    val calls = allCalls.filterNot { it.route.publicCatalog }
     val tokens = events.filterIsInstance<TokenCall>()
     val auth = events.filterIsInstance<Authorization>()
     val approvals = auth.filter { it.method == POST }.map { it.status }
@@ -144,7 +150,7 @@ internal fun requireServiceVerdict(scenario: Scenario, events: List<ServiceEvent
     val createSpace = ApiCall(POST, SPACES, 201)
     fun requireScenario(ok: Boolean, detail: String) = requireIntegration(ok, "${scenario.verdict}: $detail")
     // In particular, a signed-in foreground request must still be credential-free.
-    requireScenario(allCalls.none { it.route == ANDROID_CATALOG && it.status == 400 }, "catalog request rejected")
+    requireScenario(allCalls.none { it.route.publicCatalog && it.status == 400 }, "catalog request rejected")
     fun successfulCode() = TokenCall(TokenGrant.CODE, 200)
     fun refresh(status: Int) = TokenCall(TokenGrant.REFRESH, status)
     when (scenario) {
@@ -184,14 +190,24 @@ internal fun requireServiceVerdict(scenario: Scenario, events: List<ServiceEvent
                     "expected a single refresh between restoration and both concurrent API reads")
             }
         }
+        Scenario.OFFLINE_CONSENT -> {
+            requireScenario(tokens == List(3) { successfulCode() }, "expected three eligible code exchanges and no refresh")
+            requireScenario(auth.count { it.consentShown && it.status == 200 } == 3 && approvals == List(3) { 302 },
+                "expected exactly three eligible offline approvals")
+            requireScenario(calls.filter { it.method != GET } == List(3) { bootstrap },
+                "unexpected writes outside account bootstrap")
+        }
         Scenario.SHARED_SPACES -> {
             requireScenario(tokens.filter { it.grant != TokenGrant.REFRESH } == List(3) { successfulCode() } &&
                 tokens.filter { it.grant == TokenGrant.REFRESH }.all { it.status == 200 },
                 "expected three eligible exchanges and only successful refreshes")
             requireScenario(consentShown && approvals == List(3) { 302 }, "expected exactly three eligible offline approvals")
+            requireScenario(ApiCall(GET, SHOPPING_CATALOG_MANIFEST, 304) in allCalls,
+                "the APK seed did not revalidate against the real Shopping publication")
             // A near-expiry credential may be rejected before a write; verify only completed writes.
             val writes = calls.filter { it.method != GET && it.status != 401 }
-            requireScenario(writes == listOf(bootstrap, createSpace, ApiCall(POST, INVITATIONS, 201), bootstrap,
+            requireScenario(writes == listOf(bootstrap, createSpace, ApiCall(POST, SHOPPING_CARTS, 201),
+                ApiCall(POST, SHOPPING_ITEMS, 201), ApiCall(POST, SHOPPING_ITEMS, 201), ApiCall(POST, INVITATIONS, 201), bootstrap,
                 ApiCall(POST, ACCEPT, 200), createSpace, ApiCall(POST, LEAVE, 204), bootstrap, ApiCall(POST, LEAVE, 204)),
                 "unexpected shared-space writes")
         }
@@ -202,16 +218,17 @@ internal enum class Outcome { PASS, FAIL, SKIP }
 internal data class ScenarioResult(val scenario: Scenario, val outcome: Outcome, val reason: String? = null,
     val events: List<ServiceEvent> = emptyList())
 
-internal fun hasCompleteMatrix(results: List<ScenarioResult>) = results.size == Scenario.entries.size &&
-    results.map { it.scenario }.toSet() == Scenario.entries.toSet() && results.all { it.outcome == Outcome.PASS }
+internal fun hasCompleteMatrix(results: List<ScenarioResult>, expected: List<Scenario> = fullIntegrationScenarios) =
+    results.size == expected.size && results.map { it.scenario }.toSet() == expected.toSet() && results.all { it.outcome == Outcome.PASS }
 
 internal fun runScenarioMatrix(
     observations: Observations,
     record: (ScenarioResult) -> Unit,
+    scenarios: List<Scenario> = fullIntegrationScenarios,
     checkScenario: (Scenario) -> Unit,
 ) {
     var canRenew = true
-    for (scenario in Scenario.entries) {
+    for (scenario in scenarios) {
         if (Thread.currentThread().isInterrupted || (scenario.refreshPhase && !canRenew)) {
             record(ScenarioResult(scenario, Outcome.SKIP, "Required preceding phase did not complete"))
             continue
@@ -233,13 +250,14 @@ internal fun runFixtureScenarios(
     device: IntegrationDevice,
     session: FixtureSession,
     report: Path,
+    scenarios: List<Scenario>,
     record: (ScenarioResult) -> Unit,
-) = runScenarioMatrix(session.observations, record) { scenario ->
+) = runScenarioMatrix(session.observations, record, scenarios) { scenario ->
     when (scenario) {
         Scenario.CATALOG -> device.pinFixtureEnglish()
         Scenario.AUTHORIZED -> session.stage(device, Login.MEMBER)
         Scenario.DENIED -> session.stage(device, Login.NONMEMBER)
-        Scenario.SHARED_SPACES -> session.stage(device, Login.CREATOR, Login.RECIPIENT, Login.NONMEMBER)
+        Scenario.SHARED_SPACES, Scenario.OFFLINE_CONSENT -> session.stage(device, Login.CREATOR, Login.RECIPIENT, Login.NONMEMBER)
         Scenario.REAUTHENTICATE -> safeStep("Reject the disposable issuer generation") {
             session.redis.invalidateGeneration()
             device.stopApp()
@@ -251,7 +269,9 @@ internal fun runFixtureScenarios(
         val lifetime = if (scenario.refreshPhase) listOf("-e", "hibiAccessSeconds", "$ACCESS_SECONDS") else emptyList()
         host.read(device.command("instrumentation $test", "shell", "am", "instrument", "-w", "-r",
             "-e", "hibiIsolatedFixture", "true", *lifetime.toTypedArray(), "-e", "class", "$TEST_CLASS#$test", RUNNER,
-            timeoutMs = if (scenario == Scenario.SHARED_SPACES) 300_000 else 120_000)) { requireInstrumentationVerdict(it, scenario, test) }
+            timeoutMs = if (scenario == Scenario.SHARED_SPACES || scenario == Scenario.OFFLINE_CONSENT) 300_000 else 120_000)) {
+            requireInstrumentationVerdict(it, scenario, test)
+        }
     }
     if (scenario == Scenario.CATALOG) {
         val baseline = session.verifyPublishedCatalogs()
