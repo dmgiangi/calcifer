@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "app/hibi/backend"
 MODULE = ROOT / "app/hibi/shopping-catalog"
 DOCKER = ("docker", "--host", "unix:///var/run/docker.sock")
-POSTGRES = "sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae"
+POSTGRES = "postgres:16.8@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae"
 ISSUER = "https://issuer.example.test"
 CATALOG = "/api/v1/shopping/catalog"
 MANIFEST = f"{CATALOG}/manifest?schemaVersion=1"
@@ -503,7 +503,7 @@ def main():
                       "scope": "local worktree candidate, not a production image",
                       "head": head, "harness_sha256": harness_digest, "backend_binary_sha256": binary_digest,
                       "source_inputs_sha256": sha(encode_json(inputs)), "source_inputs": inputs,
-                      "runtime_worktree_delta": delta, "postgres_image_id": POSTGRES, "publications": publications},
+                      "runtime_worktree_delta": delta, "postgres_image_ref": POSTGRES, "publications": publications},
                      indent=2, sort_keys=True))
 
 
