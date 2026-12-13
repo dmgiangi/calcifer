@@ -49,6 +49,7 @@ async fn postgres_shopping_openapi_contract() {
         "emptyCarts",
         "blankCartName",
         "newCart",
+        "moveCartToTop",
         "itemWithText",
         "itemWithOmittedText",
         "populatedCarts",
@@ -110,6 +111,126 @@ async fn postgres_shopping_openapi_contract() {
             assert_eq!(actual, expected, "{name}: unexpected router data");
         }
     }
+}
+
+#[tokio::test]
+#[ignore = "requires an empty disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn postgres_shopping_persists_personal_cart_order() {
+    let pool = fixture_pool("hibi_cart_order", "CREATE SCHEMA hibi_cart_order").await;
+    let (router, signing) = fixture_router(pool.clone());
+    let alice = bearer(&signing, "ordering-member", "fixture");
+    let bob = bearer(&signing, "other-member", "fixture");
+    let (_, space) = create_space(&router, &alice, "Shopping").await;
+    let space = space["id"].as_str().unwrap();
+    let (_, bob_account) = call(&router, "POST", "/api/v1/account", Some(&bob), None).await;
+    sqlx::query("INSERT INTO space_memberships (space_id, account_id) VALUES ($1, $2)")
+        .bind(Uuid::parse_str(space).unwrap())
+        .bind(Uuid::parse_str(bob_account["account_id"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let carts = format!("/api/v1/spaces/{space}/shopping/carts");
+    let create = |path, name| {
+        call(
+            &router,
+            "POST",
+            path,
+            Some(&alice),
+            Some(json!({"name": name})),
+        )
+    };
+    let (_, oldest) = create(&carts, "Oldest").await;
+    let (_, second) = create(&carts, "Second").await;
+    let (_, third) = create(&carts, "Third").await;
+    let assert_order = |auth, expected: Vec<&'static str>| {
+        let result = call(&router, "GET", &carts, Some(auth), None);
+        async move {
+            let (status, data) = result.await;
+            assert_eq!(status, StatusCode::OK);
+            let names: Vec<_> = data["carts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|cart| cart["name"].as_str().unwrap())
+                .collect();
+            assert_eq!(names, expected);
+        }
+    };
+    assert_order(&alice, vec!["Oldest", "Second", "Third"]).await;
+    let third_id = third["id"].as_str().unwrap();
+    let second_id = second["id"].as_str().unwrap();
+    let oldest_id = oldest["id"].as_str().unwrap();
+    let move_third = format!("{carts}/{third_id}/position");
+    let move_cart = |path, auth, after| {
+        call(
+            &router,
+            "PUT",
+            path,
+            Some(auth),
+            Some(json!({"afterCartId": after})),
+        )
+    };
+    assert_eq!(
+        move_cart(&move_third, &alice, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        move_cart(&move_third, &alice, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_order(&alice, vec!["Third", "Oldest", "Second"]).await;
+    assert_order(&bob, vec!["Oldest", "Second", "Third"]).await;
+
+    let move_oldest = format!("{carts}/{oldest_id}/position");
+    assert_eq!(
+        move_cart(&move_oldest, &bob, Some(second_id)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, other_space) = create_space(&router, &alice, "Other shopping").await;
+    let other = format!(
+        "/api/v1/spaces/{}/shopping/carts",
+        other_space["id"].as_str().unwrap()
+    );
+    let (_, unrelated) = create(&other, "Unrelated").await;
+    assert_eq!(
+        move_cart(&move_third, &alice, unrelated["id"].as_str())
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        move_cart(&move_third, &alice, Some(third_id)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        call(&router, "PUT", &move_third, Some(&alice), Some(json!({})))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let outsider = bearer(&signing, "outside-member", "fixture");
+    assert_eq!(
+        move_cart(&move_third, &outsider, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    assert_eq!(create(&carts, "Newest").await.0, StatusCode::CREATED);
+    assert_order(&alice, vec!["Third", "Oldest", "Second", "Newest"]).await;
+    assert_order(&bob, vec!["Second", "Oldest", "Third", "Newest"]).await;
+    assert_eq!(
+        call(
+            &router,
+            "DELETE",
+            &format!("{carts}/{third_id}"),
+            Some(&bob),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_order(&alice, vec!["Oldest", "Second", "Newest"]).await;
+    assert_order(&bob, vec!["Second", "Oldest", "Newest"]).await;
 }
 
 fn load(path: &Path) -> Value {

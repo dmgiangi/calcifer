@@ -59,7 +59,7 @@ class Contract:
         self.operations = {}
         require(document["paths"], "no paths declared")
         for path, path_item in document["paths"].items():
-            self.keys(path_item, {"parameters", "get", "post", "delete"}, path)
+            self.keys(path_item, {"parameters", "get", "post", "put", "delete"}, path)
             require(path.startswith("/") and not re.search(r"[{}?#\s]", SLOT.sub("", path)), f"invalid path {path}")
             parameters = [self.check_parameter(p, {"path"}) for p in path_item["parameters"]]
             names = [p["name"] for p in parameters]
