@@ -40,6 +40,8 @@ spec:
               value: '0.0.0.0'
             - name: HIBI_AUTH_MODE
               value: google
+            - name: HIBI_GOOGLE_SIGNUP
+              value: open
             - name: HIBI_GOOGLE_KEYS_PROXY
               value: http://hibi-google-keys-proxy.hibi.svc.cluster.local:3128
             - name: HIBI_GOOGLE_SERVER_CLIENT_ID

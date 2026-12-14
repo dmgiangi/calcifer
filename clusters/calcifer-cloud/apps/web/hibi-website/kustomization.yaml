@@ -7,7 +7,7 @@ resources:
 images:
   - name: public-site-image
     newName: ghcr.io/dmgiangi/hibi-website
-    digest: sha256:923c4297339cd8192d9664f7acbfe384fd43f5ab11ed4758ddb0e691f4dd8eba
+    digest: sha256:b03d94637b28412ec55da82708302388e6747be18c054fbb061c2ea25aeb9d92
 labels:
   - pairs:
       app.kubernetes.io/name: hibi-website
