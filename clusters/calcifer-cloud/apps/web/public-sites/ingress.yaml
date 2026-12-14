@@ -21,13 +21,13 @@ spec:
       match: Host(`calcifer.tech`)
       priority: 1000
       services:
-        - name: public-sites
+        - name: calcifer-studio-website
           port: 8080
     - kind: Rule
       match: Host(`hibi.calcifer.tech`) && (Path(`/`) || Path(`/privacy`) || Path(`/support`) || Path(`/site.css`))
       priority: 1000
       services:
-        - name: public-sites
+        - name: hibi-website
           port: 8080
   tls:
     secretName: public-sites-tls
