@@ -37,6 +37,7 @@ pub(crate) struct LinkWindow {
 struct GoogleSessions {
     pool: PgPool,
     google: Arc<GoogleVerifier>,
+    open_signup: bool,
     #[cfg(test)]
     linking: Option<Arc<LinkWindow>>,
 }
@@ -56,12 +57,22 @@ fn with_auth(routes: Router<GoogleSessions>, state: GoogleSessions) -> Router {
         .with_state(state)
 }
 
+#[cfg(any(test, feature = "android-test-fixture"))]
 pub(crate) fn router(pool: PgPool, google: Arc<GoogleVerifier>) -> Router {
+    router_with_signup(pool, google, false)
+}
+
+pub(crate) fn router_with_signup(
+    pool: PgPool,
+    google: Arc<GoogleVerifier>,
+    open_signup: bool,
+) -> Router {
     with_auth(
         routes(),
         GoogleSessions {
             pool,
             google,
+            open_signup,
             #[cfg(test)]
             linking: None,
         },
@@ -82,6 +93,7 @@ pub(crate) fn linking_router(
         GoogleSessions {
             pool,
             google,
+            open_signup: false,
             linking: Some(Arc::new(window)),
         },
     )
@@ -358,6 +370,10 @@ async fn sign_in(
     let mut tx = auth.pool.begin().await?;
     consume_nonce(&mut tx, &assertion.nonce, None).await?;
     if !matches!(body.activation_code, ActivationCode::Absent) {
+        if auth.open_signup {
+            tx.commit().await?;
+            return Err(AuthError::Denied);
+        }
         let mut provisioning = tx.begin().await?;
         let result = activate(&mut provisioning, &assertion.subject, &body.activation_code).await;
         match result {
@@ -367,6 +383,20 @@ async fn sign_in(
         }
         tx.commit().await?;
         return result.map(Json);
+    }
+    if auth.open_signup {
+        // Never re-admit a previously bound Google identity whose admission was removed.
+        // A first-time admission participates in the same transaction as account creation.
+        sqlx::query(
+            "INSERT INTO hibi_google_admissions (subject)
+             SELECT $2 WHERE NOT EXISTS (
+                 SELECT 1 FROM login_identities WHERE issuer = $1 AND subject = $2
+             ) ON CONFLICT (subject) DO NOTHING",
+        )
+        .bind(GOOGLE_ISSUER)
+        .bind(&assertion.subject)
+        .execute(&mut *tx)
+        .await?;
     }
     let admission: Option<(Option<Uuid>, bool)> = sqlx::query_as(
         "SELECT existing_account_id, time_read FROM hibi_google_admissions WHERE subject = $1 FOR UPDATE",

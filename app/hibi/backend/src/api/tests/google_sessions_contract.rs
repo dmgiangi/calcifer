@@ -281,6 +281,134 @@ fn denied() -> (StatusCode, Value) {
 
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn open_signup_is_idempotent_and_cannot_restore_a_removed_admission() {
+    let pool = fixture_pool("google_open_signup", "CREATE SCHEMA google_open_signup").await;
+    let (verifier, signer) = google_key();
+    let router = google_sessions::router_with_signup(pool.clone(), verifier.clone(), true)
+        .merge(session_router(pool.clone()));
+    let first = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "alice");
+    let retry = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "alice");
+    let (alice, concurrent) = tokio::join!(
+        post(&router, SIGN_IN, None, json!({"id_token": first})),
+        post(&router, SIGN_IN, None, json!({"id_token": retry}))
+    );
+    assert_eq!((alice.0, concurrent.0), (StatusCode::OK, StatusCode::OK));
+    let alice_access = alice.1["access_token"].as_str();
+    let account = call(&router, "POST", ACCOUNT, alice_access, None).await;
+    assert_eq!(account.0, StatusCode::OK);
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            ACCOUNT,
+            concurrent.1["access_token"].as_str(),
+            None
+        )
+        .await,
+        account
+    );
+    assert_eq!(
+        post(&router, SIGN_IN, None, json!({"id_token": first})).await,
+        denied()
+    );
+    let (status, space) = call(
+        &router,
+        "POST",
+        "/api/v1/spaces",
+        alice_access,
+        Some(json!({"name":"Alice's space"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let carts = format!(
+        "/api/v1/spaces/{}/shopping/carts",
+        space["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            &carts,
+            alice_access,
+            Some(json!({"name":"Alice's cart"}))
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+
+    // Assertions from these distinct subjects deliberately share the same email.
+    let bob = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "bob");
+    let (status, bob) = post(&router, SIGN_IN, None, json!({"id_token": bob})).await;
+    assert_eq!(status, StatusCode::OK);
+    let bob_access = bob["access_token"].as_str();
+    assert_ne!(
+        call(&router, "POST", ACCOUNT, bob_access, None).await,
+        account
+    );
+    assert_eq!(
+        call(&router, "GET", "/api/v1/spaces", bob_access, None).await,
+        (StatusCode::OK, json!({"spaces": []}))
+    );
+    assert_eq!(
+        call(&router, "GET", &carts, bob_access, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&router, "GET", crate::PATH, bob_access, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let invalid = assertion(&signer, "never-issued", "unknown");
+    assert_eq!(
+        post(&router, SIGN_IN, None, json!({"id_token": invalid})).await,
+        denied()
+    );
+
+    let code = "ba".repeat(32);
+    install_code(&pool, &code).await.unwrap();
+    let with_code = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "carol");
+    assert_eq!(activation(&router, &with_code, json!(code)).await, denied());
+    let code_unused = sqlx::query_scalar::<_, bool>(
+        "SELECT consumed_at IS NULL FROM hibi_google_activation_codes",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(code_unused);
+
+    let private = google_sessions::router(pool.clone(), verifier);
+    let new_subject = assertion(&signer, &nonce(&private, CHALLENGE, None).await, "carol");
+    assert_eq!(
+        post(&private, SIGN_IN, None, json!({"id_token": new_subject})).await,
+        denied()
+    );
+    let returning = assertion(&signer, &nonce(&private, CHALLENGE, None).await, "bob");
+    assert_eq!(
+        post(&private, SIGN_IN, None, json!({"id_token": returning}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    sqlx::query("DELETE FROM hibi_google_admissions WHERE subject = 'alice'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let revoked = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "alice");
+    assert_eq!(
+        post(&router, SIGN_IN, None, json!({"id_token": revoked})).await,
+        denied()
+    );
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM hibi_google_admissions)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (2, 1));
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
 async fn owner_activation_is_atomic_and_creates_a_fresh_google_only_account() {
     let pool = fixture_pool(
         "google_activation_contract",

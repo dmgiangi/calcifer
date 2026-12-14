@@ -303,6 +303,7 @@ enum AuthMode {
     Google {
         verifier: Arc<google_auth::GoogleVerifier>,
         keys: google_keys::Config,
+        open_signup: bool,
     },
     #[cfg(feature = "android-test-fixture")]
     GoogleFixture(Arc<google_auth::GoogleVerifier>),
@@ -336,6 +337,11 @@ fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
     match env::var("HIBI_AUTH_MODE").as_deref() {
         Err(env::VarError::NotPresent) | Ok("legacy") => Ok(AuthMode::Legacy(legacy_identity()?)),
         Ok("google") => {
+            let open_signup = match env::var("HIBI_GOOGLE_SIGNUP").as_deref() {
+                Err(env::VarError::NotPresent) | Ok("private") => false,
+                Ok("open") => true,
+                _ => return Err("HIBI_GOOGLE_SIGNUP must be private or open".into()),
+            };
             let client_id = env::var("HIBI_GOOGLE_SERVER_CLIENT_ID")
                 .map_err(|_| "missing HIBI_GOOGLE_SERVER_CLIENT_ID")?;
             let android_id = env::var("HIBI_GOOGLE_ANDROID_CLIENT_ID")
@@ -345,6 +351,7 @@ fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
             Ok(AuthMode::Google {
                 verifier: Arc::new(google_auth::GoogleVerifier::new(&client_id, &android_id)?),
                 keys: google_keys::Config::new(&proxy)?,
+                open_signup,
             })
         }
         #[cfg(feature = "android-test-fixture")]
@@ -403,11 +410,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         AuthMode::Legacy(identity) => {
             app(identity.clone(), assetlinks).merge(api::router(identity, pool.clone()))
         }
-        AuthMode::Google { verifier, keys } => {
+        AuthMode::Google {
+            verifier,
+            keys,
+            open_signup,
+        } => {
             google_keys::start(verifier.clone(), keys)?;
             public_app(assetlinks)
                 .merge(api::session_router(pool.clone()))
-                .merge(google_sessions::router(pool.clone(), verifier))
+                .merge(google_sessions::router_with_signup(
+                    pool.clone(),
+                    verifier,
+                    open_signup,
+                ))
         }
         #[cfg(feature = "android-test-fixture")]
         AuthMode::GoogleFixture(verifier) => public_app(None)
