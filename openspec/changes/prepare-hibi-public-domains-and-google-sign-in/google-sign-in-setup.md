@@ -13,10 +13,11 @@ the backend still requires independent account linkage and explicit admission.
   `https://hibi.calcifer.tech/privacy` as the privacy notice. Use the approved
   Hibi support mailbox. Request sign-in identity only, not permission for
   Google APIs or Google refresh tokens.
-- Create an **Android** OAuth client with package `io.calcifer.hibi.demo.phone`
-  and the **SHA-1 certificate fingerprint** of the current signed owner APK.
-  Use `apksigner verify --print-certs` on that APK and confirm its SHA-256
-  fingerprint is the approved one in the Hibi App Links document. Do not use a
+- Create an **Android** OAuth client with package `io.calcifer.hibi`
+  and the **SHA-1 certificate fingerprint** of the established owner signer:
+  `61:B2:25:55:75:A5:6F:DB:DE:E6:F2:2B:23:54:7F:FC:D9:CF:43:D0`.
+  This fingerprint was verified against the legacy signed owner APK. Do not
+  register the legacy package `io.calcifer.hibi.demo.phone` for Google Sign-In. Do not use a
   debug key or substitute the SHA-256 fingerprint in the Android client's
   SHA-1 field.
 - Create a **Web application** OAuth client in the same Google project. Its

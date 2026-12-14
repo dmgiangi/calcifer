@@ -6,7 +6,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit.SECONDS
 import javax.security.auth.x500.X500Principal
 
-internal const val WIDGET_APP = "io.calcifer.hibi.demo.fixture"
+internal const val WIDGET_APP = HIBI_APP
 internal const val WIDGET_TEST_APP = "$WIDGET_APP.test"
 internal const val WIDGET_RUNNER = "androidx.test.runner.AndroidJUnitRunner"
 private const val WIDGET_LAUNCHER = "com.google.android.apps.nexuslauncher"

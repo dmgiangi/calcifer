@@ -12,7 +12,7 @@ import java.util.UUID
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-internal const val HIBI_APP = "io.calcifer.hibi.demo.fixture"
+internal const val HIBI_APP = "io.calcifer.hibi.fixture"
 internal const val HIBI_TEST_APP = "$HIBI_APP.test"
 internal const val CHROME = "com.android.chrome"
 internal const val FIXTURE_PORT = 18443

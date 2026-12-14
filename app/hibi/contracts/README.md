@@ -57,7 +57,7 @@ If the Gradle connected runner is unavailable offline but the APK build is cache
 adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/integration/app-integration.apk
 adb -s "$ANDROID_SERIAL" install -r -t app/build/outputs/apk/androidTest/integration/app-integration-androidTest.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w -r -e class io.calcifer.hibi.demo.HibiShoppingTest \
-  io.calcifer.hibi.demo.fixture.test/androidx.test.runner.AndroidJUnitRunner
+  io.calcifer.hibi.fixture.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Check for the runner's `OK` test summary, not just the `adb` exit status. Use `--offline` with Cargo too if its dependencies are already cached.

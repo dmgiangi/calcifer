@@ -68,7 +68,7 @@ class HelloActivityTest {
     }
 }
 
-private const val OFFLINE_WIDGET_APP = "io.calcifer.hibi.demo.fixture"
+private const val OFFLINE_WIDGET_APP = "io.calcifer.hibi.fixture"
 
 internal enum class OfflineWidgetLocale(
     val tag: String, val tagline: String, val signIn: String, val browserHint: String, val greeting: String,

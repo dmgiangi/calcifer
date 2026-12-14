@@ -27,7 +27,7 @@ Automated command-line acceptance SHALL cover Android 16 and 17 with the real Hi
 - **THEN** it verifies session establishment, protected spaces and Shopping, denial for an unapproved identity, restoration after process death and one coordinated renewal under overlapping requests
 
 #### Scenario: The owner verifies the signed release on the Galaxy A54
-- **WHEN** the owner completes a real Google sign-in after the approved in-place APK update
+- **WHEN** the owner completes a real Google sign-in after installing the approved APK alongside the legacy app
 - **THEN** Hibi loads the original memberships and cart data without a Calcifer browser login and revalidates the catalog from `api.hibi.calcifer.tech`
 
 ### Requirement: Hibi rollout requires isolated acceptance and verified account continuity
@@ -64,7 +64,7 @@ The Hibi API SHALL continue to serve deprecated `GET /api/v1/time` on the canoni
 
 Android SHALL persist only the Hibi refresh credential in private backup-excluded storage encrypted with an Android Keystore-protected key. The Hibi access credential SHALL remain in memory and be used for protected API requests until expiry. Renewal SHALL use only the Hibi session endpoint and SHALL rotate the refresh credential. Concurrent callers SHALL share one renewal and the replacement refresh credential SHALL be saved before the access credential is released. A delayed `401` from a superseded access credential SHALL NOT cause redundant renewal, and a `403` SHALL NOT cause renewal. Token classes SHALL be kept separate and no credential SHALL appear in evidence or logs.
 
-A credential known not to have reached the server SHALL be retained; one that may have been consumed SHALL NOT be silently retried. Unresolved or definitively rejected renewal SHALL require fresh Google sign-in. Sign-out SHALL clear local credentials, prevent late responses from restoring them, and revoke the Hibi session when the server is reachable. Before creating a new session, the upgraded APK SHALL clear any persisted legacy Calcifer refresh state rather than send it to Google or Hibi.
+A credential known not to have reached the server SHALL be retained; one that may have been consumed SHALL NOT be silently retried. Unresolved or definitively rejected renewal SHALL require fresh Google sign-in. Sign-out SHALL clear local credentials, prevent late responses from restoring them, and revoke the Hibi session when the server is reachable. The new APK SHALL use only its own application storage. It SHALL NOT import, copy or send the legacy app's persisted Calcifer refresh credentials to Google or Hibi.
 
 #### Scenario: Process relaunch restores the session
 - **WHEN** Android relaunches with a usable Hibi refresh credential

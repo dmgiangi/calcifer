@@ -163,7 +163,7 @@ jobs:
           result="$RUNNER_TEMP/hibi-shopping-result.txt"
           timeout 120 "$adb" -s "$serial" shell am instrument -w -r \
             -e class io.calcifer.hibi.demo.HibiShoppingTest \
-            io.calcifer.hibi.demo.fixture.test/androidx.test.runner.AndroidJUnitRunner > "$result"
+            io.calcifer.hibi.fixture.test/androidx.test.runner.AndroidJUnitRunner > "$result"
           # am instrument can exit zero even when tests fail or none were selected.
           grep -Fxq 'INSTRUMENTATION_STATUS: test=requestsUseTheShoppingContractAndApplyOnlyServerData' "$result" &&
             grep -Fxq 'INSTRUMENTATION_CODE: -1' "$result" &&

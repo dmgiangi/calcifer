@@ -32,7 +32,7 @@ android {
     buildToolsVersion = hibiBuildToolsVersion
 
     defaultConfig {
-        applicationId = "io.calcifer.hibi.demo"
+        applicationId = "io.calcifer.hibi"
         minSdk = 36
         targetSdk = 37
         versionCode = providers.gradleProperty("hibiVersionCode").map(String::toInt).getOrElse(1)
@@ -58,9 +58,8 @@ android {
             matchingFallbacks += "debug"
         }
         named("release") {
-            // Keep the installed owner app's package and verified App Link.
+            // The owner release uses the base application ID without a variant suffix.
             isDebuggable = false
-            applicationIdSuffix = ".phone"
             val link = httpsOrigin("hibiLinkOrigin")
             manifestPlaceholders["hibiLinkHost"] = link.removePrefix("https://").also {
                 require(':' !in it) { "App Links must use the default HTTPS port" }
@@ -166,7 +165,7 @@ abstract class SignHibiRelease @Inject constructor(private val execOperations: E
                 .map { it.groupValues[1].lowercase() }.toList()
             check(actual == listOf(expected)) { "Release signer does not match the configured owner certificate fingerprint." }
             val metadata = runTool("metadata inspection", aaptExecutable.get().asFile, "dump", "badging", temporary.toString())
-            val owner = "package: name='io.calcifer.hibi.demo.phone' versionCode='${expectedVersionCode.get()}' "
+            val owner = "package: name='io.calcifer.hibi' versionCode='${expectedVersionCode.get()}' "
             check(metadata.lineSequence().any { it.startsWith(owner) } &&
                 metadata.lineSequence().none { it.trim() == "application-debuggable" }) {
                 "Signed release must be non-debuggable and match the owner application ID and requested version code."

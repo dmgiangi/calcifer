@@ -294,7 +294,7 @@ class HibiBrowserTest {
 
     private fun fixtureOnly() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("hibiIsolatedFixture") == "true")
-        check(app == "io.calcifer.hibi.demo.fixture")
+        check(app == "io.calcifer.hibi.fixture")
     }
 
     private fun fixtureCheck(result: String, checkOutcome: () -> Unit) {

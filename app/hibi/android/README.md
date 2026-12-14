@@ -2,9 +2,9 @@
 
 | Build type | Package | Use |
 | --- | --- | --- |
-| `release` | `io.calcifer.hibi.demo.phone` | Signed owner APK using the production HTTPS App Link and real services. |
-| `integration` | `io.calcifer.hibi.demo.fixture` | Instrumentation and Gradle verification on disposable Android 16 and 17 emulators. |
-| `design` | `io.calcifer.hibi.demo.design` | Standalone UI preview with in-memory data. |
+| `release` | `io.calcifer.hibi` | Owner-signed release for the distribution application ID. |
+| `integration` | `io.calcifer.hibi.fixture` | Instrumentation and Gradle verification on disposable Android 16 and 17 emulators. |
+| `design` | `io.calcifer.hibi.design` | Standalone UI preview with in-memory data. |
 
 ## Build and inspect
 
@@ -33,7 +33,7 @@ Use `adb devices -l` to identify the intended emulator or one owner-authorized p
 ```sh
 serial=emulator-5560   # Substitute the selected disposable emulator's serial.
 adb -s "$serial" install "$apk"
-adb -s "$serial" shell am start -n io.calcifer.hibi.demo.fixture/io.calcifer.hibi.demo.MainActivity
+adb -s "$serial" shell am start -n io.calcifer.hibi.fixture/io.calcifer.hibi.demo.MainActivity
 ```
 
 On an owner-approved phone, use the signed release APK instead. Long-press unused Home space, choose **Widgets**, find **Hibi**, and add its widget. It should show **Hello World** in English or **Ciao mondo** in Italian, using Android's resource selection, and open Hibi when tapped. Use `adb -s "$serial" install -r "$apk"` to install a higher-version APK with the same signer and application ID without removing the widget.
@@ -107,7 +107,7 @@ For repeat runs, follow the explicit install and widget steps above on an owner-
 
 [`signing/owner-keystore.sops.yaml`](signing/owner-keystore.sops.yaml) holds the new release keystore and its unlock password as SOPS + Age ciphertext. The file's `certificateSha256` is public metadata for the new signing baseline. The approved recipient is the repo's existing SOPS Age recipient; anyone who can decrypt this file can sign a Hibi release. Keep the Age private identity and decrypted material outside Git. Do not enable signing in ordinary test builds or expose signing inputs in logs, Gradle properties, or command arguments.
 
-For the first APK under the new certificate, use version code 4 or later. The owner-only v3 APK cannot be updated in place with this signature. A separately approved rollout must publish the new certificate fingerprint in Digital Asset Links and verify the existing HTTPS App Link on a fresh install. Later updates keep the new signing key and increase the version code.
+The first APK with the final ID `io.calcifer.hibi` installs alongside the legacy `io.calcifer.hibi.demo.phone` even when signed with the same owner certificate. Keep the old app available for account linkage. Do not install or publish a new-ID build with the legacy callback, or change production Digital Asset Links before the separately approved Google Sign-In acceptance. Local credentials, preferences and widget placements are not transferred. Later releases with `io.calcifer.hibi` can update it in place with the same signer and a higher version code.
 
 With an authorized SOPS identity, configured Android SDK, and the documented JDK, run from `app/hibi/android/`. Replace `4` with the intended version code for later releases. This Bash example keeps decoded material in a private temporary directory and removes it when the build exits:
 
@@ -153,7 +153,7 @@ Both choices apply immediately to Hibi’s native screens, dialogs, and system b
 
 ## Interactive design build
 
-In Android Studio, choose the **design** build variant of `app` and select your emulator or an authorized device. The single **Hibi Design** launcher entry (`io.calcifer.hibi.demo.design`) opens Shopping with two sample spaces and in-memory carts. No sign-in, server, certificate, browser setup, or USB forwarding is required. It is debuggable for Live Edit and installs separately from the signed owner APK. Edits are lost when the preview closes; invitation issuance and sharing are not supported.
+In Android Studio, choose the **design** build variant of `app` and select your emulator or an authorized device. The single **Hibi Design** launcher entry (`io.calcifer.hibi.design`) opens Shopping with two sample spaces and in-memory carts. No sign-in, server, certificate, browser setup, or USB forwarding is required. It is debuggable for Live Edit and installs separately from the signed owner APK. Edits are lost when the preview closes; invitation issuance and sharing are not supported.
 
 With an active space, open **Shopping** and use the lower-right **Actions** wheel to create a cart or add an item. The list expands one cart at a time without leaving Shopping. Long-press a cart or item for removal options; confirm explicitly before deleting an entire cart. The bottom-center **Sections** wheel changes sections independently.
 
