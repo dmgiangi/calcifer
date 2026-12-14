@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: web
+namePrefix: calcifer-studio-
+resources:
+  - ../public-site-base
+images:
+  - name: public-site-image
+    newName: ghcr.io/dmgiangi/calcifer-studio
+    digest: sha256:35d6b5c3a7ac0570380f94cbd6586335ad910a28fa159acd66b7de2ff7e91233
+labels:
+  - pairs:
+      app.kubernetes.io/name: calcifer-studio
+    includeSelectors: true
+    includeTemplates: true

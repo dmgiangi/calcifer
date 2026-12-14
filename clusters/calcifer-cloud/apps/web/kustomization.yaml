@@ -5,3 +5,6 @@ resources:
   - edge-proxies/home-assistant
   - edge-proxies/zigbee2mqtt
   - public-sites
+  - calcifer-studio
+  - hibi-website
+  - website-network-policy.yaml
