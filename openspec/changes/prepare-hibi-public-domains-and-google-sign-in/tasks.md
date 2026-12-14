@@ -3,7 +3,7 @@
 ## 1. Domains and public sites
 
 - [x] 1.1 Prepare the Cloud and Home Homepage overlay changes and exact OIDC redirect transition. Render both overlays and test TLS, dashboard redirects, host allowlists, and public versus LAN DNS on the operator-approved production hostname; keep the old certificate name and callback during the transition.
-- [ ] 1.2 Build the two lightweight static public sites and the Hibi support/privacy pages. Review the notice against actual data handling and verify anonymous HTTPS access, mobile layout, keyboard access, and that neither site exposes private services or an unavailable Play listing.
+- [ ] 1.2 Build and deploy the two lightweight static public sites from independent container modules at `app/calcifer-studio/` and `app/hibi/website/`, including the Hibi support/privacy pages. Review the notice against actual data handling and verify anonymous HTTPS access, mobile layout, keyboard access, and that neither site exposes private services or an unavailable Play listing.
 - [ ] 1.3 Prepare the Cloud-only API origin and assetlinks split. Check separate DNS/TLS, existing API authorization, exact catalog/localization responses, and explicit rejection for retired callback/API paths and private probes in the rendered final route set.
 
 ## 2. Google and application sessions
@@ -21,7 +21,7 @@
 
 ## 4. Operator-approved rollout and handoff
 
-- [ ] 4.1 After approval, stage and validate the new dashboard hostname and callback from LAN and WAN. Only then move the apex override and publish the sites; confirm the apex is public from both networks and the private dashboard still logs in through Calcifer.
+- [x] 4.1 After approval, stage and validate the new dashboard hostname and callback from LAN and WAN. Only then move the apex override and publish the sites; confirm the apex is public from both networks and the private dashboard still logs in through Calcifer.
 - [ ] 4.2 After a verified isolated backup/restore and separate migration/device approval, perform the bounded production identity linkage and owner APK update. Confirm real Google login, the same existing account and Shopping data, normal TLS, the catalog and session restoration on the owner phone, without recording private data.
 - [ ] 4.3 After successful owner acceptance, retire old Hibi API routes, browser callback, linking path, Hibi Calcifer client and legacy trust. Verify old requests fail without redirect, the new API and catalog remain live, Homepage and other issuer clients still work, and rollback boundaries are recorded. Stop if verified account continuity is missing.
 - [ ] 4.4 Document the remaining Play prerequisites separately: appropriate Data safety answers, review access, verified data/account deletion requirements and future Play App Signing/Test Track decisions. Verify no bundle, store listing, tester track or publication has been submitted by this change.
