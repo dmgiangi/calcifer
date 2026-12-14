@@ -1,0 +1,5 @@
+FROM haproxy:3.4-alpine@sha256:8aa6458a9d22a8364a2d2ee9ce93de0cc4a2789e3cf63f0b44adc972863724d7
+COPY haproxy.cfg studio.html site.css /site/
+EXPOSE 8080
+USER 99:99
+CMD ["-W", "-db", "-f", "/site/haproxy.cfg"]
