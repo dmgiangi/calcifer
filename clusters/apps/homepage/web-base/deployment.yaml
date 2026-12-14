@@ -46,11 +46,11 @@ spec:
                 fieldRef:
                   fieldPath: status.podIP
             - name: HOMEPAGE_ALLOWED_HOSTS
-              value: "$(MY_POD_IP):3000,calcifer.tech,calcifer.tech:443"
+              value: "$(MY_POD_IP):3000,calcifer.tech,calcifer.tech:443,dashboard.calcifer.tech,dashboard.calcifer.tech:443"
             - name: HOMEPAGE_AUTH_ENABLED
               value: "true"
             - name: HOMEPAGE_EXTERNAL_URL
-              value: https://calcifer.tech
+              value: https://dashboard.calcifer.tech
             - name: HOMEPAGE_OIDC_ISSUER
               value: https://auth.calcifer.tech
             - name: HOMEPAGE_OIDC_CLIENT_ID
