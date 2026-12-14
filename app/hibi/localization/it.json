@@ -1,7 +1,7 @@
 {
   "locale": "it",
   "schemaVersion": 1,
-  "revision": 8,
+  "revision": 10,
   "messages": {
     "appearance.device_only": "Vale per Hibi solo su questo dispositivo.",
     "appearance.forest": "Bosco",
@@ -149,6 +149,7 @@
     "shopping.selected_cart": "Carrello: {cart}",
     "shopping.step": "{step} di 2",
     "shopping.swipe_keep_dragging": "Continua a scorrere",
+    "shopping.swipe_release_to_confirm_cart": "Rilascia per eliminare",
     "shopping.swipe_release_to_delete": "Rilascia per eliminare",
     "shopping.updating": "Aggiornamento della spesa…",
     "shopping.use_typed_name": "Usa «{name}»",
