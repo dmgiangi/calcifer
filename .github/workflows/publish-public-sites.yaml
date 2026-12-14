@@ -2,6 +2,12 @@ name: Publish public site images
 
 on:
   workflow_dispatch:
+    inputs:
+      site:
+        description: Public site images to publish
+        type: choice
+        default: all
+        options: [all, hibi-website]
 
 concurrency:
   group: publish-public-sites-${{ github.ref }}
@@ -18,14 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - site: calcifer-studio
-            context: app/homepage
-          - site: hibi-website
-            context: app/hibi/website
+        site: ${{ fromJSON(inputs.site == 'hibi-website' && '["hibi-website"]' || '["calcifer-studio","hibi-website"]') }}
     env:
       SITE: ${{ matrix.site }}
-      CONTEXT: ${{ matrix.context }}
+      CONTEXT: ${{ matrix.site == 'hibi-website' && 'app/hibi/website' || 'app/homepage' }}
     steps:
       - uses: actions/checkout@v7
         with:
