@@ -17,7 +17,6 @@ spec:
   entryPoints: [websecure]
   routes:
     # The entire apex belongs to the public site, including its 404 responses.
-    # Keep precedence over the temporary Homepage apex alias during cutover.
     - kind: Rule
       match: Host(`calcifer.tech`)
       priority: 1000

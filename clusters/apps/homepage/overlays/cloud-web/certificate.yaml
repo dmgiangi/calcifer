@@ -9,5 +9,4 @@ spec:
     name: letsencrypt-production-azure
     kind: ClusterIssuer
   dnsNames:
-    - calcifer.tech
     - dashboard.calcifer.tech
