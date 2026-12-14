@@ -4,3 +4,4 @@ resources:
   - ../../../apps/homepage/overlays/cloud-web
   - edge-proxies/home-assistant
   - edge-proxies/zigbee2mqtt
+  - public-sites
