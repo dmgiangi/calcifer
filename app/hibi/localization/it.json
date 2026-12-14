@@ -1,7 +1,7 @@
 {
   "locale": "it",
   "schemaVersion": 1,
-  "revision": 7,
+  "revision": 8,
   "messages": {
     "appearance.device_only": "Vale per Hibi solo su questo dispositivo.",
     "appearance.forest": "Bosco",
@@ -148,6 +148,8 @@
     "shopping.refresh": "Aggiorna la spesa",
     "shopping.selected_cart": "Carrello: {cart}",
     "shopping.step": "{step} di 2",
+    "shopping.swipe_keep_dragging": "Continua a scorrere",
+    "shopping.swipe_release_to_delete": "Rilascia per eliminare",
     "shopping.updating": "Aggiornamento della spesa…",
     "shopping.use_typed_name": "Usa «{name}»",
     "shopping.validation.control_characters": "Rimuovi le interruzioni di riga e gli altri caratteri di controllo.",

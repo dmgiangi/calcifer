@@ -22,6 +22,11 @@ Shopping SHALL expose an Actions control separate from Sections, offering only *
 - **WHEN** a member completes a deliberate swipe to the right on an item row
 - **THEN** Hibi SHALL send a deletion request for that item on release, show no confirmation, and remove the row after the request succeeds
 
+#### Scenario: Preview or cancel an item removal before release
+- **WHEN** a member drags an item row to the right
+- **THEN** the row SHALL move with the finger by a bounded distance and show a subtle tint and a localized hint, and at the deletion threshold SHALL show a trash icon and a localized release-to-delete hint without sending a request
+- **AND** if the member moves back below the threshold before release or the gesture is cancelled, deletion SHALL be disarmed; the row SHALL return to its normal position and appearance without a request if the gesture ends below the threshold or is cancelled
+
 #### Scenario: Long press a cart
 - **WHEN** a member long-presses a cart header
 - **THEN** Hibi SHALL NOT open a removal menu or deletion confirmation

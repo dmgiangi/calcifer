@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,6 +62,7 @@ internal fun HibiButton(
         contentAlignment = Alignment.CenterStart,
     ) {
         val foreground = when {
+            inDialog && variant == HibiButtonVariant.Tonal -> hibiTonalDialogForeground(colors, enabled)
             !enabled -> colors.muted
             variant.filled -> if (variant.destructive) colors.onDanger else colors.onSolid
             variant.destructive -> colors.danger
@@ -95,6 +97,9 @@ internal fun Modifier.hibiButtonSurface(
     colors: ShellColors, variant: HibiButtonVariant = HibiButtonVariant.Secondary,
     enabled: Boolean = true, selected: Boolean? = null, role: Role = Role.Button, onClick: () -> Unit,
 ): Modifier {
+    val inDialog = LocalHibiDialogStyle.current
+    val tonalDialog = inDialog && variant == HibiButtonVariant.Tonal
+    val shape = if (inDialog) hibiDialogControlShape else RectangleShape
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val pressed by source.collectIsPressedAsState()
@@ -104,6 +109,7 @@ internal fun Modifier.hibiButtonSurface(
     val fill = when {
         solid && pressed -> lerp(solidFill, focusColor, 0.12f)
         solid -> solidFill
+        tonalDialog -> colors.tint
         variant == HibiButtonVariant.Tonal -> if (enabled && pressed) lerp(colors.tint, focusColor, 0.12f) else colors.tint
         selected == true || variant.filled || (enabled && pressed) -> colors.tint
         else -> Color.Transparent
@@ -114,14 +120,22 @@ internal fun Modifier.hibiButtonSurface(
         selected == true -> colors.detail
         else -> colors.line
     }
+    val outlineWidth = when {
+        tonalDialog && focused && pressed -> 3.dp
+        focused -> 2.dp
+        tonalDialog && enabled && pressed -> 1.dp
+        else -> 0.dp
+    }
+    val outlineColor = if (tonalDialog && !focused) colors.detail else focusColor
     return sizeIn(minWidth = hibiMinTouchTarget, minHeight = hibiMinTouchTarget)
+        .hibiButtonTarget(source, role, enabled, selected, onClick)
+        .then(if (inDialog) Modifier.clip(shape) else Modifier)
         .background(fill)
         .drawBehind {
             val thickness = (if (solid) 2.dp else 1.dp).roundToPx().coerceAtLeast(1).toFloat()
             drawRect(rule, topLeft = Offset(0f, size.height - thickness), size = Size(size.width, thickness))
         }
-        .then(if (focused) Modifier.border(2.dp, focusColor, RectangleShape) else Modifier)
-        .hibiButtonTarget(source, role, enabled, selected, onClick)
+        .then(if (outlineWidth > 0.dp) Modifier.border(outlineWidth, outlineColor, shape) else Modifier)
 }
 
 /** Share tap/selection semantics with icon controls while leaving their sizing and graphics local. */
@@ -133,6 +147,9 @@ internal fun Modifier.hibiButtonTarget(
 } else {
     selectable(selected, source, indication = null, enabled = enabled, role = role, onClick = onClick)
 }
+
+internal fun hibiTonalDialogForeground(colors: ShellColors, enabled: Boolean): Color =
+    if (enabled) colors.muted else colors.muted.copy(alpha = 0.58f)
 
 internal fun hibiControlText(color: Color) = TextStyle(color = color, fontSize = 14.sp,
     lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)

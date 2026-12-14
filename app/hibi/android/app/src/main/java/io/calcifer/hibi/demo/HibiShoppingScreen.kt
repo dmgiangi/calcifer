@@ -1,5 +1,8 @@
 package io.calcifer.hibi.demo
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,10 +42,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +71,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -78,6 +87,8 @@ private val shoppingCartIconSize = 32.dp
 private val shoppingCartHeaderGap = 12.dp
 private val shoppingItemInset = 16.dp
 private val shoppingQuantityGap = 8.dp
+private val shoppingSwipeThreshold = 48.dp
+private val shoppingSwipeMaxReveal = 52.dp
 
 // Remembered inside the current section, authenticated session, and verified space.
 internal class HibiShoppingUi {
@@ -258,16 +269,26 @@ private fun CartListHeading(colors: ShellColors) {
 }
 
 @Composable
-private fun Modifier.onRightSwipe(onSwipeRight: () -> Unit): Modifier {
+private fun Modifier.onRightSwipe(
+    onSwipeRight: () -> Unit, onDistanceChanged: (Dp) -> Unit = {},
+): Modifier {
     val action by rememberUpdatedState(onSwipeRight)
+    val reportDistance by rememberUpdatedState(onDistanceChanged)
     return pointerInput(Unit) {
-        val threshold = 48.dp.toPx()
         var drag = 0f
+        // Keep the net distance uncapped so reversing below the threshold disarms deletion.
         // Horizontal touch slop leaves vertical scroll and pull-to-refresh to the list.
         detectHorizontalDragGestures(
             onDragStart = { drag = 0f },
-            onDragEnd = { if (drag >= threshold) action() },
-            onHorizontalDrag = { _, amount -> drag += amount },
+            onDragEnd = {
+                reportDistance(0.dp)
+                if (drag >= shoppingSwipeThreshold.toPx()) action()
+            },
+            onDragCancel = { reportDistance(0.dp) },
+            onHorizontalDrag = { _, amount ->
+                drag += amount
+                reportDistance(drag.coerceAtLeast(0f).toDp())
+            },
         )
     }
 }
@@ -315,44 +336,88 @@ private fun CartItemRow(
     item: HibiShoppingItem, product: ShoppingCatalogProduct?, colors: ShellColors, quantityMaxWidth: Dp,
     canDelete: Boolean, onSwipeRight: () -> Unit,
 ) {
-    val dotBaselineOffset = with(LocalDensity.current) { 4.sp.toPx().roundToInt() }
-    val swipe = if (canDelete) Modifier.onRightSwipe(onSwipeRight) else Modifier
-    Column(
+    var distance by remember(canDelete) { mutableStateOf(0.dp) }
+    val dragging = distance > 0.dp
+    val armed = distance >= shoppingSwipeThreshold
+    val reveal by animateDpAsState(
+        distance.coerceAtMost(shoppingSwipeMaxReveal),
+        animationSpec = if (dragging) snap() else tween(durationMillis = 150),
+        label = "shoppingItemSwipeReveal",
+    )
+    val swipe = if (canDelete) Modifier.onRightSwipe(onSwipeRight) { distance = it } else Modifier
+    val hint = when {
+        armed -> hibiText("shopping.swipe_release_to_delete")
+        dragging -> hibiText("shopping.swipe_keep_dragging")
+        else -> null
+    }
+    val rowColor = if (reveal > 0.dp) {
+        lerp(colors.canvas, colors.danger, if (armed) 0.15f else 0.08f)
+    } else Color.Transparent
+    val shape = RoundedCornerShape(6.dp)
+    Box(
         Modifier.fillMaxWidth().testTag("hibi-shopping-item-${item.id}")
             .semantics(mergeDescendants = true) {}
-            .then(swipe)
-            .heightIn(min = hibiMinTouchTarget).padding(start = shoppingItemInset, top = 10.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            .then(swipe).clip(shape)
+            .background(if (reveal == 0.dp) Color.Transparent else if (armed) colors.danger else colors.tint),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(shoppingQuantityGap)) {
-            Row(Modifier.weight(1f).alignBy(FirstBaseline), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val icon = product?.icon
-                if (icon == null) {
-                    Spacer(Modifier.alignBy { it.measuredHeight + dotBaselineOffset }.size(4.dp)
-                        .background(colors.detail.copy(alpha = 0.5f), CircleShape))
-                } else {
-                    ShoppingProductIcon(icon, colors.detail,
-                        Modifier.alignBy { it.measuredHeight * 3 / 4 }.size(24.dp).testTag("hibi-shopping-item-icon-${item.id}"))
+        if (reveal >= 20.dp) {
+            Box(Modifier.align(AbsoluteAlignment.CenterLeft).width(reveal), contentAlignment = Alignment.Center) {
+                Glyph(Modifier.size(20.dp).then(
+                    if (armed) Modifier.testTag("hibi-shopping-item-swipe-trash") else Modifier,
+                )) {
+                    if (armed) {
+                        val color = colors.onDanger
+                        glyphPath(color, 4f, 7f, 20f, 7f)
+                        glyphPath(color, 9f, 7f, 9f, 4f, 15f, 4f, 15f, 7f)
+                        glyphPath(color, 6.5f, 7f, 7.5f, 20f, 16.5f, 20f, 17.5f, 7f)
+                        glyphPath(color, 10f, 10.5f, 10f, 16.5f)
+                        glyphPath(color, 14f, 10.5f, 14f, 16.5f)
+                    } else glyphPath(colors.detail, 5f, 12f, 19f, 12f, 13f, 6f, 19f, 12f, 13f, 18f)
                 }
-                Column(Modifier.weight(1f).alignBy(FirstBaseline)) {
-                    BasicText(product?.name ?: item.name,
-                        style = TextStyle(color = colors.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium))
-                    if (product != null && product.name != item.name) {
-                        BasicText(hibiText("shopping.original_name", "name" to item.name), style = detailStyle(colors.muted))
-                    }
-                }
-            }
-            item.quantity?.let { quantity ->
-                BasicText(quantity, Modifier.widthIn(max = quantityMaxWidth).alignByBaseline(),
-                    detailStyle(colors.muted).copy(textAlign = TextAlign.End))
             }
         }
-        item.note?.let { note ->
-            Row(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(1.dp).height(13.dp).background(colors.solid))
-                BasicText(note, style = detailStyle(colors.detail))
+        CartItemContent(item, product, colors, quantityMaxWidth, hint, if (armed) colors.danger else colors.muted,
+            Modifier.fillMaxWidth().absolutePadding(left = reveal).background(rowColor, shape))
+    }
+}
+
+@Composable
+private fun CartItemContent(
+    item: HibiShoppingItem, product: ShoppingCatalogProduct?, colors: ShellColors, quantityMaxWidth: Dp,
+    swipeHint: String?, hintColor: Color, modifier: Modifier,
+) {
+    val markerBaselineOffset = with(LocalDensity.current) { 5.sp.toPx().roundToInt() }
+    Row(
+        modifier.heightIn(min = hibiMinTouchTarget).padding(start = shoppingItemInset, top = 10.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(shoppingQuantityGap),
+    ) {
+        Box(
+            Modifier.alignBy { it.measuredHeight / 2 + markerBaselineOffset }.size(28.dp)
+                .testTag("hibi-shopping-item-marker-${item.id}"),
+            contentAlignment = Alignment.Center,
+        ) {
+            val icon = product?.icon
+            if (icon == null) Spacer(Modifier.size(4.dp).background(colors.muted, CircleShape))
+            else ShoppingProductIcon(icon, colors.muted, Modifier.fillMaxSize().testTag("hibi-shopping-item-icon-${item.id}"))
+        }
+        Column(Modifier.weight(1f).alignBy(FirstBaseline), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(product?.name ?: item.name,
+                style = TextStyle(color = colors.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium))
+            if (product != null && product.name != item.name) {
+                BasicText(hibiText("shopping.original_name", "name" to item.name), style = detailStyle(colors.muted))
             }
+            item.note?.let { note ->
+                BasicText(note, Modifier.drawBehind {
+                    val inset = 4.dp.toPx()
+                    val x = if (layoutDirection == LayoutDirection.Ltr) -inset else size.width + inset
+                    drawLine(colors.solid, Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), 1.dp.toPx())
+                }, style = detailStyle(colors.muted))
+            }
+            if (swipeHint != null) BasicText(swipeHint, style = detailStyle(hintColor).copy(fontWeight = FontWeight.SemiBold))
+        }
+        item.quantity?.let { quantity ->
+            BasicText(quantity, Modifier.widthIn(max = quantityMaxWidth).alignByBaseline(),
+                detailStyle(colors.muted).copy(textAlign = TextAlign.End))
         }
     }
 }
@@ -543,7 +608,8 @@ private fun ShoppingNameStep(draft: ShoppingItemDraft, enabled: Boolean, colors:
     val iconSize = 52.dp
     val iconGap = 4.dp
     val inset = 8.dp
-    val labelStyle = hibiControlText(if (enabled) colors.ink else colors.muted).copy(textAlign = TextAlign.Center)
+    val foreground = hibiTonalDialogForeground(colors, enabled)
+    val labelStyle = hibiControlText(foreground).copy(textAlign = TextAlign.Center)
     val labelAutoSize = remember(labelStyle.fontSize) {
         TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = labelStyle.fontSize)
     }
@@ -580,7 +646,7 @@ private fun ShoppingNameStep(draft: ShoppingItemDraft, enabled: Boolean, colors:
                     val icon = if (product == null) shoppingManualIcon else product.icon
                     val iconModifier = Modifier.size(iconSize)
                     if (icon == null) Spacer(iconModifier)
-                    else ShoppingProductIcon(icon, if (enabled) colors.detail else colors.muted, iconModifier.testTag("$tag-icon"))
+                    else ShoppingProductIcon(icon, foreground, iconModifier.testTag("$tag-icon"))
                     BasicText(label, style = labelStyle, softWrap = false, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, autoSize = labelAutoSize)
                 }

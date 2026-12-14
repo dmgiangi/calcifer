@@ -43,9 +43,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -273,6 +275,8 @@ internal fun HibiStatus(
 }
 
 internal val LocalHibiDialogStyle = staticCompositionLocalOf { false }
+private val hibiDialogShape = RoundedCornerShape(10.dp)
+internal val hibiDialogControlShape = RoundedCornerShape(6.dp)
 
 internal data class HibiDialogAction(
     val label: String, val tag: String? = null, val enabled: Boolean = true,
@@ -362,7 +366,10 @@ internal fun HibiDialogSurface(
             onRefresh = refresh.onRefresh,
         )
         Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().background(colors.canvas)
+            Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                // Compose Dialog already reserves space for a custom shadow without changing hit bounds.
+                .dropShadow(hibiDialogShape, Shadow(radius = 8.dp, offset = DpOffset(0.dp, 4.dp), alpha = 0.28f))
+                .clip(hibiDialogShape).background(colors.canvas)
                 .semantics { paneTitle = title }.then(pull).verticalScroll(scroll)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -392,7 +399,8 @@ internal fun HibiField(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
-    val shape = if (LocalHibiDialogStyle.current) RectangleShape else RoundedCornerShape(8.dp)
+    val inDialog = LocalHibiDialogStyle.current
+    val shape = if (inDialog) hibiDialogControlShape else RoundedCornerShape(8.dp)
     Column {
         BasicText(label, Modifier.padding(bottom = 6.dp).clearAndSetSemantics { },
             TextStyle(color = colors.ink, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium))
@@ -402,14 +410,16 @@ internal fun HibiField(
             keyboardOptions = keyboardOptions, visualTransformation = visualTransformation,
             textStyle = TextStyle(color = colors.ink, fontSize = 16.sp, lineHeight = 22.sp),
             cursorBrush = SolidColor(colors.solid), interactionSource = interactions,
-            modifier = Modifier.fillMaxWidth().heightIn(min = hibiMinTouchTarget).clip(shape)
-                .background(if (enabled) colors.paper else colors.tint)
+            modifier = Modifier.fillMaxWidth().heightIn(min = hibiMinTouchTarget)
+                .then(if (inDialog) Modifier else Modifier.clip(shape))
+                .background(if (enabled) colors.paper else colors.tint, shape)
                 .border(if (focused) 2.dp else 1.dp,
                     if (validation != null) colors.danger else if (focused) colors.detail else colors.line, shape)
                 .testTag(tag).semantics {
                     contentDescription = label
                     if (validation != null) error(validation)
-                }.padding(12.dp),
+                },
+            decorationBox = { innerField -> Box(Modifier.padding(12.dp)) { innerField() } },
         )
         validation?.let { HibiStatus(it, colors, Modifier.padding(top = 4.dp), isError = true) }
     }

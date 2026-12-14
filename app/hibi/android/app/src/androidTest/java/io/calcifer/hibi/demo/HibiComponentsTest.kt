@@ -1,5 +1,6 @@
 package io.calcifer.hibi.demo
 
+import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,24 +21,31 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -55,12 +63,13 @@ import org.junit.runner.RunWith
 class HibiComponentsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    private fun ratio(foreground: Color, background: Color): Float {
+        val fg = foreground.luminance()
+        val bg = background.luminance()
+        return (maxOf(fg, bg) + 0.05f) / (minOf(fg, bg) + 0.05f)
+    }
+
     @Test fun themeTokensKeepActionAndTextContrastInBothSystemModes() {
-        fun ratio(foreground: Color, background: Color): Float {
-            val fg = foreground.luminance()
-            val bg = background.luminance()
-            return (maxOf(fg, bg) + 0.05f) / (minOf(fg, bg) + 0.05f)
-        }
         assertEquals(
             listOf("terra", "forest", "sun", "mercury", "venus", "moon", "mars", "jupiter", "saturn", "uranus", "neptune"),
             hibiThemes.map(HibiTheme::id),
@@ -89,6 +98,54 @@ class HibiComponentsTest {
         }
         assertTrue(ForestTheme.light.solid != ForestTheme.light.danger)
         assertTrue(ForestTheme.dark.solid != ForestTheme.dark.danger)
+    }
+
+    @Test fun tonalDialogControlsKeepContrastAndGiveDifferentPressAndFocusFeedbackInEveryPalette() {
+        val colors = mutableStateOf(TerraTheme.light)
+        val focus = FocusRequester()
+        var clicked = 0
+        compose.runOnIdle {
+            compose.activity.setContent {
+                CompositionLocalProvider(LocalHibiDialogStyle provides true) {
+                    Column(Modifier.windowInsetsPadding(WindowInsets.safeContent).width(220.dp).background(colors.value.canvas)) {
+                        HibiButton("Tonal", colors.value, Modifier.testTag("tonal"), variant = HibiButtonVariant.Tonal) { clicked++ }
+                        HibiButton("Disabled", colors.value, Modifier.testTag("disabled"), variant = HibiButtonVariant.Tonal,
+                            enabled = false) { clicked++ }
+                        HibiButton("Other", colors.value, Modifier.focusRequester(focus)) {}
+                    }
+                }
+            }
+        }
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val tonal = compose.onNodeWithTag("tonal")
+        val disabled = compose.onNodeWithTag("disabled").assertIsNotEnabled()
+        disabled.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(0, clicked) }
+
+        for (theme in hibiThemes) for (dark in listOf(false, true)) {
+            val palette = theme.colors(dark)
+            compose.runOnIdle { colors.value = palette; focus.requestFocus() }
+            val ink = hibiTonalDialogForeground(palette, enabled = true)
+            assertEquals(palette.muted, ink)
+            assertTrue("${theme.id}/$dark: enabled label and icon", ratio(ink, palette.tint) >= 4.5f)
+            assertTrue(hibiTonalDialogForeground(palette, enabled = false).alpha < ink.alpha)
+            fun bordersAndFill(stroke: Color) {
+                val pixels = tonal.captureToImage().toPixelMap()
+                assertEquals(stroke, pixels[pixels.width / 2, 0])
+                assertEquals(palette.tint, pixels[pixels.width - 20, pixels.height / 2])
+            }
+            bordersAndFill(palette.tint)
+            tonal.performTouchInput { down(center) }
+            bordersAndFill(palette.detail)
+            assertTrue(ratio(palette.detail, palette.tint) >= 3f)
+            tonal.performTouchInput { cancel() }
+            device.pressKeyCode(KeyEvent.KEYCODE_TAB)
+            tonal.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            bordersAndFill(palette.ink)
+            assertTrue(ratio(palette.ink, palette.tint) >= 3f)
+            assertTrue(ratio(palette.ink, palette.canvas) >= 3f)
+        }
+        compose.runOnIdle { assertEquals(0, clicked) }
     }
 
     @Test fun sharedButtonHonorsDisabledAndSelectedStates() {
@@ -137,7 +194,7 @@ class HibiComponentsTest {
         compose.runOnIdle { assertEquals(listOf("choice", "command"), actions) }
     }
 
-    @Test fun labelledActionsShareTheirBottomRuleInAndOutOfDialogs() {
+    @Test fun dialogControlsRoundTheirCornersButKeepTheirBoundsAndFeedback() {
         lateinit var palette: ShellColors
         compose.runOnIdle {
             compose.activity.setContent {
@@ -147,22 +204,76 @@ class HibiComponentsTest {
                     HibiButton("Retry", colors, Modifier.width(112.dp).testTag("retry"), variant = HibiButtonVariant.Quiet) { }
                     HibiButton("New space", colors, Modifier.width(160.dp).testTag("space")) { }
                     CompositionLocalProvider(LocalHibiDialogStyle provides true) {
+                        HibiField("Name", "rounded-field", "", {}, colors)
                         HibiDialogActions(colors, "Cancel", true, {}, HibiDialogAction("Add item", "confirm") { })
                     }
                 }
             }
         }
-        for (tag in listOf("retry", "space", "hibi-dialog-dismiss")) {
+        for (tag in listOf("retry", "space")) {
             val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
-            val x = pixels.width - 8
-            assertEquals(palette.canvas, pixels[x, 2])
-            assertEquals(palette.canvas, pixels[x, pixels.height / 2])
-            assertEquals(palette.line, pixels[x, pixels.height - 1])
+            assertEquals(palette.line, pixels[0, pixels.height - 1])
         }
-        val primary = compose.onNodeWithTag("confirm").captureToImage().toPixelMap()
-        val x = primary.width - 8
-        assertEquals(palette.solid, primary[x, primary.height / 2])
-        assertTrue(primary[x, primary.height - 1] != palette.solid)
+        val minTouch = with(compose.density) { 48.dp.roundToPx() }
+        for (tag in listOf("rounded-field", "hibi-dialog-dismiss", "confirm")) {
+            val node = compose.onNodeWithTag(tag)
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag has at least a 48 dp touch target: $bounds", bounds.width >= minTouch - 1 && bounds.height >= minTouch - 1)
+            val pixels = node.captureToImage().toPixelMap()
+            assertEquals(palette.canvas, pixels[0, 0])
+            assertEquals(palette.canvas, pixels[0, pixels.height - 1])
+        }
+        val cancel = compose.onNodeWithTag("hibi-dialog-dismiss").captureToImage().toPixelMap()
+        assertEquals(palette.line, cancel[cancel.width / 2, cancel.height - 1])
+        val primary = compose.onNodeWithTag("confirm")
+        primary.performTouchInput { down(center) }
+        val pressed = primary.captureToImage().toPixelMap()
+        assertEquals(palette.canvas, pressed[0, 0])
+        assertTrue(pressed[pressed.width / 2, 2] != palette.solid)
+        primary.performTouchInput { up() }
+
+        val field = compose.onNodeWithTag("rounded-field")
+        field.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val focused = field.captureToImage().toPixelMap()
+        assertEquals(palette.canvas, focused[0, 0])
+        assertEquals(palette.detail, focused[focused.width / 2, 0])
+    }
+
+    @Test fun dialogShadowFallsOffBelowTheRoundedSurfaceWithoutChangingOutsideDismissal() {
+        val dark = mutableStateOf(false)
+        val open = mutableStateOf(true)
+        compose.runOnIdle {
+            compose.activity.setContent {
+                val colors = TerraTheme.colors(dark.value)
+                Box(Modifier.fillMaxSize().background(colors.canvas))
+                if (open.value) HibiDialog("Shadow sample", colors, onDismiss = { open.value = false }) {
+                    BodyText("A short dialog to measure the window shadow.", colors)
+                }
+            }
+        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark.value = night; open.value = true }
+            val dialog = compose.onNode(isDialog()).assertIsDisplayed()
+            val coordinates = dialog.fetchSemanticsNode().layoutInfo.coordinates
+            val (origin, size) = compose.runOnIdle { coordinates.positionOnScreen() to coordinates.size }
+            val x = origin.x.toInt()
+            val y = origin.y.toInt()
+            val bottom = y + size.height
+            val center = x + size.width / 2
+            val close = with(compose.density) { 2.dp.roundToPx() }
+            val far = with(compose.density) { 24.dp.roundToPx() }
+            device.waitForIdle(2_000)
+            val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            fun light(px: Int, py: Int) = Color(image.getPixel(px, py)).luminance()
+            assertEquals(TerraTheme.colors(night).canvas.luminance(), light(center, y + close), 0.006f)
+            assertTrue(light(x + 1, y + 1) < light(center, y + close))
+            assertTrue("Shadow falls off below the surface (dark=$night)", light(center, bottom + close) < light(center, bottom + far))
+            assertTrue("Shadow is biased below the surface (dark=$night)", light(center, bottom + close) < light(center, y - close))
+            device.click(center, bottom + close)
+            dialog.assertDoesNotExist()
+        }
     }
 
     @Test fun dialogActionsStackWhenNarrowOrTextIsLarge() {
