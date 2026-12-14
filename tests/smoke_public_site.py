@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SITES = {
-    "calcifer-studio": ("app/calcifer-studio", "calcifer.tech", {"/": "studio.html"}),
+    "calcifer-studio": ("app/homepage", "calcifer.tech", {"/": "studio.html"}),
     "hibi-website": ("app/hibi/website", "hibi.calcifer.tech", {
         "/": "hibi.html", "/support": "support.html", "/privacy": "privacy.html",
     }),

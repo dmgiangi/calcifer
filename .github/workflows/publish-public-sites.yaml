@@ -20,7 +20,7 @@ jobs:
       matrix:
         include:
           - site: calcifer-studio
-            context: app/calcifer-studio
+            context: app/homepage
           - site: hibi-website
             context: app/hibi/website
     env:

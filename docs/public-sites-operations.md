@@ -1,6 +1,6 @@
 # Calcifer Studio and Hibi public sites
 
-`app/calcifer-studio/` owns `https://calcifer.tech/`. `app/hibi/website/` owns
+`app/homepage/` owns `https://calcifer.tech/`. `app/hibi/website/` owns
 `https://hibi.calcifer.tech/`, `/support`, and `/privacy`. Each module has its
 own Docker build context and read-only static server. They do not serve the
 private dashboard, the Hibi API, or Android Digital Asset Links. The existing
@@ -11,7 +11,7 @@ exact association route stays separate from the Hibi website container.
 Build the two modules independently from the repository root:
 
 ```sh
-docker build -t calcifer-studio:local app/calcifer-studio
+docker build -t calcifer-studio:local app/homepage
 python3 -B tests/smoke_public_site.py calcifer-studio calcifer-studio:local
 docker build -t hibi-website:local app/hibi/website
 python3 -B tests/smoke_public_site.py hibi-website hibi-website:local

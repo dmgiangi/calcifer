@@ -3,7 +3,7 @@
 ## 1. Domains and public sites
 
 - [x] 1.1 Prepare the Cloud and Home Homepage overlay changes and exact OIDC redirect transition. Render both overlays and test TLS, dashboard redirects, host allowlists, and public versus LAN DNS on the operator-approved production hostname; keep the old certificate name and callback during the transition.
-- [ ] 1.2 Build and deploy the two lightweight static public sites from independent container modules at `app/calcifer-studio/` and `app/hibi/website/`, including the Hibi support/privacy pages. Review the notice against actual data handling and verify anonymous HTTPS access, mobile layout, keyboard access, and that neither site exposes private services or an unavailable Play listing.
+- [ ] 1.2 Build and deploy the two lightweight static public sites from independent container modules at `app/homepage/` and `app/hibi/website/`, including the Hibi support/privacy pages. Review the notice against actual data handling and verify anonymous HTTPS access, mobile layout, keyboard access, and that neither site exposes private services or an unavailable Play listing.
 - [ ] 1.3 Prepare the Cloud-only API origin and assetlinks split. Check separate DNS/TLS, existing API authorization, exact catalog/localization responses, and explicit rejection for retired callback/API paths and private probes in the rendered final route set.
 
 ## 2. Google and application sessions

@@ -10,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "clusters/calcifer-cloud/apps/web"
 PAGES = {
-    "https://calcifer.tech/": ROOT / "app/calcifer-studio/studio.html",
+    "https://calcifer.tech/": ROOT / "app/homepage/studio.html",
     "https://hibi.calcifer.tech/": ROOT / "app/hibi/website/hibi.html",
     "https://hibi.calcifer.tech/support": ROOT / "app/hibi/website/support.html",
     "https://hibi.calcifer.tech/privacy": ROOT / "app/hibi/website/privacy.html",
