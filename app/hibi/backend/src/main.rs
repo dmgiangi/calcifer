@@ -18,6 +18,10 @@ use std::{collections::HashMap, env, ffi::OsStr, fs::File, io::Read, net::Ipv4Ad
 mod api;
 mod catalog;
 mod database;
+mod google_auth;
+mod google_keys;
+mod google_sessions;
+mod session_store;
 mod shopping_catalog;
 
 const AUDIENCE: &str = "hibi-api";
@@ -98,6 +102,14 @@ struct VerifiedLogin {
     issuer: String,
     subject: String,
     scope: String,
+    issued_at: u64,
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let mut values = headers.get_all(header::AUTHORIZATION).iter();
+    let (scheme, token) = values.next()?.to_str().ok()?.split_once(' ')?;
+    (values.next().is_none() && scheme.eq_ignore_ascii_case("Bearer") && !token.is_empty())
+        .then_some(token)
 }
 
 struct CalciferOidc {
@@ -160,11 +172,7 @@ impl CalciferOidc {
 
 impl LoginIdentityProvider for CalciferOidc {
     fn verify(&self, headers: &HeaderMap) -> Option<VerifiedLogin> {
-        let mut values = headers.get_all(header::AUTHORIZATION).iter();
-        let (scheme, jwt) = values.next()?.to_str().ok()?.split_once(' ')?;
-        if values.next().is_some() || !scheme.eq_ignore_ascii_case("Bearer") {
-            return None;
-        }
+        let jwt = bearer(headers)?;
         let header = decode_header(jwt).ok()?;
         if header.alg != Algorithm::RS256 || header.typ.as_deref() != Some("at+jwt") {
             return None;
@@ -179,6 +187,7 @@ impl LoginIdentityProvider for CalciferOidc {
             issuer: claims.iss,
             subject: claims.sub,
             scope: claims.scope,
+            issued_at: claims.iat,
         })
     }
 }
@@ -206,11 +215,17 @@ async fn time(
             )
                 .into_response()
         }
-        Some(_) => {
-            Json(json!({"timestamp": Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)}))
-                .into_response()
-        }
+        Some(_) => timestamp().into_response(),
     };
+    deprecate_time(&mut response);
+    response
+}
+
+fn timestamp() -> Json<Value> {
+    Json(json!({"timestamp": Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)}))
+}
+
+fn deprecate_time(response: &mut Response) {
     let headers = response.headers_mut();
     headers.insert(
         header::CACHE_CONTROL,
@@ -221,14 +236,15 @@ async fn time(
         "deprecation",
         header::HeaderValue::from_static("@1796601600"),
     );
-    response
 }
 
 fn app(identity: Arc<dyn LoginIdentityProvider>, assetlinks: Option<Bytes>) -> Router {
-    let mut router = Router::new()
-        .route(PATH, get(time))
-        // For local probes only; do not expose this route through public ingress.
-        .route("/healthz", get(|| async { StatusCode::NO_CONTENT }));
+    public_app(assetlinks).merge(Router::new().route(PATH, get(time)).with_state(identity))
+}
+
+fn public_app(assetlinks: Option<Bytes>) -> Router {
+    // For local probes only; do not expose this route through public ingress.
+    let mut router = Router::new().route("/healthz", get(|| async { StatusCode::NO_CONTENT }));
     if let Some(document) = assetlinks {
         router = router.route(
             ASSETLINKS_PATH,
@@ -243,7 +259,7 @@ fn app(identity: Arc<dyn LoginIdentityProvider>, assetlinks: Option<Bytes>) -> R
             }),
         );
     }
-    router.with_state(identity).merge(catalog::router())
+    router.merge(catalog::router())
 }
 
 fn bind_addr(configured: Option<&OsStr>) -> Result<Ipv4Addr, &'static str> {
@@ -256,35 +272,140 @@ fn bind_addr(configured: Option<&OsStr>) -> Result<Ipv4Addr, &'static str> {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if env::args_os().nth(1).is_some() {
-        return Err("usage: hibi-backend".into());
+fn load_jwks(path: &OsStr) -> Result<JwkSet, Box<dyn std::error::Error>> {
+    let mut input = Vec::new();
+    File::open(path)
+        .map_err(|_| "could not open configured JWKS")?
+        .take(65_537)
+        .read_to_end(&mut input)
+        .map_err(|_| "could not read configured JWKS")?;
+    if input.len() > 65_536 {
+        return Err("JWKS exceeds size limit".into());
     }
+    serde_json::from_slice(&input).map_err(|_| "invalid JWKS document".into())
+}
+
+fn legacy_identity() -> Result<Arc<dyn LoginIdentityProvider>, Box<dyn std::error::Error>> {
     let issuer = env::var("HIBI_ISSUER")?;
     let uri: Uri = issuer.parse().map_err(|_| "invalid issuer URL")?;
     if uri.scheme_str() != Some("https") || uri.host().is_none() || uri.query().is_some() {
         return Err("expected HTTPS issuer URL".into());
     }
     // Mount a trusted public issuer JWKS; never follow a token-supplied URL.
-    let mut input = Vec::new();
-    File::open(env::var_os("HIBI_JWKS_FILE").ok_or("missing HIBI_JWKS_FILE")?)?
-        .take(65_537)
-        .read_to_end(&mut input)?;
-    if input.len() > 65_536 {
-        return Err("JWKS exceeds size limit".into());
+    let jwks = load_jwks(&env::var_os("HIBI_JWKS_FILE").ok_or("missing HIBI_JWKS_FILE")?)?;
+    Ok(Arc::new(CalciferOidc::new(&issuer, jwks)?))
+}
+
+enum AuthMode {
+    Legacy(Arc<dyn LoginIdentityProvider>),
+    Google {
+        verifier: Arc<google_auth::GoogleVerifier>,
+        keys: google_keys::Config,
+        linking: Option<google_sessions::LinkWindow>,
+    },
+    #[cfg(feature = "android-test-fixture")]
+    GoogleFixture(Arc<google_auth::GoogleVerifier>),
+}
+
+#[cfg(feature = "android-test-fixture")]
+fn fixture_database(
+    bind: Ipv4Addr,
+    url: &str,
+) -> Result<sqlx::postgres::PgConnectOptions, &'static str> {
+    let options: sqlx::postgres::PgConnectOptions =
+        url.parse().map_err(|_| "invalid fixture database")?;
+    if bind != Ipv4Addr::LOCALHOST
+        || url.contains('?')
+        || options.get_host() != "127.0.0.1"
+        || options.get_database() != Some("hibi_google_fixture")
+        || options.get_socket().is_some()
+    {
+        return Err(
+            "Google fixture requires a loopback listener and the disposable hibi_google_fixture database",
+        );
     }
-    let jwks = serde_json::from_slice(&input).map_err(|_| "invalid JWKS document")?;
+    // Never use an address override inherited from PGHOSTADDR.
+    Ok(options.hostaddr(Ipv4Addr::LOCALHOST))
+}
+
+fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
+    match env::var("HIBI_AUTH_MODE").as_deref() {
+        Err(env::VarError::NotPresent) | Ok("legacy")
+            if env::var_os("HIBI_LINK_UNTIL").is_none() =>
+        {
+            Ok(AuthMode::Legacy(legacy_identity()?))
+        }
+        Ok("google") => {
+            let client_id = env::var("HIBI_GOOGLE_SERVER_CLIENT_ID")
+                .map_err(|_| "missing HIBI_GOOGLE_SERVER_CLIENT_ID")?;
+            let android_id = env::var("HIBI_GOOGLE_ANDROID_CLIENT_ID")
+                .map_err(|_| "missing HIBI_GOOGLE_ANDROID_CLIENT_ID")?;
+            let proxy =
+                env::var("HIBI_GOOGLE_KEYS_PROXY").map_err(|_| "missing HIBI_GOOGLE_KEYS_PROXY")?;
+            let linking = match env::var("HIBI_LINK_UNTIL") {
+                Err(env::VarError::NotPresent) => None,
+                value => {
+                    let expires_at = value
+                        .ok()
+                        .and_then(|time| time.parse::<u64>().ok())
+                        .ok_or("HIBI_LINK_UNTIL must be a Unix timestamp")?;
+                    let now = jsonwebtoken::get_current_timestamp();
+                    if !(now + 1..=now + 86_400).contains(&expires_at) {
+                        return Err("HIBI_LINK_UNTIL must be in the next 24 hours".into());
+                    }
+                    Some(google_sessions::LinkWindow {
+                        legacy: legacy_identity()?,
+                        expires_at,
+                    })
+                }
+            };
+            Ok(AuthMode::Google {
+                verifier: Arc::new(google_auth::GoogleVerifier::new(&client_id, &android_id)?),
+                keys: google_keys::Config::new(&proxy)?,
+                linking,
+            })
+        }
+        #[cfg(feature = "android-test-fixture")]
+        Ok("google-fixture") if env::var_os("HIBI_LINK_UNTIL").is_none() => {
+            let verifier = Arc::new(google_auth::GoogleVerifier::new(
+                "123456789-fixture-server.apps.googleusercontent.com",
+                "123456789-fixture-android.apps.googleusercontent.com",
+            )?);
+            let keys = env::var_os("HIBI_GOOGLE_FIXTURE_JWKS_FILE")
+                .ok_or("missing HIBI_GOOGLE_FIXTURE_JWKS_FILE")?;
+            verifier.set_keys(
+                load_jwks(&keys)?,
+                jsonwebtoken::get_current_timestamp() + 3600,
+            )?;
+            Ok(AuthMode::GoogleFixture(verifier))
+        }
+        _ => Err("invalid HIBI_AUTH_MODE or unsupported linking configuration".into()),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if env::args_os().nth(1).is_some() {
+        return Err("usage: hibi-backend".into());
+    }
     let port: u16 = env::var("HIBI_PORT")
         .unwrap_or_else(|_| "8081".into())
         .parse()?;
     // Mount a trusted public statement list; read it only at startup.
     let assetlinks = load_assetlinks(env::var_os("HIBI_ASSETLINKS_FILE").as_deref())?;
-    let identity = Arc::new(CalciferOidc::new(&issuer, jwks)?);
+    let auth = auth_mode()?;
     let bind = bind_addr(env::var_os("HIBI_BIND_ADDR").as_deref())?;
     // No HTTP listener is opened until PostgreSQL is reachable and its schema is ready.
     let database_url = env::var("HIBI_DATABASE_URL").map_err(|_| "missing HIBI_DATABASE_URL")?;
-    let pool = database::connect(&database_url).await?;
+    let pool = match &auth {
+        #[cfg(feature = "android-test-fixture")]
+        AuthMode::GoogleFixture(_) => {
+            let pool = database::open(fixture_database(bind, &database_url)?).await?;
+            database::migrate(&pool).await?;
+            pool
+        }
+        _ => database::connect(&database_url).await?,
+    };
     // Reserve the port before changing the catalog registry, but do not listen until
     // the verified package has reconciled successfully.
     let socket = tokio::net::TcpSocket::new_v4()?;
@@ -296,9 +417,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => None,
     };
     let listener = socket.listen(1024)?;
-    let router = app(identity.clone(), assetlinks)
-        .merge(api::router(identity, pool.clone()))
-        .merge(shopping_catalog::router(pool, objects));
+    let router = match auth {
+        AuthMode::Legacy(identity) => {
+            app(identity.clone(), assetlinks).merge(api::router(identity, pool.clone()))
+        }
+        AuthMode::Google {
+            verifier,
+            keys,
+            linking,
+        } => {
+            google_keys::start(verifier.clone(), keys)?;
+            public_app(assetlinks)
+                .merge(api::session_router(pool.clone()))
+                .merge(google_sessions::router(pool.clone(), verifier, linking))
+        }
+        #[cfg(feature = "android-test-fixture")]
+        AuthMode::GoogleFixture(verifier) => public_app(None)
+            .merge(api::session_router(pool.clone()))
+            .merge(google_sessions::router(pool.clone(), verifier, None)),
+    }
+    .merge(shopping_catalog::router(pool, objects));
     axum::serve(listener, router).await?;
     Ok(())
 }
@@ -315,6 +453,21 @@ mod tests {
     use tower::ServiceExt;
 
     const ISSUER: &str = "https://issuer.example.test";
+
+    #[cfg(feature = "android-test-fixture")]
+    #[test]
+    fn google_fixture_cannot_point_at_live_database_or_bind_outside_loopback() {
+        let disposable = "postgres://postgres@127.0.0.1:1234/hibi_google_fixture";
+        assert!(fixture_database(Ipv4Addr::LOCALHOST, disposable).is_ok());
+        assert!(fixture_database(Ipv4Addr::UNSPECIFIED, disposable).is_err());
+        for database in [
+            "postgres://postgres@db.example.test/hibi_google_fixture",
+            "postgres://postgres@127.0.0.1/hibi",
+            "postgres://postgres@127.0.0.1/hibi_google_fixture?hostaddr=192.0.2.1",
+        ] {
+            assert!(fixture_database(Ipv4Addr::LOCALHOST, database).is_err());
+        }
+    }
 
     fn smoke_trust() -> Arc<dyn LoginIdentityProvider> {
         let jwks = serde_json::from_str(include_str!("../smoke-jwks.json")).unwrap();

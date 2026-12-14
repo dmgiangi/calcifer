@@ -41,13 +41,14 @@ jobs:
           python3 -B app/hibi/contracts/validate.py
           python3 -B -m unittest discover -s app/hibi/shopping-catalog -p 'test_validate.py'
           python3 -B app/hibi/backend/pack-shopping-catalog.py --output "$RUNNER_TEMP/shopping-catalog-image"
-      - name: Check startup migrations and the Shopping and catalog routers against disposable PostgreSQL
+      - name: Check migrations, Shopping and Google sessions against disposable PostgreSQL
         working-directory: app/hibi/backend
         env:
           HIBI_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
         run: |
           cargo test --locked postgres_startup_migrations -- --ignored
           cargo test --locked postgres_shopping -- --ignored
+          cargo test --locked google_sessions_contract -- --ignored
       - name: Verify packaged revisions, provenance and restore together
         run: python3 -B tests/hibi_shopping_catalog_integration.py
 

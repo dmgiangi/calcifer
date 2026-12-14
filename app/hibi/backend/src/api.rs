@@ -1,4 +1,4 @@
-use crate::{LoginIdentityProvider, VerifiedLogin};
+use crate::{LoginIdentityProvider, VerifiedLogin, session_store};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
@@ -17,22 +17,34 @@ mod spaces;
 
 #[derive(Clone)]
 struct Api {
-    identity: Arc<dyn LoginIdentityProvider>,
+    legacy: Option<Arc<dyn LoginIdentityProvider>>,
     pool: PgPool,
 }
 
 pub(super) fn router(identity: Arc<dyn LoginIdentityProvider>, pool: PgPool) -> Router {
-    Router::new()
+    resource_router(Some(identity), pool)
+}
+
+pub(crate) fn session_router(pool: PgPool) -> Router {
+    resource_router(None, pool)
+}
+
+fn resource_router(legacy: Option<Arc<dyn LoginIdentityProvider>>, pool: PgPool) -> Router {
+    let mut resources = Router::new();
+    if legacy.is_none() {
+        resources = resources.route(crate::PATH, axum::routing::get(session_time));
+    }
+    resources
         .route("/api/v1/account", post(bootstrap))
         .merge(spaces::routes())
         .merge(invitations::routes())
         .merge(shopping::routes())
         .layer(DefaultBodyLimit::max(4096))
         .layer(middleware::map_response(no_store))
-        .with_state(Api { identity, pool })
+        .with_state(Api { legacy, pool })
 }
 
-async fn no_store(mut response: Response) -> Response {
+pub(crate) async fn no_store(mut response: Response) -> Response {
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
@@ -52,6 +64,7 @@ enum ApiError {
     CodeUnavailable,
     ShoppingNotFound,
     InvalidShoppingInput,
+    InsufficientTimeScope,
 }
 
 impl From<sqlx::Error> for ApiError {
@@ -87,6 +100,7 @@ impl IntoResponse for ApiError {
                     Self::InvalidShoppingInput => {
                         (StatusCode::BAD_REQUEST, "invalid_shopping_input")
                     }
+                    Self::InsufficientTimeScope => (StatusCode::FORBIDDEN, "insufficient_scope"),
                     Self::Unauthorized => unreachable!(),
                 };
                 (status, Json(json!({"error": code}))).into_response()
@@ -97,12 +111,34 @@ impl IntoResponse for ApiError {
 
 impl Api {
     async fn account(&self, headers: &HeaderMap) -> Result<Uuid, ApiError> {
-        let login = self
-            .identity
-            .verify(headers)
-            .ok_or(ApiError::Unauthorized)?;
-        Ok(resolve_account(&self.pool, &login).await?)
+        if let Some(legacy) = &self.legacy {
+            let login = legacy.verify(headers).ok_or(ApiError::Unauthorized)?;
+            return Ok(resolve_account(&self.pool, &login).await?);
+        }
+        let access = session_access(&self.pool, headers).await?;
+        Ok(access.account_id)
     }
+}
+
+async fn session_access(
+    pool: &PgPool,
+    headers: &HeaderMap,
+) -> Result<session_store::SessionAccess, ApiError> {
+    let token = crate::bearer(headers).ok_or(ApiError::Unauthorized)?;
+    session_store::authorize(pool, token)
+        .await
+        .map_err(|_| ApiError::Database)?
+        .ok_or(ApiError::Unauthorized)
+}
+
+async fn session_time(State(api): State<Api>, headers: HeaderMap) -> Response {
+    let mut response = match session_access(&api.pool, &headers).await {
+        Ok(access) if access.time_read => crate::timestamp().into_response(),
+        Ok(_) => ApiError::InsufficientTimeScope.into_response(),
+        Err(err) => err.into_response(),
+    };
+    crate::deprecate_time(&mut response);
+    response
 }
 
 async fn bootstrap(State(api): State<Api>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
@@ -110,7 +146,10 @@ async fn bootstrap(State(api): State<Api>, headers: HeaderMap) -> Result<Json<Va
     Ok(Json(json!({"account_id": account_id.to_string()})))
 }
 
-async fn lookup_account(pool: &PgPool, login: &VerifiedLogin) -> Result<Option<Uuid>, sqlx::Error> {
+pub(super) async fn lookup_account(
+    pool: &PgPool,
+    login: &VerifiedLogin,
+) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar("SELECT account_id FROM login_identities WHERE issuer = $1 AND subject = $2")
         .bind(&login.issuer)
         .bind(&login.subject)
@@ -154,6 +193,7 @@ mod tests {
     use sqlx::postgres::PgConnectOptions;
     use tower::ServiceExt;
 
+    mod google_sessions_contract;
     mod shopping_contract;
 
     const ISSUER: &str = "https://issuer.example.test";
