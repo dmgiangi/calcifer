@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Enable only after the schema-compatible legacy and Google targets are ready.
+patches:
+  - path: routes.yaml
+    target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: hibi-api
+      namespace: hibi

@@ -3,7 +3,21 @@ kind: Kustomization
 # Reuse the active Hibi base so signing key rotations do not fork the JWKS.
 resources:
   - ../../hibi
+  - ../../hibi-google-keys-candidate
   - api-ingress.yaml
+  - google-backend.yaml
+  - google-auth-rate-limit.yaml
+images:
+  - name: ghcr.io/dmgiangi/hibi-backend
+    # Keep Google and legacy compatible with exactly the same PostgreSQL schema.
+    digest: sha256:855a72bfb00d91da118e35f3b95cd4368a722586e956788ab12f940347dc6b38
+configMapGenerator:
+  - name: hibi-google-clients
+    namespace: hibi
+    envs:
+      - google-public-clients.env
+    options:
+      immutable: true
 patches:
   - path: deployment-patch.yaml
   - path: ingress-routes.yaml

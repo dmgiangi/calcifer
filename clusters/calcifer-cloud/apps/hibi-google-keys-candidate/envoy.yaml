@@ -1,0 +1,57 @@
+static_resources:
+  listeners:
+    - name: hibi_google_keys_egress
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 3128
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: hibi_google_keys_egress
+                codec_type: HTTP1
+                stream_idle_timeout: 15s
+                route_config:
+                  name: google_keys
+                  virtual_hosts:
+                    - name: google_keys
+                      domains:
+                        - "www.googleapis.com:443"
+                      routes:
+                        - match:
+                            connect_matcher: {}
+                            headers:
+                              - name: ":authority"
+                                string_match:
+                                  exact: "www.googleapis.com:443"
+                          route:
+                            cluster: google_keys
+                            timeout: 0s
+                            max_stream_duration:
+                              max_stream_duration: 30s
+                            upgrade_configs:
+                              - upgrade_type: CONNECT
+                                connect_config: {}
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+    # No caller-controlled cluster or upstream address. End-to-end TLS and
+    # selecting just /oauth2/v3/certs are the backend fetcher's responsibility.
+    - name: google_keys
+      connect_timeout: 5s
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: google_keys
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: www.googleapis.com
+                      port_value: 443

@@ -4,7 +4,7 @@
     - kind: Rule
       # Temporary compatibility for the installed APK; remove after owner acceptance.
       match: >-
-        Host(`hibi.calcifer.tech`) && PathPrefix(`/api/v1/`)
+        Host(`hibi.calcifer.tech`) && PathPrefix(`/api/v1/`) && !PathPrefix(`/api/v1/auth/`)
         && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`)
         || Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)))
       services: [{name: hibi-backend, port: 8081}]

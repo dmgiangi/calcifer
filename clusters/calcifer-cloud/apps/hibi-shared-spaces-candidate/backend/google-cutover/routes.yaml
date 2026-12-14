@@ -1,0 +1,21 @@
+- op: replace
+  path: /spec/routes
+  value:
+    - kind: Rule
+      match: >-
+        Host(`api.hibi.calcifer.tech`) && Method(`POST`)
+        && (Path(`/api/v1/auth/google/challenge`) || Path(`/api/v1/auth/google/session`))
+      middlewares: [{name: hibi-google-auth-rate-limit}]
+      services: [{name: hibi-backend-google, port: 8081}]
+    - kind: Rule
+      match: >-
+        Host(`api.hibi.calcifer.tech`) && Method(`POST`)
+        && (Path(`/api/v1/auth/session/refresh`) || Path(`/api/v1/auth/session/revoke`))
+      services: [{name: hibi-backend-google, port: 8081}]
+    - kind: Rule
+      # No fallback for auth routes, including the separately approved linking endpoints.
+      match: >-
+        Host(`api.hibi.calcifer.tech`) && PathPrefix(`/api/v1/`) && !PathPrefix(`/api/v1/auth/`)
+        && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`)
+        || Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)))
+      services: [{name: hibi-backend-google, port: 8081}]

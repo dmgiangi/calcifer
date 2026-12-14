@@ -1,0 +1,56 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hibi-backend-google-keys-egress
+  namespace: hibi
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hibi-backend-google
+  policyTypes: [Egress]
+  egress:
+    # This adds only the same-namespace proxy, not direct Internet access.
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hibi-google-keys-proxy
+      ports:
+        - protocol: TCP
+          port: 3128
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hibi-google-keys-proxy
+  namespace: hibi
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hibi-google-keys-proxy
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hibi-backend-google
+      ports:
+        - protocol: TCP
+          port: 3128
+  egress:
+    # NetworkPolicy cannot select public DNS names; the static Envoy cluster
+    # pins the upstream hostname. No other workload gets this TCP/443 rule.
+    - ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

@@ -1,0 +1,175 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hibi-backend-google
+  namespace: hibi
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hibi-backend-google
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hibi-backend-google
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/os: linux
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hibi-backend
+          # The parent Kustomization pins both Hibi deployments to the same manifest digest.
+          image: ghcr.io/dmgiangi/hibi-backend
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: HIBI_BIND_ADDR
+              value: '0.0.0.0'
+            - name: HIBI_AUTH_MODE
+              value: google
+            - name: HIBI_GOOGLE_KEYS_PROXY
+              value: http://hibi-google-keys-proxy.hibi.svc.cluster.local:3128
+            - name: HIBI_GOOGLE_SERVER_CLIENT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: hibi-google-clients
+                  key: HIBI_GOOGLE_SERVER_CLIENT_ID
+            - name: HIBI_GOOGLE_ANDROID_CLIENT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: hibi-google-clients
+                  key: HIBI_GOOGLE_ANDROID_CLIENT_ID
+            - name: HIBI_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: hibi-database
+                  key: url
+            - name: TOKIO_WORKER_THREADS
+              value: '2'
+          ports:
+            - name: http
+              containerPort: 8081
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 96Mi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: postgres-ca
+              mountPath: /etc/hibi-postgres-ca
+              readOnly: true
+      volumes:
+        - name: postgres-ca
+          configMap:
+            name: hibi-postgres-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hibi-backend-google
+  namespace: hibi
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: hibi-backend-google
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hibi-backend-google
+  namespace: hibi
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hibi-backend-google
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      ports:
+        - protocol: TCP
+          port: 8081
+  # The proxy component adds the only egress beyond PostgreSQL and cluster DNS.
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hibi-postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hibi-postgres-google-ingress
+  namespace: hibi
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hibi-postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hibi-backend-google
+      ports:
+        - protocol: TCP
+          port: 5432
