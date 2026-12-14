@@ -12,7 +12,7 @@ components:
 images:
   - name: ghcr.io/dmgiangi/hibi-backend
     # Keep Google and legacy compatible with exactly the same PostgreSQL schema.
-    digest: sha256:855a72bfb00d91da118e35f3b95cd4368a722586e956788ab12f940347dc6b38
+    digest: sha256:3800d98e3db86797e6a400fdc6a43fa33db64aacb596ee5cbb917779683a7064
 configMapGenerator:
   - name: hibi-google-clients
     namespace: hibi
