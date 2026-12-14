@@ -1,5 +1,6 @@
+#[cfg(test)]
+use crate::LoginIdentityProvider;
 use crate::{
-    LoginIdentityProvider,
     google_auth::{GOOGLE_ISSUER, GoogleVerifier},
     session_store,
 };
@@ -7,22 +8,26 @@ use aws_lc_rs::{
     digest::{SHA256, digest},
     rand,
 };
+#[cfg(test)]
+use axum::http::HeaderMap;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State, rejection::JsonRejection},
-    http::{HeaderMap, StatusCode, header},
+    http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::post,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::json;
-use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
+use sqlx::{Acquire, PgPool, Postgres, Transaction, types::Uuid};
 use std::{fmt::Write, sync::Arc};
 
 const CHALLENGE_SECONDS: i64 = 180;
+#[cfg(test)]
 const LEGACY_PROOF_SECONDS: u64 = 300;
 
+#[cfg(test)]
 pub(crate) struct LinkWindow {
     pub(crate) legacy: Arc<dyn LoginIdentityProvider>,
     pub(crate) expires_at: u64,
@@ -32,32 +37,54 @@ pub(crate) struct LinkWindow {
 struct GoogleSessions {
     pool: PgPool,
     google: Arc<GoogleVerifier>,
+    #[cfg(test)]
     linking: Option<Arc<LinkWindow>>,
 }
 
-pub(crate) fn router(
-    pool: PgPool,
-    google: Arc<GoogleVerifier>,
-    linking: Option<LinkWindow>,
-) -> Router {
-    let mut router = Router::new()
+fn routes() -> Router<GoogleSessions> {
+    Router::new()
         .route("/api/v1/auth/google/challenge", post(challenge))
         .route("/api/v1/auth/google/session", post(sign_in))
         .route("/api/v1/auth/session/refresh", post(refresh))
-        .route("/api/v1/auth/session/revoke", post(revoke));
-    if linking.is_some() {
-        router = router
-            .route("/api/v1/auth/google/link/challenge", post(link_challenge))
-            .route("/api/v1/auth/google/link", post(link));
-    }
-    router
+        .route("/api/v1/auth/session/revoke", post(revoke))
+}
+
+fn with_auth(routes: Router<GoogleSessions>, state: GoogleSessions) -> Router {
+    routes
         .layer(DefaultBodyLimit::max(12_288))
         .layer(middleware::map_response(crate::api::no_store))
-        .with_state(GoogleSessions {
+        .with_state(state)
+}
+
+pub(crate) fn router(pool: PgPool, google: Arc<GoogleVerifier>) -> Router {
+    with_auth(
+        routes(),
+        GoogleSessions {
             pool,
             google,
-            linking: linking.map(Arc::new),
-        })
+            #[cfg(test)]
+            linking: None,
+        },
+    )
+}
+
+// Retain the historical linking rehearsal, but never expose it in a built binary.
+#[cfg(test)]
+pub(crate) fn linking_router(
+    pool: PgPool,
+    google: Arc<GoogleVerifier>,
+    window: LinkWindow,
+) -> Router {
+    with_auth(
+        routes()
+            .route("/api/v1/auth/google/link/challenge", post(link_challenge))
+            .route("/api/v1/auth/google/link", post(link)),
+        GoogleSessions {
+            pool,
+            google,
+            linking: Some(Arc::new(window)),
+        },
+    )
 }
 
 #[derive(Debug)]
@@ -113,7 +140,39 @@ struct Nonce {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Assertion {
+struct SignIn {
+    id_token: String,
+    #[serde(default, deserialize_with = "activation_code")]
+    activation_code: ActivationCode,
+}
+
+#[derive(Default)]
+enum ActivationCode {
+    #[default]
+    Absent,
+    Invalid,
+    Valid(aws_lc_rs::digest::Digest),
+}
+
+fn activation_code<'de, D: Deserializer<'de>>(input: D) -> Result<ActivationCode, D::Error> {
+    // JSON null and all other non-string values are supplied but invalid.
+    let value = Value::deserialize(input)?;
+    let code = value.as_str().filter(|code| {
+        code.len() == 64
+            && code
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    });
+    Ok(match code {
+        Some(code) => ActivationCode::Valid(digest(&SHA256, code.as_bytes())),
+        None => ActivationCode::Invalid,
+    })
+}
+
+#[cfg(test)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkAssertion {
     id_token: String,
 }
 
@@ -152,6 +211,7 @@ async fn challenge(State(auth): State<GoogleSessions>) -> Result<Json<Nonce>, Au
     new_nonce(&auth.pool, None).await
 }
 
+#[cfg(test)]
 async fn legacy_account(auth: &GoogleSessions, headers: &HeaderMap) -> Result<Uuid, AuthError> {
     let now = jsonwebtoken::get_current_timestamp();
     let proof = auth
@@ -166,6 +226,7 @@ async fn legacy_account(auth: &GoogleSessions, headers: &HeaderMap) -> Result<Uu
         .ok_or(AuthError::Denied)
 }
 
+#[cfg(test)]
 async fn link_challenge(
     State(auth): State<GoogleSessions>,
     headers: HeaderMap,
@@ -226,9 +287,68 @@ async fn bind_identity(
     Ok(())
 }
 
+// A denied activation rolls back this savepoint but burns the verified nonce,
+// as a denied ordinary sign-in does.
+async fn activate(
+    tx: &mut Transaction<'_, Postgres>,
+    subject: &str,
+    code: &ActivationCode,
+) -> Result<session_store::SessionCredentials, AuthError> {
+    let ActivationCode::Valid(code) = code else {
+        return Err(AuthError::Denied);
+    };
+    let code = code.as_ref();
+    // Serialize uses of this approval, then check expiry again before consuming it.
+    let available = sqlx::query(
+        "SELECT 1 FROM hibi_google_activation_codes WHERE code_digest = $1 AND consumed_at IS NULL
+         AND issued_at <= clock_timestamp() AND expires_at > clock_timestamp() FOR UPDATE",
+    )
+    .bind(code)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if available.is_none() {
+        return Err(AuthError::Denied);
+    }
+    let admitted = sqlx::query(
+        "INSERT INTO hibi_google_admissions (subject) VALUES ($1) ON CONFLICT (subject) DO NOTHING",
+    )
+    .bind(subject)
+    .execute(&mut **tx)
+    .await?;
+    if admitted.rows_affected() != 1 {
+        return Err(AuthError::Denied);
+    }
+    let account = sqlx::query_scalar("INSERT INTO accounts DEFAULT VALUES RETURNING id")
+        .fetch_one(&mut **tx)
+        .await?;
+    bind_identity(tx, subject, account).await.map_err(|error| {
+        if error
+            .as_database_error()
+            .is_some_and(|db| db.is_unique_violation())
+        {
+            AuthError::Denied
+        } else {
+            AuthError::Unavailable
+        }
+    })?;
+    let consumed = sqlx::query(
+        "WITH instant AS (SELECT clock_timestamp() AS now)
+         UPDATE hibi_google_activation_codes SET consumed_at = instant.now FROM instant
+         WHERE code_digest = $1 AND consumed_at IS NULL
+           AND issued_at <= instant.now AND expires_at > instant.now",
+    )
+    .bind(code)
+    .execute(&mut **tx)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Err(AuthError::Denied);
+    }
+    Ok(session_store::issue(tx, account, subject, false).await?)
+}
+
 async fn sign_in(
     State(auth): State<GoogleSessions>,
-    body: Result<Json<Assertion>, JsonRejection>,
+    body: Result<Json<SignIn>, JsonRejection>,
 ) -> Result<Json<session_store::SessionCredentials>, AuthError> {
     let body = parse(body)?;
     let assertion = auth
@@ -237,6 +357,17 @@ async fn sign_in(
         .ok_or(AuthError::Denied)?;
     let mut tx = auth.pool.begin().await?;
     consume_nonce(&mut tx, &assertion.nonce, None).await?;
+    if !matches!(body.activation_code, ActivationCode::Absent) {
+        let mut provisioning = tx.begin().await?;
+        let result = activate(&mut provisioning, &assertion.subject, &body.activation_code).await;
+        match result {
+            Ok(_) => provisioning.commit().await?,
+            Err(AuthError::Denied) => provisioning.rollback().await?,
+            Err(error) => return Err(error),
+        }
+        tx.commit().await?;
+        return result.map(Json);
+    }
     let admission: Option<(Option<Uuid>, bool)> = sqlx::query_as(
         "SELECT existing_account_id, time_read FROM hibi_google_admissions WHERE subject = $1 FOR UPDATE",
     ).bind(&assertion.subject).fetch_optional(&mut *tx).await?;
@@ -267,10 +398,11 @@ async fn sign_in(
     Ok(Json(credentials))
 }
 
+#[cfg(test)]
 async fn link(
     State(auth): State<GoogleSessions>,
     headers: HeaderMap,
-    body: Result<Json<Assertion>, JsonRejection>,
+    body: Result<Json<LinkAssertion>, JsonRejection>,
 ) -> Result<StatusCode, AuthError> {
     let body = parse(body)?;
     let account = legacy_account(&auth, &headers).await?;

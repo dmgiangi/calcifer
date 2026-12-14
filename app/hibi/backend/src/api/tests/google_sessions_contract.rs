@@ -101,7 +101,7 @@ async fn authenticates_only_admitted_subjects_and_enforces_opaque_session_permis
     .await;
     let (verifier, signer) = google_key();
     let router =
-        google_sessions::router(pool.clone(), verifier, None).merge(session_router(pool.clone()));
+        google_sessions::router(pool.clone(), verifier).merge(session_router(pool.clone()));
     admit(&pool, "approved", None, true).await;
     admit(&pool, "ordinary", None, false).await;
     assert_eq!(
@@ -250,19 +250,332 @@ async fn authenticates_only_admitted_subjects_and_enforces_opaque_session_permis
     );
 }
 
+fn code_digest(code: &str) -> aws_lc_rs::digest::Digest {
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, code.as_bytes())
+}
+
+async fn install_code(pool: &PgPool, code: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO hibi_google_activation_codes (code_digest, expires_at)
+         VALUES ($1, statement_timestamp() + interval '15 minutes')",
+    )
+    .bind(code_digest(code).as_ref())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+async fn activation(router: &Router, assertion: &str, code: Value) -> (StatusCode, Value) {
+    post(
+        router,
+        SIGN_IN,
+        None,
+        json!({"id_token": assertion, "activation_code": code}),
+    )
+    .await
+}
+
+fn denied() -> (StatusCode, Value) {
+    (StatusCode::UNAUTHORIZED, json!({"error":"unauthorized"}))
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn owner_activation_is_atomic_and_creates_a_fresh_google_only_account() {
+    let pool = fixture_pool(
+        "google_activation_contract",
+        "CREATE SCHEMA google_activation_contract",
+    )
+    .await;
+    let (verifier, signer) = google_key();
+    let router =
+        google_sessions::router(pool.clone(), verifier).merge(session_router(pool.clone()));
+    // Even an identical subject string under Calcifer is not the Google identity.
+    let old = legacy_account(&pool, "owner").await;
+    let space: Uuid = sqlx::query_scalar(
+        "INSERT INTO spaces (name, name_key) VALUES ('Legacy', 'legacy') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO space_memberships (space_id, account_id) VALUES ($1, $2)")
+        .bind(space)
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cart: Uuid = sqlx::query_scalar(
+        "INSERT INTO shopping_carts (space_id, name) VALUES ($1, 'Old cart') RETURNING id",
+    )
+    .bind(space)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let code = "0a".repeat(32);
+    install_code(&pool, &code).await.unwrap();
+
+    // Fail session issuance after provisioning worked; none of it should commit.
+    sqlx::query(
+        "ALTER TABLE hibi_sessions ADD CONSTRAINT reject_fixture CHECK (subject <> 'owner')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let jwt = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "owner");
+    assert_eq!(
+        activation(&router, &jwt, json!(code)).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let state: (i64, i64, i64, bool) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM login_identities),
+                (SELECT count(*) FROM hibi_google_admissions), consumed_at IS NULL
+         FROM hibi_google_activation_codes",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state, (1, 1, 0, true));
+    sqlx::query("ALTER TABLE hibi_sessions DROP CONSTRAINT reject_fixture")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let jwt = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "owner");
+    let (status, session) = activation(&router, &jwt, json!(code)).await;
+    assert_eq!(status, StatusCode::OK);
+    let access = session["access_token"].as_str();
+    let (status, account) = call(&router, "POST", ACCOUNT, access, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(account["account_id"], old.to_string());
+    assert_eq!(
+        call(&router, "GET", "/api/v1/spaces", access, None).await,
+        (StatusCode::OK, json!({"spaces": []}))
+    );
+    assert_eq!(
+        call(
+            &router,
+            "GET",
+            &format!("/api/v1/spaces/{space}/shopping/carts"),
+            access,
+            None
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&router, "GET", crate::PATH, access, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let preserved: (bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM login_identities WHERE issuer = $1 AND subject = 'owner' AND account_id = $2),
+                EXISTS (SELECT 1 FROM space_memberships WHERE space_id = $3 AND account_id = $2 AND left_at IS NULL),
+                EXISTS (SELECT 1 FROM shopping_carts WHERE id = $4 AND space_id = $3 AND name = 'Old cart'),
+                EXISTS (SELECT 1 FROM hibi_google_admissions WHERE subject = 'owner' AND existing_account_id IS NULL AND NOT time_read)",
+    ).bind(ISSUER).bind(old).bind(space).bind(cart).fetch_one(&pool).await.unwrap();
+    assert_eq!(preserved, (true, true, true, true));
+
+    assert_eq!(activation(&router, &jwt, json!(code)).await, denied());
+    let fresh = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "owner");
+    assert_eq!(activation(&router, &fresh, json!(code)).await, denied());
+    assert_eq!(
+        post(&router, SIGN_IN, None, json!({"id_token": fresh})).await,
+        denied()
+    );
+    let fresh = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "owner");
+    let (status, returning) = post(&router, SIGN_IN, None, json!({"id_token": fresh})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            ACCOUNT,
+            returning["access_token"].as_str(),
+            None
+        )
+        .await,
+        (StatusCode::OK, account)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn owner_activation_denies_bad_proofs_and_existing_subjects_without_fallback() {
+    let pool = fixture_pool(
+        "google_activation_denials",
+        "CREATE SCHEMA google_activation_denials",
+    )
+    .await;
+    let (verifier, signer) = google_key();
+    let router =
+        google_sessions::router(pool.clone(), verifier).merge(session_router(pool.clone()));
+    let old = legacy_account(&pool, "legacy").await;
+    admit(&pool, "legacy-admitted", Some(old), false).await;
+    admit(&pool, "otherwise-approved", None, true).await;
+    sqlx::query("INSERT INTO login_identities (issuer, subject, account_id) VALUES ($1, 'already-bound', $2)")
+        .bind(GOOGLE_ISSUER).bind(old).execute(&pool).await.unwrap();
+    let code = "1b".repeat(32);
+    let expired = "2c".repeat(32);
+    sqlx::query(
+        "INSERT INTO hibi_google_activation_codes (code_digest, issued_at, expires_at)
+         VALUES ($1, now() - interval '16 minutes', now() - interval '1 minute')",
+    )
+    .bind(code_digest(&expired).as_ref())
+    .execute(&pool)
+    .await
+    .unwrap();
+    install_code(&pool, &code).await.unwrap();
+    for invalid in [
+        Value::Null,
+        json!(42),
+        json!({}),
+        json!(""),
+        json!("A".repeat(64)),
+        json!("é".repeat(32)),
+        json!("3d".repeat(32)),
+        json!(expired),
+    ] {
+        let jwt = assertion(
+            &signer,
+            &nonce(&router, CHALLENGE, None).await,
+            "otherwise-approved",
+        );
+        assert_eq!(activation(&router, &jwt, invalid).await, denied());
+    }
+    for subject in ["legacy-admitted", "otherwise-approved", "already-bound"] {
+        let jwt = assertion(&signer, &nonce(&router, CHALLENGE, None).await, subject);
+        assert_eq!(activation(&router, &jwt, json!(code)).await, denied());
+    }
+    let issued = nonce(&router, CHALLENGE, None).await;
+    let wrong_signer = assertion(&key(), &issued, "new-owner");
+    assert_eq!(
+        activation(&router, &wrong_signer, json!(code)).await,
+        denied()
+    );
+    let unissued = assertion(&signer, &"4e".repeat(32), "new-owner");
+    assert_eq!(activation(&router, &unissued, json!(code)).await, denied());
+    let expired_nonce = nonce(&router, CHALLENGE, None).await;
+    sqlx::query("UPDATE hibi_google_challenges SET expires_at = now() WHERE nonce_hash = $1")
+        .bind(code_digest(&expired_nonce).as_ref())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let jwt = assertion(&signer, &expired_nonce, "new-owner");
+    assert_eq!(activation(&router, &jwt, json!(code)).await, denied());
+    let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM login_identities),
+                (SELECT count(*) FROM hibi_google_admissions), (SELECT count(*) FROM hibi_sessions),
+                (SELECT count(*) FROM hibi_google_activation_codes WHERE consumed_at IS NOT NULL)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (1, 2, 2, 0, 0));
+    let jwt = assertion(&signer, &issued, "new-owner");
+    assert_eq!(
+        activation(&router, &jwt, json!(code)).await.0,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn owner_activation_serializes_competing_subjects_and_bounds_operator_issuance() {
+    let schema = "google_activation_race";
+    let pool = fixture_pool(schema, "CREATE SCHEMA google_activation_race").await;
+    let (verifier, signer) = google_key();
+    let router = google_sessions::router(pool.clone(), verifier);
+    let code = "5f".repeat(32);
+    let next = "6a".repeat(32);
+    let too_long = sqlx::query(
+        "INSERT INTO hibi_google_activation_codes (code_digest, expires_at)
+         VALUES ($1, statement_timestamp() + interval '16 minutes')",
+    )
+    .bind(code_digest(&next).as_ref())
+    .execute(&pool)
+    .await;
+    assert!(
+        too_long
+            .unwrap_err()
+            .as_database_error()
+            .unwrap()
+            .is_check_violation()
+    );
+    install_code(&pool, &code).await.unwrap();
+    assert!(
+        install_code(&pool, &next)
+            .await
+            .unwrap_err()
+            .as_database_error()
+            .unwrap()
+            .code()
+            .as_deref()
+            == Some("23P01")
+    );
+
+    let first = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "one");
+    let second = assertion(&signer, &nonce(&router, CHALLENGE, None).await, "two");
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM hibi_google_activation_codes WHERE code_digest = $1 FOR UPDATE")
+        .bind(code_digest(&code).as_ref())
+        .fetch_one(&mut *lock)
+        .await
+        .unwrap();
+    let (first, second, ()) = tokio::join!(
+        activation(&router, &first, json!(code)),
+        activation(&router, &second, json!(code)),
+        async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    let waiting: i64 = sqlx::query_scalar(
+                        "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+                    ).bind(schema).fetch_one(&pool).await.unwrap();
+                    if waiting == 2 { break; }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            }).await.expect("both activation requests must contend for the operator code");
+            lock.rollback().await.unwrap();
+        },
+    );
+    match (first, second) {
+        ((StatusCode::OK, _), rejected) | (rejected, (StatusCode::OK, _)) => {
+            assert_eq!(rejected, denied())
+        }
+        _ => panic!("exactly one activation must succeed"),
+    }
+    let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM login_identities),
+                (SELECT count(*) FROM hibi_google_admissions), (SELECT count(*) FROM hibi_sessions),
+                (SELECT count(*) FROM hibi_google_activation_codes WHERE consumed_at IS NOT NULL)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, (1, 1, 1, 1, 1));
+    assert!(
+        install_code(&pool, &code)
+            .await
+            .unwrap_err()
+            .as_database_error()
+            .unwrap()
+            .is_unique_violation()
+    );
+    install_code(&pool, &next).await.unwrap();
+}
+
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
 async fn linking_requires_both_proofs_and_preserves_the_legacy_shopping_account() {
     let pool = fixture_pool("google_link_contract", "CREATE SCHEMA google_link_contract").await;
     let (google, signer) = google_key();
     let (legacy, legacy_signer) = legacy_key();
-    let router = google_sessions::router(
+    let router = google_sessions::linking_router(
         pool.clone(),
         google.clone(),
-        Some(LinkWindow {
+        LinkWindow {
             legacy: legacy.clone(),
             expires_at: jsonwebtoken::get_current_timestamp() + 120,
-        }),
+        },
     )
     .merge(session_router(pool.clone()));
     let previous = legacy_account(&pool, "old-account").await;
@@ -425,8 +738,7 @@ async fn linking_requires_both_proofs_and_preserves_the_legacy_shopping_account(
         StatusCode::NO_CONTENT
     );
 
-    let cutover =
-        google_sessions::router(pool.clone(), google, None).merge(session_router(pool.clone()));
+    let cutover = google_sessions::router(pool.clone(), google).merge(session_router(pool.clone()));
     let after = assertion(
         &signer,
         &nonce(&cutover, CHALLENGE, None).await,

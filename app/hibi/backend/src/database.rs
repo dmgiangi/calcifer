@@ -72,7 +72,7 @@ mod tests {
                 .fetch_all(&fresh)
                 .await
                 .unwrap();
-        assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
         // The previous Shopping binary uses the same startup gate with only these entries.
         let pre_audit = Migrator::with_migrations(MIGRATOR.iter().take(3).cloned().collect());
         assert!(matches!(
@@ -108,13 +108,30 @@ mod tests {
         .fetch_one(&upgrade)
         .await
         .unwrap();
-        MIGRATOR.run_to(6, &upgrade).await.unwrap();
+        MIGRATOR.run_to(8, &upgrade).await.unwrap();
+        sqlx::query("INSERT INTO hibi_google_admissions (subject, existing_account_id, time_read) VALUES ('pre-activation', $1, true)")
+            .bind(id)
+            .execute(&upgrade)
+            .await
+            .unwrap();
         migrate(&upgrade).await.unwrap();
+        let admission: (Option<sqlx::types::Uuid>, bool) = sqlx::query_as(
+            "SELECT existing_account_id, time_read FROM hibi_google_admissions WHERE subject = 'pre-activation'",
+        )
+        .fetch_one(&upgrade)
+        .await
+        .unwrap();
+        assert_eq!(admission, (Some(id), true));
+        let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM hibi_google_activation_codes")
+            .fetch_one(&upgrade)
+            .await
+            .unwrap();
+        assert_eq!(codes, 0);
         let upgraded_version: i64 = sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
             .fetch_one(&upgrade)
             .await
             .unwrap();
-        assert_eq!(upgraded_version, 8);
+        assert_eq!(upgraded_version, 9);
         let preserved_item: (String, String, String, bool, Option<sqlx::types::Uuid>) = sqlx::query_as(
             "SELECT name, quantity, note, created_at = '2025-02-03T04:05:06Z', created_by FROM shopping_items WHERE id = $1",
         )

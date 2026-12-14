@@ -212,9 +212,13 @@ mod tests {
         let options: PgConnectOptions = config.parse().expect("valid fixture configuration");
         let admin = database::open(options.clone()).await.unwrap();
         sqlx::raw_sql(create_schema).execute(&admin).await.unwrap();
-        let pool = database::open(options.options([("search_path", schema)]))
-            .await
-            .unwrap();
+        let pool = database::open(
+            options
+                .options([("search_path", schema)])
+                .application_name(schema),
+        )
+        .await
+        .unwrap();
         database::migrate(&pool).await.unwrap();
         pool
     }

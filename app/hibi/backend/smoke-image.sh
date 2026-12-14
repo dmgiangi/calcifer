@@ -168,7 +168,8 @@ assert status == 200 and headers.get('cache-control') == 'no-store', 'Google cha
 body = json.loads(raw)
 assert re.fullmatch(r'[a-f0-9]{64}', body.get('nonce', '')) and body.get('expires_in', 0) > 0, 'Invalid Google challenge'
 assert request(google, '/api/v1/auth/google/session', 'POST', b'{"id_token":"fixture-invalid"}')[0] == 401, 'Invalid assertion was not refused'
-assert request(google, '/api/v1/auth/google/link/challenge', 'POST')[0] == 404, 'Linking exposed without a migration window'
+for path in ('/api/v1/auth/google/link/challenge', '/api/v1/auth/google/link'):
+    assert request(google, path, 'POST')[0] == 404, 'Legacy linking exposed by Google process'
 for address in (legacy, google):
     assert request(address, '/api/v1/spaces')[0] == 401, 'Protected route accepted an unauthenticated request'
 for path in ('/api/v1/i18n/android?locale=en', '/api/v1/shopping/catalog/manifest?schemaVersion=1'):
@@ -178,5 +179,5 @@ for path in ('/api/v1/i18n/android?locale=en', '/api/v1/shopping/catalog/manifes
 PY
 migrated=$("${docker_local[@]}" exec "$database" psql -XAt -U postgres -d postgres -c \
   "SELECT string_agg(version::text, ',' ORDER BY version) FROM _sqlx_migrations WHERE success")
-[[ "$migrated" == 1,2,3,4,5,6,7,8 ]] || { echo 'Hibi services started without the expected migration ledger.' >&2; exit 1; }
-echo 'Smoke passed: legacy and Google modes share schema 8, Google challenges stay on their target, linking stays disabled, and public catalogs match.'
+[[ "$migrated" == 1,2,3,4,5,6,7,8,9 ]] || { echo 'Hibi services started without the expected migration ledger.' >&2; exit 1; }
+echo 'Smoke passed: legacy and Google modes share schema 9, Google challenges stay on their target, legacy linking is absent, and public catalogs match.'

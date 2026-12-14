@@ -1,4 +1,12 @@
-# Hibi Shopping HTTP contracts
+# Hibi HTTP contracts
+
+## Google session and owner activation
+
+`POST /api/v1/auth/google/session` accepts a JSON object with `id_token` (the Google assertion containing the nonce from `POST /api/v1/auth/google/challenge`) and an optional `activation_code`. Omit `activation_code` for ordinary sign-in to an admitted Google identity. To activate a fresh owner account, send it as exactly 64 lowercase ASCII hex characters, without whitespace. `null`, non-string values and invalid strings are not omissions.
+
+A supplied code never falls back to ordinary sign-in. A malformed value, nonmatching, expired or reused code, invalid assertion or challenge, or existing Google admission or binding all give `401` with `{"error":"unauthorized"}` and `WWW-Authenticate: Bearer`. Malformed JSON envelopes are still request errors. Responses use `Cache-Control: no-store`. Success has the same response (`access_token`, `refresh_token`, `expires_in`) as ordinary sign-in. Activation consumes one operator-installed approval and creates a new Google admission, account, binding and session without inheriting any legacy data or time-read permission. Later sign-ins omit the code. Do not log the assertion or code. See [backend operations](../backend/OPERATIONS.md#issue-a-private-owner-activation-code) for private issuance.
+
+## Shopping
 
 `openapi.yaml` describes the five existing Shopping operations and the v1 catalog extension. It uses OpenAPI 3.1 in JSON syntax (valid YAML), so the test harnesses can read it without a YAML dependency. `shopping-examples.json` remains the twelve legacy exchanges used by the Rust and Android Shopping tests. An absent body means no wire bytes; JSON `null` is a body. Item writes may omit `quantity` and `note`, send `null`, or supply text. Responses always include both keys, using `null` for missing text.
 
@@ -35,7 +43,7 @@ Use a fresh, disposable PostgreSQL 16 database. The tests create schemas, run th
 )
 ```
 
-This runs the Shopping behavior tests, including personal cart ordering across members, and `postgres_shopping_openapi_contract`, which sends sample requests through the real Axum router. The contract test validates status, media type, required headers, JSON or empty bytes, and expected data after mapping synthetic IDs to the IDs created by PostgreSQL. The **Check Hibi Shopping contracts** GitHub workflow runs the validator, PostgreSQL provider checks, and a separate emulator job for the Android consumer without publishing anything.
+This runs the Shopping behavior tests, including personal cart ordering across members, and `postgres_shopping_openapi_contract`, which sends sample requests through the real Axum router. To check Google sign-in and owner activation instead, run `cargo test --locked google_sessions_contract -- --ignored` against the disposable fixture. The contract test validates status, media type, required headers, JSON or empty bytes, and expected data after mapping synthetic IDs to the IDs created by PostgreSQL. The **Check Hibi Shopping contracts** GitHub workflow runs the validator, PostgreSQL provider checks, and a separate emulator job for the Android consumer without publishing anything.
 
 ### Android consumer
 

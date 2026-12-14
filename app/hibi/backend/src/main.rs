@@ -102,6 +102,7 @@ struct VerifiedLogin {
     issuer: String,
     subject: String,
     scope: String,
+    #[cfg(test)]
     issued_at: u64,
 }
 
@@ -187,6 +188,7 @@ impl LoginIdentityProvider for CalciferOidc {
             issuer: claims.iss,
             subject: claims.sub,
             scope: claims.scope,
+            #[cfg(test)]
             issued_at: claims.iat,
         })
     }
@@ -301,7 +303,6 @@ enum AuthMode {
     Google {
         verifier: Arc<google_auth::GoogleVerifier>,
         keys: google_keys::Config,
-        linking: Option<google_sessions::LinkWindow>,
     },
     #[cfg(feature = "android-test-fixture")]
     GoogleFixture(Arc<google_auth::GoogleVerifier>),
@@ -329,12 +330,11 @@ fn fixture_database(
 }
 
 fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
+    if env::var_os("HIBI_LINK_UNTIL").is_some() {
+        return Err("HIBI_LINK_UNTIL is no longer supported".into());
+    }
     match env::var("HIBI_AUTH_MODE").as_deref() {
-        Err(env::VarError::NotPresent) | Ok("legacy")
-            if env::var_os("HIBI_LINK_UNTIL").is_none() =>
-        {
-            Ok(AuthMode::Legacy(legacy_identity()?))
-        }
+        Err(env::VarError::NotPresent) | Ok("legacy") => Ok(AuthMode::Legacy(legacy_identity()?)),
         Ok("google") => {
             let client_id = env::var("HIBI_GOOGLE_SERVER_CLIENT_ID")
                 .map_err(|_| "missing HIBI_GOOGLE_SERVER_CLIENT_ID")?;
@@ -342,31 +342,13 @@ fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
                 .map_err(|_| "missing HIBI_GOOGLE_ANDROID_CLIENT_ID")?;
             let proxy =
                 env::var("HIBI_GOOGLE_KEYS_PROXY").map_err(|_| "missing HIBI_GOOGLE_KEYS_PROXY")?;
-            let linking = match env::var("HIBI_LINK_UNTIL") {
-                Err(env::VarError::NotPresent) => None,
-                value => {
-                    let expires_at = value
-                        .ok()
-                        .and_then(|time| time.parse::<u64>().ok())
-                        .ok_or("HIBI_LINK_UNTIL must be a Unix timestamp")?;
-                    let now = jsonwebtoken::get_current_timestamp();
-                    if !(now + 1..=now + 86_400).contains(&expires_at) {
-                        return Err("HIBI_LINK_UNTIL must be in the next 24 hours".into());
-                    }
-                    Some(google_sessions::LinkWindow {
-                        legacy: legacy_identity()?,
-                        expires_at,
-                    })
-                }
-            };
             Ok(AuthMode::Google {
                 verifier: Arc::new(google_auth::GoogleVerifier::new(&client_id, &android_id)?),
                 keys: google_keys::Config::new(&proxy)?,
-                linking,
             })
         }
         #[cfg(feature = "android-test-fixture")]
-        Ok("google-fixture") if env::var_os("HIBI_LINK_UNTIL").is_none() => {
+        Ok("google-fixture") => {
             let verifier = Arc::new(google_auth::GoogleVerifier::new(
                 "123456789-fixture-server.apps.googleusercontent.com",
                 "123456789-fixture-android.apps.googleusercontent.com",
@@ -379,7 +361,7 @@ fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
             )?;
             Ok(AuthMode::GoogleFixture(verifier))
         }
-        _ => Err("invalid HIBI_AUTH_MODE or unsupported linking configuration".into()),
+        _ => Err("invalid HIBI_AUTH_MODE".into()),
     }
 }
 
@@ -421,20 +403,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         AuthMode::Legacy(identity) => {
             app(identity.clone(), assetlinks).merge(api::router(identity, pool.clone()))
         }
-        AuthMode::Google {
-            verifier,
-            keys,
-            linking,
-        } => {
+        AuthMode::Google { verifier, keys } => {
             google_keys::start(verifier.clone(), keys)?;
             public_app(assetlinks)
                 .merge(api::session_router(pool.clone()))
-                .merge(google_sessions::router(pool.clone(), verifier, linking))
+                .merge(google_sessions::router(pool.clone(), verifier))
         }
         #[cfg(feature = "android-test-fixture")]
         AuthMode::GoogleFixture(verifier) => public_app(None)
             .merge(api::session_router(pool.clone()))
-            .merge(google_sessions::router(pool.clone(), verifier, None)),
+            .merge(google_sessions::router(pool.clone(), verifier)),
     }
     .merge(shopping_catalog::router(pool, objects));
     axum::serve(listener, router).await?;
