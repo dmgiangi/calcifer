@@ -14,8 +14,13 @@ Shopping SHALL expose an Actions control separate from Sections, offering only *
 - **WHEN** a member selects a different cart in the Add item dialog after entering item details
 - **THEN** the app SHALL retain the draft, submit only to the selected cart, and leave the accordion expansion unchanged
 
+#### Scenario: Preview or cancel a cart removal before release
+- **WHEN** a member drags a cart header to the right
+- **THEN** the header SHALL move by a bounded distance and show a subtle tint and a localized hint; at the threshold it SHALL show a trash icon and the same localized “Release to delete” hint as item rows; showing the hint SHALL NOT open confirmation or send a request
+- **AND** reversing below the threshold SHALL disarm the swipe; releasing below the threshold or cancelling the gesture SHALL return the header without opening confirmation
+
 #### Scenario: Swipe right on a cart
-- **WHEN** a member completes a deliberate swipe to the right on a cart header
+- **WHEN** a member releases a deliberate right swipe on a cart header at or above the threshold
 - **THEN** Hibi SHALL open the named cart deletion confirmation without sending a deletion request until the member confirms
 
 #### Scenario: Swipe right on an item
