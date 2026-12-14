@@ -884,7 +884,40 @@ class HibiSpacesTest {
         cart.performTouchInput { swipe(start = center, end = center + Offset(shortDrag, 0f)) }
         confirm.assertDoesNotExist()
 
-        swipeRightOnShoppingRow(cart)
+        val cartIcon = compose.onNodeWithTag("hibi-shopping-cart-icon-$CART_A", useUnmergedTree = true)
+        val trash = compose.onNodeWithTag("hibi-shopping-cart-swipe-trash", useUnmergedTree = true)
+        val keepSwiping = compose.onNodeWithText("Keep swiping")
+        val release = compose.onNodeWithText("Release to delete")
+        val atRest = cartIcon.fetchSemanticsNode().boundsInRoot.left
+        val previewDrag = with(compose.density) { 36.dp.toPx() }
+        val armedDrag = with(compose.density) { 90.dp.toPx() }
+        var origin = Offset.Zero
+        cart.performTouchInput {
+            origin = Offset(width * 0.2f, center.y)
+            down(origin)
+            moveTo(origin + Offset(previewDrag, 0f))
+        }
+        keepSwiping.assertIsDisplayed()
+        assertTrue(cartIcon.fetchSemanticsNode().boundsInRoot.left > atRest)
+        trash.assertDoesNotExist()
+        cart.performTouchInput { moveTo(origin + Offset(armedDrag, 0f)) }
+        release.assertIsDisplayed()
+        trash.assertIsDisplayed()
+        confirm.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, api.cartDeletes) }
+
+        cart.performTouchInput { moveTo(origin + Offset(previewDrag, 0f)) }
+        release.assertDoesNotExist()
+        cart.performTouchInput { up() }
+        confirm.assertDoesNotExist()
+        assertEquals(atRest, cartIcon.fetchSemanticsNode().boundsInRoot.left)
+
+        cart.performTouchInput {
+            down(origin)
+            moveTo(origin + Offset(armedDrag, 0f))
+        }
+        release.assertIsDisplayed()
+        cart.performTouchInput { up() }
         compose.onNodeWithText("Delete cart?").assertIsDisplayed()
         confirm.assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, api.cartDeletes) }
