@@ -1,0 +1,219 @@
+{
+  "bread": {
+    "name": "Pane",
+    "aliases": [
+      "Pagnotta"
+    ]
+  },
+  "wholegrain-bread": {
+    "name": "Pane integrale"
+  },
+  "carrots": {
+    "name": "Carote"
+  },
+  "apples": {
+    "name": "Mela"
+  },
+  "apricot": {
+    "name": "Albicocca",
+    "aliases": [
+      "Albicocche"
+    ]
+  },
+  "artichokes": {
+    "name": "Carciofi",
+    "aliases": [
+      "Carciofo"
+    ]
+  },
+  "asparagus": {
+    "name": "Asparagi",
+    "aliases": [
+      "asparago",
+      "asparagi freschi"
+    ]
+  },
+  "aubergine": {
+    "name": "Melanzana",
+    "aliases": [
+      "Melanzane"
+    ]
+  },
+  "avocado": {
+    "name": "Avocado"
+  },
+  "bananas": {
+    "name": "Banane",
+    "aliases": [
+      "banana"
+    ]
+  },
+  "basil": {
+    "name": "Basilico",
+    "aliases": [
+      "Basilico fresco"
+    ]
+  },
+  "beetroot": {
+    "name": "Barbabietola",
+    "aliases": [
+      "barbabietola rossa",
+      "rapa rossa"
+    ]
+  },
+  "berries": {
+    "name": "Frutti di bosco",
+    "aliases": [
+      "Bacche"
+    ]
+  },
+  "blackberries": {
+    "name": "More",
+    "aliases": [
+      "Mora",
+      "More di rovo"
+    ]
+  },
+  "blueberries": {
+    "name": "Mirtilli",
+    "aliases": [
+      "Mirtilli blu"
+    ]
+  },
+  "broccoli": {
+    "name": "Broccoli",
+    "aliases": [
+      "broccolo"
+    ]
+  },
+  "cabbage": {
+    "name": "Cavolo cappuccio",
+    "aliases": [
+      "Cappuccio"
+    ]
+  },
+  "cauliflower": {
+    "name": "Cavolfiore"
+  },
+  "celery": {
+    "name": "Sedano",
+    "aliases": [
+      "sedano da costa"
+    ]
+  },
+  "cherries": {
+    "name": "Ciliegie",
+    "aliases": [
+      "Ciliegia"
+    ]
+  },
+  "cherry-tomatoes": {
+    "name": "Pomodorini ciliegino",
+    "aliases": [
+      "Pomodori ciliegini",
+      "Pomodorini ciliegia"
+    ]
+  },
+  "chillies": {
+    "name": "Peperoncini",
+    "aliases": [
+      "Peperoncini piccanti"
+    ]
+  },
+  "chives": {
+    "name": "Erba cipollina",
+    "aliases": [
+      "Erba cipollina fresca"
+    ]
+  },
+  "coriander": {
+    "name": "Coriandolo"
+  },
+  "courgette": {
+    "name": "Zucchina",
+    "aliases": [
+      "zucchine",
+      "zucchino"
+    ]
+  },
+  "cranberries": {
+    "name": "Mirtilli rossi americani",
+    "aliases": [
+      "Mirtilli rossi",
+      "Cranberry"
+    ]
+  },
+  "cucumber": {
+    "name": "Cetriolo",
+    "aliases": [
+      "Cetrioli"
+    ]
+  },
+  "dates": {
+    "name": "Datteri",
+    "aliases": [
+      "Dattero"
+    ]
+  },
+  "fennel": {
+    "name": "Finocchio"
+  },
+  "figs": {
+    "name": "Fichi",
+    "aliases": [
+      "Fico",
+      "Fichi freschi"
+    ]
+  },
+  "fruit": {
+    "name": "Frutta"
+  },
+  "garlic": {
+    "name": "Aglio",
+    "aliases": [
+      "aglio fresco"
+    ]
+  },
+  "ginger": {
+    "name": "Zenzero",
+    "aliases": [
+      "Radice di zenzero"
+    ]
+  },
+  "grapes": {
+    "name": "Uva",
+    "aliases": [
+      "uva da tavola"
+    ]
+  },
+  "herbs": {
+    "name": "Erbe aromatiche",
+    "aliases": [
+      "Erbe da cucina"
+    ]
+  },
+  "kiwi-fruit": {
+    "name": "Kiwi",
+    "aliases": [
+      "frutto del kiwi"
+    ]
+  },
+  "leek": {
+    "name": "Porro",
+    "aliases": [
+      "Porri"
+    ]
+  },
+  "lemon": {
+    "name": "Limone",
+    "aliases": [
+      "limoni"
+    ]
+  },
+  "lettuce": {
+    "name": "Lattuga",
+    "aliases": [
+      "Insalata"
+    ]
+  }
+}

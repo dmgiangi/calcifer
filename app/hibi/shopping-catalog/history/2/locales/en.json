@@ -1,0 +1,221 @@
+{
+  "bread": {
+    "name": "Bread",
+    "aliases": [
+      "Loaf"
+    ]
+  },
+  "wholegrain-bread": {
+    "name": "Wholegrain bread"
+  },
+  "carrots": {
+    "name": "Carrots"
+  },
+  "apples": {
+    "name": "Apple"
+  },
+  "apricot": {
+    "name": "Apricot",
+    "aliases": [
+      "Apricots"
+    ]
+  },
+  "artichokes": {
+    "name": "Artichokes",
+    "aliases": [
+      "Artichoke"
+    ]
+  },
+  "asparagus": {
+    "name": "Asparagus",
+    "aliases": [
+      "asparagus spears",
+      "fresh asparagus"
+    ]
+  },
+  "aubergine": {
+    "name": "Aubergine",
+    "aliases": [
+      "Eggplant",
+      "Aubergines",
+      "Eggplants"
+    ]
+  },
+  "avocado": {
+    "name": "Avocado",
+    "aliases": [
+      "Avocados"
+    ]
+  },
+  "bananas": {
+    "name": "Bananas",
+    "aliases": [
+      "banana"
+    ]
+  },
+  "basil": {
+    "name": "Basil",
+    "aliases": [
+      "Fresh basil"
+    ]
+  },
+  "beetroot": {
+    "name": "Beetroot",
+    "aliases": [
+      "beet",
+      "red beet"
+    ]
+  },
+  "berries": {
+    "name": "Berries",
+    "aliases": [
+      "Berry"
+    ]
+  },
+  "blackberries": {
+    "name": "Blackberries",
+    "aliases": [
+      "Blackberry"
+    ]
+  },
+  "blueberries": {
+    "name": "Blueberries",
+    "aliases": [
+      "Blueberry"
+    ]
+  },
+  "broccoli": {
+    "name": "Broccoli"
+  },
+  "cabbage": {
+    "name": "Cabbage"
+  },
+  "cauliflower": {
+    "name": "Cauliflower"
+  },
+  "celery": {
+    "name": "Celery",
+    "aliases": [
+      "stalk celery"
+    ]
+  },
+  "cherries": {
+    "name": "Cherries",
+    "aliases": [
+      "Cherry"
+    ]
+  },
+  "cherry-tomatoes": {
+    "name": "Cherry tomatoes",
+    "aliases": [
+      "Cherry tomato"
+    ]
+  },
+  "chillies": {
+    "name": "Chillies",
+    "aliases": [
+      "Chilli peppers",
+      "Hot peppers"
+    ]
+  },
+  "chives": {
+    "name": "Chives",
+    "aliases": [
+      "Fresh chives"
+    ]
+  },
+  "coriander": {
+    "name": "Coriander",
+    "aliases": [
+      "Cilantro"
+    ]
+  },
+  "courgette": {
+    "name": "Courgette",
+    "aliases": [
+      "courgettes",
+      "zucchini"
+    ]
+  },
+  "cranberries": {
+    "name": "Cranberries",
+    "aliases": [
+      "Cranberry"
+    ]
+  },
+  "cucumber": {
+    "name": "Cucumber",
+    "aliases": [
+      "Cucumbers"
+    ]
+  },
+  "dates": {
+    "name": "Dates",
+    "aliases": [
+      "Date fruit"
+    ]
+  },
+  "fennel": {
+    "name": "Fennel",
+    "aliases": [
+      "Fennel bulb"
+    ]
+  },
+  "figs": {
+    "name": "Figs",
+    "aliases": [
+      "Fig",
+      "Fresh figs"
+    ]
+  },
+  "fruit": {
+    "name": "Fruit"
+  },
+  "garlic": {
+    "name": "Garlic",
+    "aliases": [
+      "fresh garlic"
+    ]
+  },
+  "ginger": {
+    "name": "Ginger",
+    "aliases": [
+      "Ginger root"
+    ]
+  },
+  "grapes": {
+    "name": "Grapes",
+    "aliases": [
+      "grape",
+      "table grapes"
+    ]
+  },
+  "herbs": {
+    "name": "Herbs",
+    "aliases": [
+      "Culinary herbs"
+    ]
+  },
+  "kiwi-fruit": {
+    "name": "Kiwi fruit",
+    "aliases": [
+      "kiwifruit",
+      "kiwi"
+    ]
+  },
+  "leek": {
+    "name": "Leek",
+    "aliases": [
+      "Leeks"
+    ]
+  },
+  "lemon": {
+    "name": "Lemon",
+    "aliases": [
+      "lemons"
+    ]
+  },
+  "lettuce": {
+    "name": "Lettuce"
+  }
+}

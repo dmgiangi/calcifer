@@ -1002,6 +1002,7890 @@
           "unit": "gram"
         }
       ]
+    },
+    {
+      "id": "grapefruit",
+      "iconId": "grapefruit",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "lime",
+      "iconId": "lime",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "mandarins",
+      "iconId": "mandarins",
+      "quickQuantities": [
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "mango",
+      "iconId": "mango",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "melon",
+      "iconId": "melon",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 0.5,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "mint",
+      "iconId": "mint",
+      "quickQuantities": [
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "mushrooms",
+      "iconId": "mushrooms",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "nectarine",
+      "iconId": "nectarine",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "olives",
+      "iconId": "olives",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "onions",
+      "iconId": "onions",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "orange",
+      "iconId": "orange",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "parsley",
+      "iconId": "parsley",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "passion-fruit",
+      "iconId": "passion-fruit",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "peach",
+      "iconId": "peach",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pears",
+      "iconId": "pears",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "peas",
+      "iconId": "peas",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pepper",
+      "iconId": "pepper",
+      "quickQuantities": [
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pineapple",
+      "iconId": "pineapple",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "plums",
+      "iconId": "plums",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "potatoes",
+      "iconId": "potatoes",
+      "quickQuantities": [
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "pumpkin",
+      "iconId": "pumpkin",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "radish",
+      "iconId": "radish",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "raspberries",
+      "iconId": "raspberries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "rhubarb",
+      "iconId": "rhubarb",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "rocket",
+      "iconId": "rocket",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sage",
+      "iconId": "sage",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "salad",
+      "iconId": "salad",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "scallions",
+      "iconId": "scallions",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "spinach",
+      "iconId": "spinach",
+      "quickQuantities": [
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "strawberries",
+      "iconId": "strawberries",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sun-dried-tomatoes",
+      "iconId": "sun-dried-tomatoes",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sweet-corn",
+      "iconId": "sweet-corn",
+      "quickQuantities": [
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 300,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sweet-potatoes",
+      "iconId": "sweet-potatoes",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "thyme",
+      "iconId": "thyme",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "tomatoes",
+      "iconId": "tomatoes",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "vegetables",
+      "iconId": "vegetables",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "watermelon",
+      "iconId": "watermelon",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "bagels",
+      "iconId": "bagels",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "baguette",
+      "iconId": "baguette",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 0.5,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "bread-roll",
+      "iconId": "bread-roll",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "buns",
+      "iconId": "buns",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "crispbread",
+      "iconId": "crispbread",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "croissant",
+      "iconId": "croissant",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "crumpets",
+      "iconId": "crumpets",
+      "quickQuantities": [
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "dinner-rolls",
+      "iconId": "dinner-rolls",
+      "quickQuantities": [
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "english-muffins",
+      "iconId": "english-muffins",
+      "quickQuantities": [
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "pancakes-mix",
+      "iconId": "pancakes-mix",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pie",
+      "iconId": "pie",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pizza-dough",
+      "iconId": "pizza-dough",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "puff-pastry",
+      "iconId": "puff-pastry",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pumpkin-pie",
+      "iconId": "pumpkin-pie",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "scones",
+      "iconId": "scones",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "sliced-bread",
+      "iconId": "sliced-bread",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "toast",
+      "iconId": "toast",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "tortillas",
+      "iconId": "tortillas",
+      "quickQuantities": [
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "waffles",
+      "iconId": "waffles",
+      "quickQuantities": [
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "blue-cheese",
+      "iconId": "blue-cheese",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "butter",
+      "iconId": "butter",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cheddar",
+      "iconId": "cheddar",
+      "quickQuantities": [
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cheese",
+      "iconId": "cheese",
+      "quickQuantities": [
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "clotted-cream",
+      "iconId": "clotted-cream",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cottage-cheese",
+      "iconId": "cottage-cheese",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cream",
+      "iconId": "cream",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cream-cheese",
+      "iconId": "cream-cheese",
+      "quickQuantities": [
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "creme-fraiche",
+      "iconId": "creme-fraiche",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "eggs",
+      "iconId": "eggs",
+      "quickQuantities": [
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "feta",
+      "iconId": "feta",
+      "quickQuantities": [
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "gorgonzola",
+      "iconId": "gorgonzola",
+      "quickQuantities": [
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "grated-cheese",
+      "iconId": "grated-cheese",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "margarine",
+      "iconId": "margarine",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "mascarpone",
+      "iconId": "mascarpone",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "milk",
+      "iconId": "milk",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "mozzarella",
+      "iconId": "mozzarella",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "parmesan",
+      "iconId": "parmesan",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "quark",
+      "iconId": "quark",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "ricotta",
+      "iconId": "ricotta",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sour-cream",
+      "iconId": "sour-cream",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "soy-milk",
+      "iconId": "soy-milk",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "yoghurt",
+      "iconId": "yoghurt",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 125,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "anchovies",
+      "iconId": "anchovies",
+      "quickQuantities": [
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "bacon",
+      "iconId": "bacon",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "beef",
+      "iconId": "beef",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 1500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "bratwurst",
+      "iconId": "bratwurst",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chicken",
+      "iconId": "chicken",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chicken-breast",
+      "iconId": "chicken-breast",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cold-cuts",
+      "iconId": "cold-cuts",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 300,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "fish",
+      "iconId": "fish",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "ham",
+      "iconId": "ham",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "lamb",
+      "iconId": "lamb",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "lobster",
+      "iconId": "lobster",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "meat",
+      "iconId": "meat",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 1500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "minced-meat",
+      "iconId": "minced-meat",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "mussels",
+      "iconId": "mussels",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "oysters",
+      "iconId": "oysters",
+      "quickQuantities": [
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "pork",
+      "iconId": "pork",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "prawns",
+      "iconId": "prawns",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "prosciutto",
+      "iconId": "prosciutto",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 300,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "salami",
+      "iconId": "salami",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "salmon",
+      "iconId": "salmon",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sausage",
+      "iconId": "sausage",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sliced-beef",
+      "iconId": "sliced-beef",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "steak",
+      "iconId": "steak",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "tuna",
+      "iconId": "tuna",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 80,
+          "unit": "gram"
+        },
+        {
+          "amount": 160,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "turkey",
+      "iconId": "turkey",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "turkey-breast",
+      "iconId": "turkey-breast",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "veal",
+      "iconId": "veal",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 1500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "almonds",
+      "iconId": "almonds",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "apple-sauce",
+      "iconId": "apple-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "baking-powder",
+      "iconId": "baking-powder",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 16,
+          "unit": "gram"
+        },
+        {
+          "amount": 8,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "balsamic-vinegar",
+      "iconId": "balsamic-vinegar",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "bbq-sauce",
+      "iconId": "bbq-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "beans",
+      "iconId": "beans",
+      "quickQuantities": [
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "bicarbonate-soda",
+      "iconId": "bicarbonate-soda",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "breadcrumbs",
+      "iconId": "breadcrumbs",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "canned-tomatoes",
+      "iconId": "canned-tomatoes",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 800,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chutney",
+      "iconId": "chutney",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cinnamon",
+      "iconId": "cinnamon",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "coconut-milk",
+      "iconId": "coconut-milk",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cornbread-stuffing",
+      "iconId": "cornbread-stuffing",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cornflour",
+      "iconId": "cornflour",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cranberry-sauce",
+      "iconId": "cranberry-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "dip",
+      "iconId": "dip",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "gravy",
+      "iconId": "gravy",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "hazelnuts",
+      "iconId": "hazelnuts",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "hot-sauce",
+      "iconId": "hot-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "icing-sugar",
+      "iconId": "icing-sugar",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "ketchup",
+      "iconId": "ketchup",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "lentils",
+      "iconId": "lentils",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "maple-syrup",
+      "iconId": "maple-syrup",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "marmite",
+      "iconId": "marmite",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "mashed-potatoes",
+      "iconId": "mashed-potatoes",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "mayonnaise",
+      "iconId": "mayonnaise",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "mustard",
+      "iconId": "mustard",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "nuts",
+      "iconId": "nuts",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "oil",
+      "iconId": "oil",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "olive-oil",
+      "iconId": "olive-oil",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "oregano",
+      "iconId": "oregano",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "paprika",
+      "iconId": "paprika",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pasta-sauce",
+      "iconId": "pasta-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 350,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "peanut-butter",
+      "iconId": "peanut-butter",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "peppercorns",
+      "iconId": "peppercorns",
+      "quickQuantities": [
+        {
+          "amount": 25,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pfeffer",
+      "iconId": "pfeffer",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "pickle",
+      "iconId": "pickle",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pine-nuts",
+      "iconId": "pine-nuts",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "rosemary",
+      "iconId": "rosemary",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "salad-dressing",
+      "iconId": "salad-dressing",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "salt",
+      "iconId": "salt",
+      "quickQuantities": [
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "soy-sauce",
+      "iconId": "soy-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "stock",
+      "iconId": "stock",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sugar",
+      "iconId": "sugar",
+      "quickQuantities": [
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "tomato-puree",
+      "iconId": "tomato-puree",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 700,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "tomato-sauce",
+      "iconId": "tomato-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 700,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "vanilla-sugar",
+      "iconId": "vanilla-sugar",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "vinegar",
+      "iconId": "vinegar",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "walnuts",
+      "iconId": "walnuts",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "yeast",
+      "iconId": "yeast",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 7,
+          "unit": "gram"
+        },
+        {
+          "amount": 25,
+          "unit": "gram"
+        },
+        {
+          "amount": 14,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "baked-beans",
+      "iconId": "baked-beans",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 800,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "burritos",
+      "iconId": "burritos",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "chicken-wings",
+      "iconId": "chicken-wings",
+      "quickQuantities": [
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 18,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "chinese-food",
+      "iconId": "chinese-food",
+      "quickQuantities": [
+        {
+          "amount": 300,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chips",
+      "iconId": "chips",
+      "quickQuantities": [
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "dumplings",
+      "iconId": "dumplings",
+      "quickQuantities": [
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "fish-fingers",
+      "iconId": "fish-fingers",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 300,
+          "unit": "gram"
+        },
+        {
+          "amount": 450,
+          "unit": "gram"
+        },
+        {
+          "amount": 600,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "frozen-vegetables",
+      "iconId": "frozen-vegetables",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 450,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "ice-cream",
+      "iconId": "ice-cream",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "indian-food",
+      "iconId": "indian-food"
+    },
+    {
+      "id": "italian-food",
+      "iconId": "italian-food"
+    },
+    {
+      "id": "lasagna",
+      "iconId": "lasagna",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pizza",
+      "iconId": "pizza",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 0.5,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "soup",
+      "iconId": "soup",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "thai-food",
+      "iconId": "thai-food"
+    },
+    {
+      "id": "basmati-rice",
+      "iconId": "basmati-rice",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 5000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cereal",
+      "iconId": "cereal",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chickpeas",
+      "iconId": "chickpeas",
+      "quickQuantities": [
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "corn-flakes",
+      "iconId": "corn-flakes",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 375,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "couscous",
+      "iconId": "couscous",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 80,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "flour",
+      "iconId": "flour",
+      "quickQuantities": [
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "muesli",
+      "iconId": "muesli",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "noodles",
+      "iconId": "noodles",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "oatmeal",
+      "iconId": "oatmeal",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pasta",
+      "iconId": "pasta",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "penne",
+      "iconId": "penne",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 80,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "rice",
+      "iconId": "rice",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "risotto-rice",
+      "iconId": "risotto-rice",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 80,
+          "unit": "gram"
+        },
+        {
+          "amount": 160,
+          "unit": "gram"
+        },
+        {
+          "amount": 320,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "semolina",
+      "iconId": "semolina",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "spaghetti",
+      "iconId": "spaghetti",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "tofu",
+      "iconId": "tofu",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "biscuits",
+      "iconId": "biscuits",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cake",
+      "iconId": "cake",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cereal-bar",
+      "iconId": "cereal-bar",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chewing-gum",
+      "iconId": "chewing-gum",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 30,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chocolate",
+      "iconId": "chocolate",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "christmas-cookies",
+      "iconId": "christmas-cookies",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "crackers",
+      "iconId": "crackers",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "crisps",
+      "iconId": "crisps",
+      "quickQuantities": [
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "custard",
+      "iconId": "custard",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "dessert",
+      "iconId": "dessert",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "gingerbread",
+      "iconId": "gingerbread",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "honey",
+      "iconId": "honey",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "jam",
+      "iconId": "jam",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "jelly",
+      "iconId": "jelly",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "lemon-curd",
+      "iconId": "lemon-curd",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "marshmallows",
+      "iconId": "marshmallows",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "nougat-cream",
+      "iconId": "nougat-cream",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "peanuts",
+      "iconId": "peanuts",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pop-corn",
+      "iconId": "pop-corn",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "pretzels",
+      "iconId": "pretzels",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "snacks",
+      "iconId": "snacks",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "sweets",
+      "iconId": "sweets",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "tortilla-chips",
+      "iconId": "tortilla-chips",
+      "quickQuantities": [
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 300,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "ale",
+      "iconId": "ale",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "apple-juice",
+      "iconId": "apple-juice",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "beer",
+      "iconId": "beer",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "beverages",
+      "iconId": "beverages",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "bottled-water",
+      "iconId": "bottled-water",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "champagne",
+      "iconId": "champagne",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "cider",
+      "iconId": "cider",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "cigarettes",
+      "iconId": "cigarettes",
+      "quickQuantities": [
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 40,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "coffee",
+      "iconId": "coffee",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cola",
+      "iconId": "cola",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "diet-cola",
+      "iconId": "diet-cola",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "diet-soda",
+      "iconId": "diet-soda",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "energy-drink",
+      "iconId": "energy-drink",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "fruit-juice",
+      "iconId": "fruit-juice",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "gin",
+      "iconId": "gin",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "ginger-ale",
+      "iconId": "ginger-ale",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "hot-chocolate",
+      "iconId": "hot-chocolate",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "iced-tea",
+      "iconId": "iced-tea",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "kaffeebohnen",
+      "iconId": "kaffeebohnen",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "kaffeekapseln",
+      "iconId": "kaffeekapseln",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 30,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "piece"
+        },
+        {
+          "amount": 16,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "kaffeepads",
+      "iconId": "kaffeepads",
+      "quickQuantities": [
+        {
+          "amount": 16,
+          "unit": "piece"
+        },
+        {
+          "amount": 32,
+          "unit": "piece"
+        },
+        {
+          "amount": 18,
+          "unit": "piece"
+        },
+        {
+          "amount": 36,
+          "unit": "piece"
+        },
+        {
+          "amount": 48,
+          "unit": "piece"
+        },
+        {
+          "amount": 64,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "orange-juice",
+      "iconId": "orange-juice",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "prosecco",
+      "iconId": "prosecco",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "red-wine",
+      "iconId": "red-wine",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "rum",
+      "iconId": "rum",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "smoothie",
+      "iconId": "smoothie",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "soda",
+      "iconId": "soda",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "spirits",
+      "iconId": "spirits",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "sports-drink",
+      "iconId": "sports-drink",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "tea",
+      "iconId": "tea",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "tonic-water",
+      "iconId": "tonic-water",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "vodka",
+      "iconId": "vodka",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "water",
+      "iconId": "water",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "whisky",
+      "iconId": "whisky",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "white-wine",
+      "iconId": "white-wine",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "aluminium-foil",
+      "iconId": "aluminium-foil",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "baby-food",
+      "iconId": "baby-food",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "bathroom-cleaner",
+      "iconId": "bathroom-cleaner",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "batteries",
+      "iconId": "batteries",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "candles",
+      "iconId": "candles",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "cleaning-supplies",
+      "iconId": "cleaning-supplies",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "cling-film",
+      "iconId": "cling-film",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "dishwasher-tabs",
+      "iconId": "dishwasher-tabs",
+      "quickQuantities": [
+        {
+          "amount": 30,
+          "unit": "piece"
+        },
+        {
+          "amount": 40,
+          "unit": "piece"
+        },
+        {
+          "amount": 60,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "fabric-softener",
+      "iconId": "fabric-softener",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "flowers",
+      "iconId": "flowers",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "gift",
+      "iconId": "gift",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "glass-cleaner",
+      "iconId": "glass-cleaner",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "laundry-detergent",
+      "iconId": "laundry-detergent",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "light-bulb",
+      "iconId": "light-bulb",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "napkins",
+      "iconId": "napkins",
+      "quickQuantities": [
+        {
+          "amount": 50,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 40,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "paper-towels",
+      "iconId": "paper-towels",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "parchment-paper",
+      "iconId": "parchment-paper",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "rubbish-sacks",
+      "iconId": "rubbish-sacks",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 30,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "sponge",
+      "iconId": "sponge",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "toilet-cleaner",
+      "iconId": "toilet-cleaner",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "washing-up-liquid",
+      "iconId": "washing-up-liquid",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "wrapping-paper",
+      "iconId": "wrapping-paper",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "body-lotion",
+      "iconId": "body-lotion",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "conditioner",
+      "iconId": "conditioner",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "condoms",
+      "iconId": "condoms",
+      "quickQuantities": [
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 36,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "cotton-pads",
+      "iconId": "cotton-pads",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "piece"
+        },
+        {
+          "amount": 80,
+          "unit": "piece"
+        },
+        {
+          "amount": 120,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "cotton-swabs",
+      "iconId": "cotton-swabs",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "piece"
+        },
+        {
+          "amount": 300,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "dental-floss",
+      "iconId": "dental-floss",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "deodorant",
+      "iconId": "deodorant",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "face-cream",
+      "iconId": "face-cream",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "facial-tissues",
+      "iconId": "facial-tissues",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "hair-gel",
+      "iconId": "hair-gel",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "hair-spray",
+      "iconId": "hair-spray",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "hand-cream",
+      "iconId": "hand-cream",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "insect-repellent",
+      "iconId": "insect-repellent",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "makeup-remover",
+      "iconId": "makeup-remover",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "mouthwash",
+      "iconId": "mouthwash",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "nail-polish",
+      "iconId": "nail-polish",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "nail-polish-remover",
+      "iconId": "nail-polish-remover",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "nappies",
+      "iconId": "nappies",
+      "quickQuantities": [
+        {
+          "amount": 40,
+          "unit": "piece"
+        },
+        {
+          "amount": 60,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 80,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "pads",
+      "iconId": "pads",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 30,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "painkiller",
+      "iconId": "painkiller",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "plasters",
+      "iconId": "plasters",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 30,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "razor",
+      "iconId": "razor",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "razor-blades",
+      "iconId": "razor-blades",
+      "quickQuantities": [
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "shampoo",
+      "iconId": "shampoo",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "shaving-cream",
+      "iconId": "shaving-cream",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "shower-gel",
+      "iconId": "shower-gel",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "soap",
+      "iconId": "soap",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "sunscreen",
+      "iconId": "sunscreen",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "tampons",
+      "iconId": "tampons",
+      "quickQuantities": [
+        {
+          "amount": 16,
+          "unit": "piece"
+        },
+        {
+          "amount": 32,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "tissues",
+      "iconId": "tissues",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "toilet-paper",
+      "iconId": "toilet-paper",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 8,
+          "unit": "piece"
+        },
+        {
+          "amount": 24,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "toothbrush",
+      "iconId": "toothbrush",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "toothpaste",
+      "iconId": "toothpaste",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "vitamins",
+      "iconId": "vitamins",
+      "quickQuantities": [
+        {
+          "amount": 30,
+          "unit": "piece"
+        },
+        {
+          "amount": 60,
+          "unit": "piece"
+        },
+        {
+          "amount": 90,
+          "unit": "piece"
+        },
+        {
+          "amount": 120,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "wet-wipes",
+      "iconId": "wet-wipes",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "bird-food",
+      "iconId": "bird-food",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cat-food",
+      "iconId": "cat-food",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 85,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        },
+        {
+          "amount": 1500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cat-litter",
+      "iconId": "cat-litter",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 5000,
+          "unit": "gram"
+        },
+        {
+          "amount": 10000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 20000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cat-treats",
+      "iconId": "cat-treats",
+      "quickQuantities": [
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "dog-food",
+      "iconId": "dog-food",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 3000,
+          "unit": "gram"
+        },
+        {
+          "amount": 10000,
+          "unit": "gram"
+        },
+        {
+          "amount": 400,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "dog-treats",
+      "iconId": "dog-treats",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "fish-food",
+      "iconId": "fish-food",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "bolts",
+      "iconId": "bolts",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 25,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "brush",
+      "iconId": "brush",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "charcoal",
+      "iconId": "charcoal",
+      "quickQuantities": [
+        {
+          "amount": 3000,
+          "unit": "gram"
+        },
+        {
+          "amount": 5000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "fertilizer",
+      "iconId": "fertilizer",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        },
+        {
+          "amount": 5000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "garden-tool",
+      "iconId": "garden-tool",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "grill",
+      "iconId": "grill",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "lawnmower",
+      "iconId": "lawnmower",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "nails",
+      "iconId": "nails",
+      "quickQuantities": [
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "parasol",
+      "iconId": "parasol",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "plants",
+      "iconId": "plants",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "pots",
+      "iconId": "pots",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "potting-soil",
+      "iconId": "potting-soil",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "propane",
+      "iconId": "propane",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 5000,
+          "unit": "gram"
+        },
+        {
+          "amount": 10000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "seeds",
+      "iconId": "seeds",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "watering-can",
+      "iconId": "watering-can",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "dried-fruit",
+      "iconId": "dried-fruit",
+      "quickQuantities": [
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "dishwasher-salt",
+      "iconId": "dishwasher-salt",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "contact-lens-solution",
+      "iconId": "contact-lens-solution",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "lib-balm",
+      "iconId": "lib-balm",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "brown-sauce",
+      "iconId": "brown-sauce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
     }
   ]
 }

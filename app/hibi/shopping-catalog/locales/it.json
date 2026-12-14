@@ -215,5 +215,1916 @@
     "aliases": [
       "Insalata"
     ]
+  },
+  "grapefruit": {
+    "name": "Pompelmo",
+    "aliases": [
+      "Pompelmi"
+    ]
+  },
+  "lime": {
+    "name": "Lime"
+  },
+  "mandarins": {
+    "name": "Mandarini",
+    "aliases": [
+      "Mandarino"
+    ]
+  },
+  "mango": {
+    "name": "Mango"
+  },
+  "melon": {
+    "name": "Melone"
+  },
+  "mint": {
+    "name": "Menta",
+    "aliases": [
+      "menta fresca"
+    ]
+  },
+  "mushrooms": {
+    "name": "Funghi",
+    "aliases": [
+      "Fungo"
+    ]
+  },
+  "nectarine": {
+    "name": "Nettarina",
+    "aliases": [
+      "pesca noce",
+      "pesca nettarina"
+    ]
+  },
+  "olives": {
+    "name": "Olive",
+    "aliases": [
+      "Oliva"
+    ]
+  },
+  "onions": {
+    "name": "Cipolle",
+    "aliases": [
+      "Cipolla"
+    ]
+  },
+  "orange": {
+    "name": "Arancia",
+    "aliases": [
+      "Arance"
+    ]
+  },
+  "parsley": {
+    "name": "Prezzemolo",
+    "aliases": [
+      "Prezzemolo fresco"
+    ]
+  },
+  "passion-fruit": {
+    "name": "Frutto della passione",
+    "aliases": [
+      "Maracuja"
+    ]
+  },
+  "peach": {
+    "name": "Pesca",
+    "aliases": [
+      "Pesche"
+    ]
+  },
+  "pears": {
+    "name": "Pere",
+    "aliases": [
+      "Pera"
+    ]
+  },
+  "peas": {
+    "name": "Piselli",
+    "aliases": [
+      "Piselli verdi"
+    ]
+  },
+  "pepper": {
+    "name": "Pepe",
+    "aliases": [
+      "pepe nero"
+    ]
+  },
+  "pineapple": {
+    "name": "Ananas"
+  },
+  "plums": {
+    "name": "Prugne",
+    "aliases": [
+      "Susine"
+    ]
+  },
+  "potatoes": {
+    "name": "Patate",
+    "aliases": [
+      "patata"
+    ]
+  },
+  "pumpkin": {
+    "name": "Zucca"
+  },
+  "radish": {
+    "name": "Ravanello",
+    "aliases": [
+      "rapanello"
+    ]
+  },
+  "raspberries": {
+    "name": "Lamponi",
+    "aliases": [
+      "Lampone",
+      "Lamponi freschi"
+    ]
+  },
+  "rhubarb": {
+    "name": "Rabarbaro",
+    "aliases": [
+      "coste di rabarbaro"
+    ]
+  },
+  "rocket": {
+    "name": "Rucola",
+    "aliases": [
+      "Rughetta"
+    ]
+  },
+  "sage": {
+    "name": "Salvia",
+    "aliases": [
+      "foglie di salvia"
+    ]
+  },
+  "salad": {
+    "name": "Insalata"
+  },
+  "scallions": {
+    "name": "Cipollotti",
+    "aliases": [
+      "Cipollotti freschi",
+      "Cipolle novelle"
+    ]
+  },
+  "spinach": {
+    "name": "Spinaci",
+    "aliases": [
+      "Spinacio",
+      "Foglie di spinaci"
+    ]
+  },
+  "strawberries": {
+    "name": "Fragole",
+    "aliases": [
+      "fragola"
+    ]
+  },
+  "sun-dried-tomatoes": {
+    "name": "Pomodori secchi",
+    "aliases": [
+      "Pomodori essiccati"
+    ]
+  },
+  "sweet-corn": {
+    "name": "Mais dolce",
+    "aliases": [
+      "Granturco dolce"
+    ]
+  },
+  "sweet-potatoes": {
+    "name": "Patate dolci",
+    "aliases": [
+      "Patate americane",
+      "Batate"
+    ]
+  },
+  "thyme": {
+    "name": "Timo",
+    "aliases": [
+      "timo comune"
+    ]
+  },
+  "tomatoes": {
+    "name": "Pomodori",
+    "aliases": [
+      "Pomodoro"
+    ]
+  },
+  "vegetables": {
+    "name": "Verdure",
+    "aliases": [
+      "verdura",
+      "ortaggi"
+    ]
+  },
+  "watermelon": {
+    "name": "Anguria",
+    "aliases": [
+      "Cocomero"
+    ]
+  },
+  "bagels": {
+    "name": "Bagel"
+  },
+  "baguette": {
+    "name": "Baguette",
+    "aliases": [
+      "Baguette francese"
+    ]
+  },
+  "bread-roll": {
+    "name": "Panino"
+  },
+  "buns": {
+    "name": "Panini"
+  },
+  "crispbread": {
+    "name": "Pane croccante",
+    "aliases": [
+      "fette di pane croccante"
+    ]
+  },
+  "croissant": {
+    "name": "Croissant",
+    "aliases": [
+      "cornetto"
+    ]
+  },
+  "crumpets": {
+    "name": "Crumpet",
+    "aliases": [
+      "Crumpets"
+    ]
+  },
+  "dinner-rolls": {
+    "name": "Panini morbidi",
+    "aliases": [
+      "panini da tavola",
+      "panini da cena"
+    ]
+  },
+  "english-muffins": {
+    "name": "Muffin inglesi",
+    "aliases": [
+      "Focaccine inglesi"
+    ]
+  },
+  "pancakes-mix": {
+    "name": "Preparato per pancake",
+    "aliases": [
+      "Mix per pancake",
+      "Preparato per frittelle americane"
+    ]
+  },
+  "pie": {
+    "name": "Torta"
+  },
+  "pizza-dough": {
+    "name": "Impasto per pizza",
+    "aliases": [
+      "Pasta per pizza",
+      "Panetto per pizza"
+    ]
+  },
+  "puff-pastry": {
+    "name": "Pasta sfoglia",
+    "aliases": [
+      "Sfoglia pronta"
+    ]
+  },
+  "pumpkin-pie": {
+    "name": "Torta di zucca",
+    "aliases": [
+      "Pumpkin pie",
+      "Crostata di zucca"
+    ]
+  },
+  "scones": {
+    "name": "Scones",
+    "aliases": [
+      "scone",
+      "focaccine scozzesi"
+    ]
+  },
+  "sliced-bread": {
+    "name": "Pane a fette",
+    "aliases": [
+      "Pane affettato",
+      "Pancarré"
+    ]
+  },
+  "toast": {
+    "name": "Toast"
+  },
+  "tortillas": {
+    "name": "Tortillas",
+    "aliases": [
+      "tortillas di grano",
+      "tortillas di mais"
+    ]
+  },
+  "waffles": {
+    "name": "Waffle",
+    "aliases": [
+      "Gaufre"
+    ]
+  },
+  "blue-cheese": {
+    "name": "Formaggio erborinato",
+    "aliases": [
+      "formaggio blu",
+      "formaggio a muffa blu"
+    ]
+  },
+  "butter": {
+    "name": "Burro"
+  },
+  "cheddar": {
+    "name": "Cheddar",
+    "aliases": [
+      "formaggio cheddar"
+    ]
+  },
+  "cheese": {
+    "name": "Formaggio",
+    "aliases": [
+      "Cacio"
+    ]
+  },
+  "clotted-cream": {
+    "name": "Panna rappresa",
+    "aliases": [
+      "Clotted cream"
+    ]
+  },
+  "cottage-cheese": {
+    "name": "Fiocchi di latte",
+    "aliases": [
+      "formaggio cottage"
+    ]
+  },
+  "cream": {
+    "name": "Panna",
+    "aliases": [
+      "crema di latte"
+    ]
+  },
+  "cream-cheese": {
+    "name": "Formaggio fresco spalmabile",
+    "aliases": [
+      "Formaggio cremoso",
+      "Cream cheese"
+    ]
+  },
+  "creme-fraiche": {
+    "name": "Crème fraîche",
+    "aliases": [
+      "creme fraiche",
+      "panna acida francese"
+    ]
+  },
+  "eggs": {
+    "name": "Uova",
+    "aliases": [
+      "Uovo",
+      "Uova di gallina"
+    ]
+  },
+  "feta": {
+    "name": "Feta",
+    "aliases": [
+      "formaggio feta",
+      "feta greca"
+    ]
+  },
+  "gorgonzola": {
+    "name": "Gorgonzola",
+    "aliases": [
+      "formaggio gorgonzola"
+    ]
+  },
+  "grated-cheese": {
+    "name": "Formaggio grattugiato"
+  },
+  "margarine": {
+    "name": "Margarina",
+    "aliases": [
+      "Margarina vegetale"
+    ]
+  },
+  "mascarpone": {
+    "name": "Mascarpone"
+  },
+  "milk": {
+    "name": "Latte"
+  },
+  "mozzarella": {
+    "name": "Mozzarella",
+    "aliases": [
+      "mozzarelle"
+    ]
+  },
+  "parmesan": {
+    "name": "Parmigiano",
+    "aliases": [
+      "Parmigiano Reggiano"
+    ]
+  },
+  "quark": {
+    "name": "Quark",
+    "aliases": [
+      "formaggio quark"
+    ]
+  },
+  "ricotta": {
+    "name": "Ricotta",
+    "aliases": [
+      "ricotta fresca"
+    ]
+  },
+  "sour-cream": {
+    "name": "Panna acida",
+    "aliases": [
+      "crema acida"
+    ]
+  },
+  "soy-milk": {
+    "name": "Latte di soia",
+    "aliases": [
+      "Bevanda di soia",
+      "Bevanda alla soia"
+    ]
+  },
+  "yoghurt": {
+    "name": "Yogurt",
+    "aliases": [
+      "iogurt"
+    ]
+  },
+  "anchovies": {
+    "name": "Acciughe",
+    "aliases": [
+      "Alici"
+    ]
+  },
+  "bacon": {
+    "name": "Bacon",
+    "aliases": [
+      "pancetta affumicata"
+    ]
+  },
+  "beef": {
+    "name": "Carne di manzo",
+    "aliases": [
+      "Manzo"
+    ]
+  },
+  "bratwurst": {
+    "name": "Bratwurst",
+    "aliases": [
+      "salsiccia bratwurst"
+    ]
+  },
+  "chicken": {
+    "name": "Pollo",
+    "aliases": [
+      "Carne di pollo"
+    ]
+  },
+  "chicken-breast": {
+    "name": "Petto di pollo",
+    "aliases": [
+      "Petti di pollo"
+    ]
+  },
+  "cold-cuts": {
+    "name": "Affettati",
+    "aliases": [
+      "Salumi affettati"
+    ]
+  },
+  "fish": {
+    "name": "Pesce"
+  },
+  "ham": {
+    "name": "Prosciutto"
+  },
+  "lamb": {
+    "name": "Agnello",
+    "aliases": [
+      "Carne di agnello"
+    ]
+  },
+  "lobster": {
+    "name": "Astice",
+    "aliases": [
+      "astici"
+    ]
+  },
+  "meat": {
+    "name": "Carne"
+  },
+  "minced-meat": {
+    "name": "Carne macinata",
+    "aliases": [
+      "Carne tritata",
+      "Macinato"
+    ]
+  },
+  "mussels": {
+    "name": "Cozze",
+    "aliases": [
+      "Mitili"
+    ]
+  },
+  "oysters": {
+    "name": "Ostriche",
+    "aliases": [
+      "Ostrica"
+    ]
+  },
+  "pork": {
+    "name": "Carne di maiale",
+    "aliases": [
+      "Maiale",
+      "Carne suina"
+    ]
+  },
+  "prawns": {
+    "name": "Gamberi",
+    "aliases": [
+      "Gamberetti"
+    ]
+  },
+  "prosciutto": {
+    "name": "Prosciutto crudo",
+    "aliases": [
+      "prosciutto"
+    ]
+  },
+  "salami": {
+    "name": "Salame",
+    "aliases": [
+      "Salami"
+    ]
+  },
+  "salmon": {
+    "name": "Salmone"
+  },
+  "sausage": {
+    "name": "Salsiccia",
+    "aliases": [
+      "Salsicce"
+    ]
+  },
+  "sliced-beef": {
+    "name": "Fettine di manzo",
+    "aliases": [
+      "Manzo a fette"
+    ]
+  },
+  "steak": {
+    "name": "Bistecca",
+    "aliases": [
+      "Bistecca di manzo"
+    ]
+  },
+  "tuna": {
+    "name": "Tonno",
+    "aliases": [
+      "tonno in scatola",
+      "tonno in lattina"
+    ]
+  },
+  "turkey": {
+    "name": "Tacchino",
+    "aliases": [
+      "Carne di tacchino"
+    ]
+  },
+  "turkey-breast": {
+    "name": "Petto di tacchino",
+    "aliases": [
+      "Fesa di tacchino"
+    ]
+  },
+  "veal": {
+    "name": "Vitello",
+    "aliases": [
+      "Carne di vitello"
+    ]
+  },
+  "almonds": {
+    "name": "Mandorle",
+    "aliases": [
+      "Mandorla"
+    ]
+  },
+  "apple-sauce": {
+    "name": "Purea di mele",
+    "aliases": [
+      "Salsa di mele"
+    ]
+  },
+  "baking-powder": {
+    "name": "Lievito per dolci",
+    "aliases": [
+      "Lievito chimico",
+      "Lievito in polvere per dolci"
+    ]
+  },
+  "balsamic-vinegar": {
+    "name": "Aceto balsamico"
+  },
+  "bbq-sauce": {
+    "name": "Salsa barbecue",
+    "aliases": [
+      "Salsa BBQ"
+    ]
+  },
+  "beans": {
+    "name": "Fagioli",
+    "aliases": [
+      "Fagiolo"
+    ]
+  },
+  "bicarbonate-soda": {
+    "name": "Bicarbonato di sodio",
+    "aliases": [
+      "Bicarbonato"
+    ]
+  },
+  "breadcrumbs": {
+    "name": "Pangrattato",
+    "aliases": [
+      "Pane grattugiato"
+    ]
+  },
+  "canned-tomatoes": {
+    "name": "Pomodori in scatola",
+    "aliases": [
+      "Pomodori in lattina"
+    ]
+  },
+  "chutney": {
+    "name": "Chutney",
+    "aliases": [
+      "Salsa chutney"
+    ]
+  },
+  "cinnamon": {
+    "name": "Cannella"
+  },
+  "coconut-milk": {
+    "name": "Latte di cocco"
+  },
+  "cornbread-stuffing": {
+    "name": "Ripieno di pane di mais",
+    "aliases": [
+      "Ripieno con pane di mais"
+    ]
+  },
+  "cornflour": {
+    "name": "Amido di mais",
+    "aliases": [
+      "Amido di granturco"
+    ]
+  },
+  "cranberry-sauce": {
+    "name": "Salsa di mirtilli rossi",
+    "aliases": [
+      "Salsa di cranberry"
+    ]
+  },
+  "dip": {
+    "name": "Salsa da intingere",
+    "aliases": [
+      "Dip",
+      "Salsa dip"
+    ]
+  },
+  "gravy": {
+    "name": "Salsa gravy",
+    "aliases": [
+      "salsa d'arrosto",
+      "sugo d'arrosto"
+    ]
+  },
+  "hazelnuts": {
+    "name": "Nocciole",
+    "aliases": [
+      "Nocciola"
+    ]
+  },
+  "hot-sauce": {
+    "name": "Salsa piccante",
+    "aliases": [
+      "Salsa al peperoncino"
+    ]
+  },
+  "icing-sugar": {
+    "name": "Zucchero a velo"
+  },
+  "ketchup": {
+    "name": "Ketchup",
+    "aliases": [
+      "salsa ketchup"
+    ]
+  },
+  "lentils": {
+    "name": "Lenticchie",
+    "aliases": [
+      "lenticchia"
+    ]
+  },
+  "maple-syrup": {
+    "name": "Sciroppo d'acero",
+    "aliases": [
+      "Sciroppo di acero"
+    ]
+  },
+  "marmite": {
+    "name": "Marmite",
+    "aliases": [
+      "crema spalmabile Marmite",
+      "estratto di lievito Marmite"
+    ]
+  },
+  "mashed-potatoes": {
+    "name": "Purè di patate",
+    "aliases": [
+      "Purea di patate"
+    ]
+  },
+  "mayonnaise": {
+    "name": "Maionese",
+    "aliases": [
+      "Salsa maionese"
+    ]
+  },
+  "mustard": {
+    "name": "Senape"
+  },
+  "nuts": {
+    "name": "Frutta a guscio"
+  },
+  "oil": {
+    "name": "Olio",
+    "aliases": [
+      "olio da cucina"
+    ]
+  },
+  "olive-oil": {
+    "name": "Olio d'oliva",
+    "aliases": [
+      "Olio di oliva"
+    ]
+  },
+  "oregano": {
+    "name": "Origano"
+  },
+  "paprika": {
+    "name": "Paprika",
+    "aliases": [
+      "Paprica",
+      "Paprika in polvere"
+    ]
+  },
+  "pasta-sauce": {
+    "name": "Sugo per pasta",
+    "aliases": [
+      "Salsa per pasta",
+      "Sugo pronto"
+    ]
+  },
+  "peanut-butter": {
+    "name": "Burro di arachidi",
+    "aliases": [
+      "Burro d'arachidi",
+      "Crema di arachidi"
+    ]
+  },
+  "peppercorns": {
+    "name": "Pepe in grani",
+    "aliases": [
+      "Grani di pepe"
+    ]
+  },
+  "pfeffer": {
+    "name": "pepe",
+    "aliases": [
+      "pepe nero"
+    ]
+  },
+  "pickle": {
+    "name": "Cetriolino sottaceto",
+    "aliases": [
+      "Cetriolo sottaceto"
+    ]
+  },
+  "pine-nuts": {
+    "name": "Pinoli",
+    "aliases": [
+      "semi di pino"
+    ]
+  },
+  "rosemary": {
+    "name": "Rosmarino"
+  },
+  "salad-dressing": {
+    "name": "Condimento per insalata",
+    "aliases": [
+      "Salsa per insalata"
+    ]
+  },
+  "salt": {
+    "name": "Sale",
+    "aliases": [
+      "sale da cucina",
+      "sale alimentare"
+    ]
+  },
+  "soy-sauce": {
+    "name": "Salsa di soia",
+    "aliases": [
+      "Salsa shoyu"
+    ]
+  },
+  "stock": {
+    "name": "Brodo",
+    "aliases": [
+      "brodo da cucina"
+    ]
+  },
+  "sugar": {
+    "name": "Zucchero",
+    "aliases": [
+      "zucchero semolato"
+    ]
+  },
+  "tomato-puree": {
+    "name": "Passata di pomodoro",
+    "aliases": [
+      "Purea di pomodoro"
+    ]
+  },
+  "tomato-sauce": {
+    "name": "Salsa di pomodoro",
+    "aliases": [
+      "Sugo di pomodoro"
+    ]
+  },
+  "vanilla-sugar": {
+    "name": "Zucchero vanigliato",
+    "aliases": [
+      "Zucchero alla vaniglia"
+    ]
+  },
+  "vinegar": {
+    "name": "Aceto"
+  },
+  "walnuts": {
+    "name": "Noci",
+    "aliases": [
+      "Noce"
+    ]
+  },
+  "yeast": {
+    "name": "Lievito",
+    "aliases": [
+      "lievito di birra",
+      "lievito per pane"
+    ]
+  },
+  "baked-beans": {
+    "name": "Fagioli in salsa di pomodoro",
+    "aliases": [
+      "fagioli al forno"
+    ]
+  },
+  "burritos": {
+    "name": "Burritos",
+    "aliases": [
+      "Burrito"
+    ]
+  },
+  "chicken-wings": {
+    "name": "Alette di pollo",
+    "aliases": [
+      "Ali di pollo"
+    ]
+  },
+  "chinese-food": {
+    "name": "Cibo cinese"
+  },
+  "chips": {
+    "name": "Patatine",
+    "aliases": [
+      "Patatine in busta",
+      "Chips di patate"
+    ]
+  },
+  "dumplings": {
+    "name": "Ravioli asiatici",
+    "aliases": [
+      "dumpling",
+      "ravioli orientali"
+    ]
+  },
+  "fish-fingers": {
+    "name": "Bastoncini di pesce",
+    "aliases": [
+      "Bastoncini di pesce impanati"
+    ]
+  },
+  "frozen-vegetables": {
+    "name": "Verdure surgelate",
+    "aliases": [
+      "Ortaggi surgelati",
+      "Verdure congelate"
+    ]
+  },
+  "ice-cream": {
+    "name": "Gelato"
+  },
+  "indian-food": {
+    "name": "Cibo indiano"
+  },
+  "italian-food": {
+    "name": "Cibo italiano"
+  },
+  "lasagna": {
+    "name": "Lasagne",
+    "aliases": [
+      "Lasagna"
+    ]
+  },
+  "pizza": {
+    "name": "Pizza",
+    "aliases": [
+      "pizze"
+    ]
+  },
+  "soup": {
+    "name": "Zuppa",
+    "aliases": [
+      "Minestra"
+    ]
+  },
+  "thai-food": {
+    "name": "Cibo thailandese",
+    "aliases": [
+      "Cibo tailandese"
+    ]
+  },
+  "basmati-rice": {
+    "name": "Riso basmati",
+    "aliases": [
+      "basmati"
+    ]
+  },
+  "cereal": {
+    "name": "Cereali",
+    "aliases": [
+      "cereali per la colazione"
+    ]
+  },
+  "chickpeas": {
+    "name": "Ceci"
+  },
+  "corn-flakes": {
+    "name": "Fiocchi di mais",
+    "aliases": [
+      "Corn flakes"
+    ]
+  },
+  "couscous": {
+    "name": "Cous cous",
+    "aliases": [
+      "cuscus",
+      "couscous"
+    ]
+  },
+  "flour": {
+    "name": "Farina",
+    "aliases": [
+      "farina di frumento",
+      "farina di grano"
+    ]
+  },
+  "muesli": {
+    "name": "Muesli",
+    "aliases": [
+      "Müsli"
+    ]
+  },
+  "noodles": {
+    "name": "Noodles",
+    "aliases": [
+      "tagliolini asiatici"
+    ]
+  },
+  "oatmeal": {
+    "name": "Fiocchi d'avena",
+    "aliases": [
+      "Avena in fiocchi"
+    ]
+  },
+  "pasta": {
+    "name": "Pasta",
+    "aliases": [
+      "pasta secca"
+    ]
+  },
+  "penne": {
+    "name": "Penne",
+    "aliases": [
+      "pasta tipo penne"
+    ]
+  },
+  "rice": {
+    "name": "Riso"
+  },
+  "risotto-rice": {
+    "name": "Riso per risotti",
+    "aliases": [
+      "riso per risotto",
+      "riso da risotto"
+    ]
+  },
+  "semolina": {
+    "name": "Semola",
+    "aliases": [
+      "Semola di grano duro",
+      "Semolino"
+    ]
+  },
+  "spaghetti": {
+    "name": "Spaghetti"
+  },
+  "tofu": {
+    "name": "Tofu"
+  },
+  "biscuits": {
+    "name": "Biscotti",
+    "aliases": [
+      "biscotto"
+    ]
+  },
+  "cake": {
+    "name": "Torta"
+  },
+  "cereal-bar": {
+    "name": "Barretta ai cereali",
+    "aliases": [
+      "Barretta di cereali"
+    ]
+  },
+  "chewing-gum": {
+    "name": "Gomme da masticare",
+    "aliases": [
+      "Gomma da masticare",
+      "Chewing gum"
+    ]
+  },
+  "chocolate": {
+    "name": "Cioccolato",
+    "aliases": [
+      "cioccolata"
+    ]
+  },
+  "christmas-cookies": {
+    "name": "Biscotti di Natale",
+    "aliases": [
+      "Biscotti natalizi"
+    ]
+  },
+  "crackers": {
+    "name": "Cracker",
+    "aliases": [
+      "Crackers"
+    ]
+  },
+  "crisps": {
+    "name": "Patatine",
+    "aliases": [
+      "Patatine in busta",
+      "Chips di patate"
+    ]
+  },
+  "custard": {
+    "name": "Crema pasticcera",
+    "aliases": [
+      "Crema pasticciera"
+    ]
+  },
+  "dessert": {
+    "name": "Dolce",
+    "aliases": [
+      "Dessert"
+    ]
+  },
+  "gingerbread": {
+    "name": "Pan di zenzero"
+  },
+  "honey": {
+    "name": "Miele"
+  },
+  "jam": {
+    "name": "Marmellata",
+    "aliases": [
+      "Confettura"
+    ]
+  },
+  "jelly": {
+    "name": "Gelatina"
+  },
+  "lemon-curd": {
+    "name": "Lemon curd",
+    "aliases": [
+      "crema al limone"
+    ]
+  },
+  "marshmallows": {
+    "name": "Marshmallow"
+  },
+  "nougat-cream": {
+    "name": "Crema al torrone",
+    "aliases": [
+      "Crema di torrone"
+    ]
+  },
+  "peanuts": {
+    "name": "Arachidi",
+    "aliases": [
+      "Noccioline",
+      "Noccioline americane"
+    ]
+  },
+  "pop-corn": {
+    "name": "Popcorn",
+    "aliases": [
+      "Pop corn",
+      "Pop-corn"
+    ]
+  },
+  "pretzels": {
+    "name": "Pretzel",
+    "aliases": [
+      "bretzel",
+      "salatini pretzel"
+    ]
+  },
+  "snacks": {
+    "name": "Snack"
+  },
+  "sweets": {
+    "name": "Dolciumi",
+    "aliases": [
+      "Dolci"
+    ]
+  },
+  "tortilla-chips": {
+    "name": "Tortilla chips",
+    "aliases": [
+      "Nachos",
+      "Chips di mais"
+    ]
+  },
+  "ale": {
+    "name": "Ale",
+    "aliases": [
+      "birra ale"
+    ]
+  },
+  "apple-juice": {
+    "name": "Succo di mela",
+    "aliases": [
+      "Succo di mele"
+    ]
+  },
+  "beer": {
+    "name": "Birra",
+    "aliases": [
+      "birre"
+    ]
+  },
+  "beverages": {
+    "name": "Bevande",
+    "aliases": [
+      "Bibite"
+    ]
+  },
+  "bottled-water": {
+    "name": "Acqua in bottiglia",
+    "aliases": [
+      "Acqua imbottigliata"
+    ]
+  },
+  "champagne": {
+    "name": "Champagne",
+    "aliases": [
+      "sciampagna"
+    ]
+  },
+  "cider": {
+    "name": "Sidro",
+    "aliases": [
+      "Sidro di mele"
+    ]
+  },
+  "cigarettes": {
+    "name": "Sigarette",
+    "aliases": [
+      "sigaretta"
+    ]
+  },
+  "coffee": {
+    "name": "Caffè",
+    "aliases": [
+      "caffè macinato",
+      "caffè in grani"
+    ]
+  },
+  "cola": {
+    "name": "Cola",
+    "aliases": [
+      "bevanda alla cola"
+    ]
+  },
+  "diet-cola": {
+    "name": "Cola light",
+    "aliases": [
+      "cola dietetica",
+      "cola senza zucchero"
+    ]
+  },
+  "diet-soda": {
+    "name": "Bibita gassata dietetica",
+    "aliases": [
+      "Bibita gassata light"
+    ]
+  },
+  "energy-drink": {
+    "name": "Bevanda energetica",
+    "aliases": [
+      "Energy drink",
+      "Bibita energetica"
+    ]
+  },
+  "fruit-juice": {
+    "name": "Succo di frutta",
+    "aliases": [
+      "Succhi di frutta"
+    ]
+  },
+  "gin": {
+    "name": "Gin"
+  },
+  "ginger-ale": {
+    "name": "Ginger ale",
+    "aliases": [
+      "soda allo zenzero"
+    ]
+  },
+  "hot-chocolate": {
+    "name": "Cioccolata calda",
+    "aliases": [
+      "Cioccolata in tazza"
+    ]
+  },
+  "iced-tea": {
+    "name": "Tè freddo",
+    "aliases": [
+      "Tè ghiacciato"
+    ]
+  },
+  "kaffeebohnen": {
+    "name": "Chicchi di caffè",
+    "aliases": [
+      "Caffè in grani"
+    ]
+  },
+  "kaffeekapseln": {
+    "name": "Capsule di caffè",
+    "aliases": [
+      "Capsule per caffè"
+    ]
+  },
+  "kaffeepads": {
+    "name": "Cialde di caffè",
+    "aliases": [
+      "Cialde morbide di caffè"
+    ]
+  },
+  "orange-juice": {
+    "name": "Succo d'arancia",
+    "aliases": [
+      "Succo di arancia",
+      "Spremuta d'arancia"
+    ]
+  },
+  "prosecco": {
+    "name": "Prosecco",
+    "aliases": [
+      "vino Prosecco"
+    ]
+  },
+  "red-wine": {
+    "name": "Vino rosso"
+  },
+  "rum": {
+    "name": "Rum",
+    "aliases": [
+      "rhum"
+    ]
+  },
+  "smoothie": {
+    "name": "Smoothie",
+    "aliases": [
+      "Frullato"
+    ]
+  },
+  "soda": {
+    "name": "Bibita gassata",
+    "aliases": [
+      "soda",
+      "bevanda gassata"
+    ]
+  },
+  "spirits": {
+    "name": "Superalcolici",
+    "aliases": [
+      "Distillati"
+    ]
+  },
+  "sports-drink": {
+    "name": "Bevanda sportiva",
+    "aliases": [
+      "Bevanda per lo sport",
+      "Bevanda isotonica"
+    ]
+  },
+  "tea": {
+    "name": "Tè",
+    "aliases": [
+      "the",
+      "tè in foglie",
+      "bustine di tè"
+    ]
+  },
+  "tonic-water": {
+    "name": "Acqua tonica",
+    "aliases": [
+      "Tonica"
+    ]
+  },
+  "vodka": {
+    "name": "Vodka"
+  },
+  "water": {
+    "name": "Acqua",
+    "aliases": [
+      "Acqua minerale",
+      "Acqua in bottiglia"
+    ]
+  },
+  "whisky": {
+    "name": "Whisky",
+    "aliases": [
+      "Whiskey"
+    ]
+  },
+  "white-wine": {
+    "name": "Vino bianco"
+  },
+  "aluminium-foil": {
+    "name": "Carta alluminio",
+    "aliases": [
+      "Carta stagnola",
+      "Alluminio per alimenti"
+    ]
+  },
+  "baby-food": {
+    "name": "Alimenti per bambini",
+    "aliases": [
+      "Pappa per bambini",
+      "Omogeneizzato"
+    ]
+  },
+  "bathroom-cleaner": {
+    "name": "Detergente per il bagno",
+    "aliases": [
+      "Pulitore per il bagno",
+      "Detergente bagno"
+    ]
+  },
+  "batteries": {
+    "name": "Batterie",
+    "aliases": [
+      "Pile",
+      "Pila",
+      "Batteria"
+    ]
+  },
+  "candles": {
+    "name": "Candele",
+    "aliases": [
+      "candela"
+    ]
+  },
+  "cleaning-supplies": {
+    "name": "Prodotti per la pulizia",
+    "aliases": [
+      "prodotti per le pulizie",
+      "articoli per la pulizia"
+    ]
+  },
+  "cling-film": {
+    "name": "Pellicola per alimenti",
+    "aliases": [
+      "Pellicola trasparente",
+      "Pellicola da cucina"
+    ]
+  },
+  "dishwasher-tabs": {
+    "name": "Pastiglie per lavastoviglie",
+    "aliases": [
+      "Tabs per lavastoviglie",
+      "Compresse per lavastoviglie"
+    ]
+  },
+  "fabric-softener": {
+    "name": "Ammorbidente",
+    "aliases": [
+      "Ammorbidente per bucato",
+      "Ammorbidente per tessuti"
+    ]
+  },
+  "flowers": {
+    "name": "Fiori",
+    "aliases": [
+      "fiori freschi"
+    ]
+  },
+  "gift": {
+    "name": "Regalo",
+    "aliases": [
+      "Dono"
+    ]
+  },
+  "glass-cleaner": {
+    "name": "Detergente per vetri",
+    "aliases": [
+      "Pulitore per vetri",
+      "Spray per vetri"
+    ]
+  },
+  "laundry-detergent": {
+    "name": "Detersivo per bucato",
+    "aliases": [
+      "Detersivo per lavatrice",
+      "Detergente per bucato"
+    ]
+  },
+  "light-bulb": {
+    "name": "Lampadina",
+    "aliases": [
+      "lampadina elettrica"
+    ]
+  },
+  "napkins": {
+    "name": "Tovaglioli",
+    "aliases": [
+      "Tovaglioli di carta"
+    ]
+  },
+  "paper-towels": {
+    "name": "Carta assorbente da cucina",
+    "aliases": [
+      "Carta da cucina",
+      "Rotoli di carta assorbente"
+    ]
+  },
+  "parchment-paper": {
+    "name": "Carta da forno",
+    "aliases": [
+      "Carta forno",
+      "Carta da cottura"
+    ]
+  },
+  "rubbish-sacks": {
+    "name": "Sacchi per la spazzatura",
+    "aliases": [
+      "Sacchi per rifiuti",
+      "Sacchi dell'immondizia"
+    ]
+  },
+  "sponge": {
+    "name": "Spugna",
+    "aliases": [
+      "Spugna per pulizie"
+    ]
+  },
+  "toilet-cleaner": {
+    "name": "Detergente per WC",
+    "aliases": [
+      "Pulitore per WC",
+      "Detergente per water"
+    ]
+  },
+  "washing-up-liquid": {
+    "name": "Detersivo per piatti",
+    "aliases": [
+      "Liquido per piatti",
+      "Sapone per piatti"
+    ]
+  },
+  "wrapping-paper": {
+    "name": "Carta da regalo",
+    "aliases": [
+      "carta per regali"
+    ]
+  },
+  "body-lotion": {
+    "name": "Lozione corpo",
+    "aliases": [
+      "Latte corpo",
+      "Lozione per il corpo"
+    ]
+  },
+  "conditioner": {
+    "name": "Balsamo per capelli",
+    "aliases": [
+      "balsamo"
+    ]
+  },
+  "condoms": {
+    "name": "Preservativi",
+    "aliases": [
+      "Profilattici",
+      "Condom"
+    ]
+  },
+  "cotton-pads": {
+    "name": "Dischetti di cotone",
+    "aliases": [
+      "Dischetti struccanti",
+      "Dischi di cotone"
+    ]
+  },
+  "cotton-swabs": {
+    "name": "Bastoncini cotonati",
+    "aliases": [
+      "bastoncini di cotone",
+      "cotton fioc"
+    ]
+  },
+  "dental-floss": {
+    "name": "Filo interdentale",
+    "aliases": [
+      "filo per denti"
+    ]
+  },
+  "deodorant": {
+    "name": "Deodorante",
+    "aliases": [
+      "Deodorante per ascelle"
+    ]
+  },
+  "face-cream": {
+    "name": "Crema viso",
+    "aliases": [
+      "Crema per il viso",
+      "Crema per il volto"
+    ]
+  },
+  "facial-tissues": {
+    "name": "Fazzoletti di carta",
+    "aliases": [
+      "Fazzoletti cosmetici",
+      "Veline"
+    ]
+  },
+  "hair-gel": {
+    "name": "Gel per capelli",
+    "aliases": [
+      "Gel fissante per capelli"
+    ]
+  },
+  "hair-spray": {
+    "name": "Lacca per capelli",
+    "aliases": [
+      "Spray fissante per capelli"
+    ]
+  },
+  "hand-cream": {
+    "name": "Crema per le mani",
+    "aliases": [
+      "crema mani"
+    ]
+  },
+  "insect-repellent": {
+    "name": "Repellente per insetti",
+    "aliases": [
+      "Antizanzare"
+    ]
+  },
+  "makeup-remover": {
+    "name": "Struccante",
+    "aliases": [
+      "Detergente struccante"
+    ]
+  },
+  "mouthwash": {
+    "name": "Collutorio"
+  },
+  "nail-polish": {
+    "name": "Smalto per unghie",
+    "aliases": [
+      "Smalto"
+    ]
+  },
+  "nail-polish-remover": {
+    "name": "Solvente per unghie",
+    "aliases": [
+      "Levasmalto"
+    ]
+  },
+  "nappies": {
+    "name": "Pannolini",
+    "aliases": [
+      "Pannolini per bambini"
+    ]
+  },
+  "pads": {
+    "name": "Assorbenti",
+    "aliases": [
+      "Assorbenti igienici"
+    ]
+  },
+  "painkiller": {
+    "name": "Antidolorifico",
+    "aliases": [
+      "Analgesico"
+    ]
+  },
+  "plasters": {
+    "name": "Cerotti",
+    "aliases": [
+      "cerotti adesivi"
+    ]
+  },
+  "razor": {
+    "name": "Rasoio",
+    "aliases": [
+      "Rasoio da barba"
+    ]
+  },
+  "razor-blades": {
+    "name": "Lamette da barba",
+    "aliases": [
+      "Lame per rasoio"
+    ]
+  },
+  "shampoo": {
+    "name": "Shampoo",
+    "aliases": [
+      "sciampo",
+      "shampoo per capelli"
+    ]
+  },
+  "shaving-cream": {
+    "name": "Crema da barba",
+    "aliases": [
+      "Crema per la rasatura"
+    ]
+  },
+  "shower-gel": {
+    "name": "Gel doccia",
+    "aliases": [
+      "Bagnoschiuma",
+      "Gel per la doccia"
+    ]
+  },
+  "soap": {
+    "name": "Sapone",
+    "aliases": [
+      "Saponetta"
+    ]
+  },
+  "sunscreen": {
+    "name": "Crema solare",
+    "aliases": [
+      "Protezione solare",
+      "Latte solare"
+    ]
+  },
+  "tampons": {
+    "name": "Assorbenti interni",
+    "aliases": [
+      "Tamponi igienici"
+    ]
+  },
+  "tissues": {
+    "name": "Fazzoletti di carta",
+    "aliases": [
+      "fazzolettini di carta"
+    ]
+  },
+  "toilet-paper": {
+    "name": "Carta igienica",
+    "aliases": [
+      "Rotoli di carta igienica"
+    ]
+  },
+  "toothbrush": {
+    "name": "Spazzolino da denti",
+    "aliases": [
+      "Spazzolino",
+      "Spazzolini da denti"
+    ]
+  },
+  "toothpaste": {
+    "name": "Dentifricio",
+    "aliases": [
+      "Pasta dentifricia"
+    ]
+  },
+  "vitamins": {
+    "name": "Vitamine",
+    "aliases": [
+      "integratori vitaminici"
+    ]
+  },
+  "wet-wipes": {
+    "name": "Salviette umidificate",
+    "aliases": [
+      "Salviettine umidificate",
+      "Salviette umide"
+    ]
+  },
+  "bird-food": {
+    "name": "Mangime per uccelli",
+    "aliases": [
+      "Cibo per uccelli"
+    ]
+  },
+  "cat-food": {
+    "name": "Cibo per gatti",
+    "aliases": [
+      "Alimento per gatti",
+      "Mangime per gatti"
+    ]
+  },
+  "cat-litter": {
+    "name": "Lettiera per gatti",
+    "aliases": [
+      "Sabbia per gatti",
+      "Sabbietta per gatti"
+    ]
+  },
+  "cat-treats": {
+    "name": "Snack per gatti",
+    "aliases": [
+      "Premietti per gatti",
+      "Bocconcini premio per gatti"
+    ]
+  },
+  "dog-food": {
+    "name": "Cibo per cani",
+    "aliases": [
+      "Alimento per cani",
+      "Mangime per cani"
+    ]
+  },
+  "dog-treats": {
+    "name": "Snack per cani",
+    "aliases": [
+      "Premietti per cani",
+      "Biscotti per cani"
+    ]
+  },
+  "fish-food": {
+    "name": "Mangime per pesci",
+    "aliases": [
+      "Cibo per pesci"
+    ]
+  },
+  "bolts": {
+    "name": "Bulloni"
+  },
+  "brush": {
+    "name": "Spazzola"
+  },
+  "charcoal": {
+    "name": "Carbonella",
+    "aliases": [
+      "carbone vegetale"
+    ]
+  },
+  "fertilizer": {
+    "name": "Fertilizzante",
+    "aliases": [
+      "Concime"
+    ]
+  },
+  "garden-tool": {
+    "name": "Attrezzo da giardino",
+    "aliases": [
+      "Attrezzo per il giardinaggio",
+      "Utensile da giardino"
+    ]
+  },
+  "grill": {
+    "name": "Griglia",
+    "aliases": [
+      "Grill",
+      "Barbecue"
+    ]
+  },
+  "lawnmower": {
+    "name": "Tagliaerba",
+    "aliases": [
+      "Rasaerba",
+      "Tosaerba"
+    ]
+  },
+  "nails": {
+    "name": "Chiodi",
+    "aliases": [
+      "Chiodo"
+    ]
+  },
+  "parasol": {
+    "name": "Ombrellone",
+    "aliases": [
+      "Ombrello da sole"
+    ]
+  },
+  "plants": {
+    "name": "Piante"
+  },
+  "pots": {
+    "name": "Pentole",
+    "aliases": [
+      "pentole da cucina"
+    ]
+  },
+  "potting-soil": {
+    "name": "Terriccio per vasi",
+    "aliases": [
+      "Terriccio",
+      "Terriccio per piante"
+    ]
+  },
+  "propane": {
+    "name": "Propano",
+    "aliases": [
+      "Gas propano"
+    ]
+  },
+  "seeds": {
+    "name": "Semi"
+  },
+  "watering-can": {
+    "name": "Annaffiatoio",
+    "aliases": [
+      "Innaffiatoio"
+    ]
+  },
+  "dried-fruit": {
+    "name": "Frutta essiccata",
+    "aliases": [
+      "Frutta disidratata"
+    ]
+  },
+  "dishwasher-salt": {
+    "name": "Sale per lavastoviglie",
+    "aliases": [
+      "Sale rigenerante per lavastoviglie"
+    ]
+  },
+  "contact-lens-solution": {
+    "name": "Soluzione per lenti a contatto",
+    "aliases": [
+      "Liquido per lenti a contatto"
+    ]
+  },
+  "lib-balm": {
+    "name": "Balsamo labbra",
+    "aliases": [
+      "Burrocacao",
+      "Balsamo per le labbra"
+    ]
+  },
+  "brown-sauce": {
+    "name": "Salsa brown",
+    "aliases": [
+      "salsa bruna inglese"
+    ]
   }
 }

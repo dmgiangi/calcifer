@@ -1,0 +1,1007 @@
+{
+  "schemaVersion": 1,
+  "products": [
+    {
+      "id": "bread",
+      "iconId": "bread-loaf",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "wholegrain-bread",
+      "iconId": "bread-loaf",
+      "quickQuantities": [
+        {
+          "amount": 0.5,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "carrots",
+      "iconId": "carrots",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "apples",
+      "iconId": "apples",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "apricot",
+      "iconId": "apricot",
+      "quickQuantities": [
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "artichokes",
+      "iconId": "artichokes",
+      "quickQuantities": [
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "asparagus",
+      "iconId": "asparagus",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "aubergine",
+      "iconId": "aubergine",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "avocado",
+      "iconId": "avocado",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "bananas",
+      "iconId": "bananas",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "basil",
+      "iconId": "basil",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "beetroot",
+      "iconId": "beetroot",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "berries",
+      "iconId": "berries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "blackberries",
+      "iconId": "blackberries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "blueberries",
+      "iconId": "blueberries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 150,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "broccoli",
+      "iconId": "broccoli",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cabbage",
+      "iconId": "cabbage",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 0.5,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cauliflower",
+      "iconId": "cauliflower",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "celery",
+      "iconId": "celery",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cherries",
+      "iconId": "cherries",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 750,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cherry-tomatoes",
+      "iconId": "cherry-tomatoes",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "chillies",
+      "iconId": "chillies",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 5,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "chives",
+      "iconId": "chives",
+      "quickQuantities": [
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 30,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "coriander",
+      "iconId": "coriander",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "courgette",
+      "iconId": "courgette",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cranberries",
+      "iconId": "cranberries",
+      "quickQuantities": [
+        {
+          "amount": 125,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 340,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "cucumber",
+      "iconId": "cucumber",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "dates",
+      "iconId": "dates",
+      "quickQuantities": [
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 12,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "fennel",
+      "iconId": "fennel",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "figs",
+      "iconId": "figs",
+      "quickQuantities": [
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1,
+          "unit": "piece"
+        }
+      ]
+    },
+    {
+      "id": "fruit",
+      "iconId": "fruit",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "garlic",
+      "iconId": "garlic",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "ginger",
+      "iconId": "ginger",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "grapes",
+      "iconId": "grapes",
+      "quickQuantities": [
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        },
+        {
+          "amount": 250,
+          "unit": "gram"
+        },
+        {
+          "amount": 2000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "herbs",
+      "iconId": "herbs",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 20,
+          "unit": "gram"
+        },
+        {
+          "amount": 50,
+          "unit": "gram"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 10,
+          "unit": "gram"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "kiwi-fruit",
+      "iconId": "kiwi-fruit",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "leek",
+      "iconId": "leek",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        },
+        {
+          "amount": 1000,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "lemon",
+      "iconId": "lemon",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 3,
+          "unit": "piece"
+        },
+        {
+          "amount": 4,
+          "unit": "piece"
+        },
+        {
+          "amount": 6,
+          "unit": "piece"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    },
+    {
+      "id": "lettuce",
+      "iconId": "lettuce",
+      "quickQuantities": [
+        {
+          "amount": 1,
+          "unit": "piece"
+        },
+        {
+          "amount": 2,
+          "unit": "piece"
+        },
+        {
+          "amount": 100,
+          "unit": "gram"
+        },
+        {
+          "amount": 200,
+          "unit": "gram"
+        },
+        {
+          "amount": 500,
+          "unit": "gram"
+        }
+      ]
+    }
+  ]
+}
