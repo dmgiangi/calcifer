@@ -1,8 +1,9 @@
 # Homepage and declarative OIDC operations
 
 Homepage is deployed from `clusters/apps/homepage/web-base` and the
-`cloud-web`/`home-web` overlays. Both instances use `https://calcifer.tech`,
-while the Home router holds a LAN-only static DNS record for split-horizon DNS.
+`cloud-web`/`home-web` overlays. Both instances use
+`https://dashboard.calcifer.tech`. Public DNS sends that hostname to Cloud;
+a LAN-only static record on the Home router sends it to `192.168.0.102`.
 
 ## Add or update a dashboard service
 
@@ -47,6 +48,24 @@ from one cluster should remain in the catalog and appear unavailable there.
 A missing secret placeholder or invalid client definition intentionally fails
 Authorization Server startup validation.
 
+## Dashboard hostname cutover
+
+Verify that public DNS for `dashboard.calcifer.tech` points to Cloud. Add a
+LAN-only static record for that hostname pointing to `192.168.0.102` on the Home
+router. Leave the apex record alone for now.
+
+On both clusters, stage a certificate covering both hostnames and add the exact
+callback `https://dashboard.calcifer.tech/api/auth/callback/homepage-oidc` to the
+Homepage registration while retaining the old apex callback. Do not change any
+other client or its credentials. After verifying the new certificate, switch
+Homepage's canonical URL to the dashboard hostname. Allow the apex and the new
+hostname through Traefik and Homepage only during the transition.
+
+After both direct dashboard routes and logins are verified, remove the old
+callback and dashboard route at the apex. Remove the old LAN-only override for
+`calcifer.tech` when its Cloud public site is ready. If the new login fails,
+keep the last verified route and callback in place and do not switch the apex.
+
 ## Post-rollout verification
 
 Check rollout state without reading Secret values:
@@ -58,11 +77,12 @@ kubectl --context calcifer-cloud -n web rollout status deployment/homepage
 kubectl --context calcifer-home -n web rollout status deployment/homepage
 ```
 
-From a public client, confirm `calcifer.tech` resolves to Cloud. From a Home LAN
-client, confirm it resolves to `192.168.0.102`. In both environments, open
-`https://calcifer.tech` in a fresh browser session, verify redirect to
-`https://auth.calcifer.tech`, complete login, and confirm return to the Homepage
-callback and an authenticated catalog.
+From a public client, confirm `dashboard.calcifer.tech` resolves to Cloud.
+From a Home LAN client, confirm it resolves to `192.168.0.102`. In both
+networks, open the dashboard in a fresh browser session, verify redirect to
+`https://auth.calcifer.tech`, complete login, and confirm return to the exact
+new Homepage callback and an authenticated catalog. The public apex should
+load the Calcifer Studio site without login from both networks.
 
 Finally, verify Authorization Server and Grafana show the expected
 `siteMonitor` state. During a controlled Home Internet outage, the dashboard

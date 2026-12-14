@@ -131,9 +131,10 @@ The retired `auth-cloud.calcifer.tech` and `auth-home.calcifer.tech` names are
 not certificate or ingress aliases. Do not add them back as OAuth endpoint
 profiles or DNS overrides.
 
-Homepage uses the same split-horizon pattern: public `calcifer.tech` resolves
-to Cloud, while a static record on the Home router resolves it to
-`192.168.0.102`. See
+Homepage uses the same split-horizon pattern: public `dashboard.calcifer.tech`
+resolves to Cloud, while a static record on the Home router resolves that
+hostname to `192.168.0.102`. Do not keep the old LAN-only override for the
+public apex `calcifer.tech` after the public site cutover. See
 `docs/homepage-operations.md` for catalog, OIDC client, and rollout procedures.
 
 ## Azure DNS and certificates
