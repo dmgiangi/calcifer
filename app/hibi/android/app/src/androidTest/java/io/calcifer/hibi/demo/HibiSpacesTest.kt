@@ -619,7 +619,7 @@ class HibiSpacesTest {
             assertEquals(colors.tint, tilePixels[3, tilePixels.height / 2])
             assertEquals(colors.tint, iconPixels[iconPixels.width / 2, 3])
             assertTrue((0 until iconPixels.height).any { y ->
-                (0 until iconPixels.width).any { x -> iconPixels[x, y] == colors.detail }
+                (0 until iconPixels.width).any { x -> iconPixels[x, y] == colors.muted }
             })
         }
 
@@ -712,22 +712,43 @@ class HibiSpacesTest {
             item("iconless", "Sale", "salt"),
         )
         val locale = mutableStateOf("en")
-        showScreen(shoppingLocale = locale, shoppingSeed = HibiShoppingTest.ShoppingPublicationFixture().bundleWithIconlessProduct())
+        showScreen(fontScale = 1.8f, shoppingLocale = locale,
+            shoppingSeed = HibiShoppingTest.ShoppingPublicationFixture().bundleWithIconlessProduct())
         assertPicker("Garden")
         compose.onNodeWithTag("hibi-shopping-cart-$CART_B").performScrollTo().performClick()
         waitForNode(hasText("Wholegrain bread")).assertIsDisplayed()
         fun row(id: String) = compose.onNodeWithTag("hibi-shopping-item-$id").performScrollTo()
         fun icon(id: String) = compose.onNodeWithTag("hibi-shopping-item-icon-$id", useUnmergedTree = true)
-        row("wholegrain").assertTextEquals("Wholegrain bread", "Original: Pane integrale", "500 g", "Ben cotto")
+        fun child(id: String, text: String) = compose.onNode(hasText(text) and
+            hasAnyAncestor(hasTestTag("hibi-shopping-item-$id")), useUnmergedTree = true)
+        fun marker(id: String) = compose.onNodeWithTag("hibi-shopping-item-marker-$id", useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+            .fetchSemanticsNode().boundsInRoot
+        row("wholegrain").assertTextEquals("Wholegrain bread", "Original: Pane integrale", "Ben cotto", "500 g")
         icon("wholegrain").assertIsDisplayed()
+        val iconSlot = marker("wholegrain")
+        assertEquals(with(compose.density) { 28.dp.roundToPx() }.toFloat(), iconSlot.width, 1f)
+        val name = child("wholegrain", "Wholegrain bread").fetchSemanticsNode().boundsInRoot
+        for (text in listOf("Original: Pane integrale", "Ben cotto")) {
+            val supporting = child("wholegrain", text).fetchSemanticsNode().boundsInRoot
+            assertEquals(name.left, supporting.left, 1f)
+            assertTrue(supporting.top >= name.bottom)
+        }
+        val right = child("wholegrain", "500 g").fetchSemanticsNode().boundsInRoot.right
         row("loaf").assertTextEquals("Bread", "Original: Pane", "500 g")
         icon("loaf").assertIsDisplayed()
         row("manual").assertTextEquals("Pagnotta", "500 g")
+        val bulletSlot = marker("manual")
+        assertEquals(iconSlot.left, bulletSlot.left, 1f)
+        assertEquals(iconSlot.width, bulletSlot.width, 1f)
+        assertEquals(name.left, child("manual", "Pagnotta").fetchSemanticsNode().boundsInRoot.left, 1f)
+        assertEquals(right, child("manual", "500 g").fetchSemanticsNode().boundsInRoot.right, 1f)
         row("unresolved").assertTextEquals("Scritto a mano", "500 g")
         row("iconless").assertTextEquals("Salt", "Original: Sale", "500 g")
         listOf("manual", "unresolved", "iconless").forEach { icon(it).assertDoesNotExist() }
         compose.runOnIdle { locale.value = "it" }
-        row("wholegrain").assertTextEquals("Pane integrale", "500 g", "Ben cotto")
+        row("wholegrain").assertTextEquals("Pane integrale", "Ben cotto", "500 g")
         icon("wholegrain").assertIsDisplayed()
     }
 
@@ -745,7 +766,9 @@ class HibiSpacesTest {
         api.firstItemName = "Burrata"
         val held = api.holdNextShoppingRead()
         try {
-            tapDialogRefresh()
+            val heading = compose.onNode(hasText("Add item") and hasAnyAncestor(isDialog())).fetchSemanticsNode()
+            val refresh = heading.config[SemanticsActions.CustomActions].single { it.label == "Refresh" }
+            compose.runOnIdle { assertTrue(refresh.action()) }
             held.awaitStarted()
             compose.onNode(hasTestTag("hibi-refresh-indicator") and hasAnyAncestor(isDialog()))
                 .performScrollTo().assertIsDisplayed()
@@ -899,12 +922,81 @@ class HibiSpacesTest {
             down(Offset(width * 0.2f, center.y))
             moveTo(Offset(width * 0.8f, center.y))
         }
+        compose.onNodeWithText("Release to delete").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, api.itemDeletes) }
         row.performTouchInput { up() }
         row.assertDoesNotExist()
         dialog.assertDoesNotExist()
         cart.assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, api.itemDeletes) }
+    }
+
+    @Test fun itemSwipeShowsThePreviewAndDisarmsWhenReversedOrCancelled() {
+        api.memberships[A] = "Garden"
+        api.shoppingFixture = true
+        val dark = mutableStateOf(false)
+        val locale = mutableStateOf("en")
+        showScreen(fontScale = 1.3f, systemDark = { dark.value }, shoppingLocale = locale)
+        assertPicker("Garden")
+        compose.onNodeWithTag("hibi-shopping-cart-$CART_A").performClick()
+        val row = compose.onNodeWithTag("hibi-shopping-item-$ITEM_A")
+        val marker = compose.onNodeWithTag("hibi-shopping-item-marker-$ITEM_A", useUnmergedTree = true)
+        val trash = compose.onNodeWithTag("hibi-shopping-item-swipe-trash", useUnmergedTree = true)
+        val shortDrag = with(compose.density) { 36.dp.toPx() }
+        val longDrag = with(compose.density) { 90.dp.toPx() }
+
+        for (darkMode in listOf(false, true)) {
+            compose.runOnIdle {
+                dark.value = darkMode
+                locale.value = if (darkMode) "it" else "en"
+            }
+            val keepSwiping = compose.onNodeWithText(if (darkMode) "Continua a scorrere" else "Keep swiping")
+            val release = compose.onNodeWithText(if (darkMode) "Rilascia per eliminare" else "Release to delete")
+            val colors = TerraTheme.colors(darkMode)
+            val startX = marker.fetchSemanticsNode().boundsInRoot.left
+            var origin = Offset.Zero
+            row.performTouchInput {
+                origin = Offset(width * 0.2f, center.y)
+                down(origin)
+                moveTo(origin + Offset(shortDrag, 0f))
+            }
+            keepSwiping.assertIsDisplayed()
+            release.assertDoesNotExist()
+            trash.assertDoesNotExist()
+            val shiftedX = marker.fetchSemanticsNode().boundsInRoot.left
+            assertTrue(shiftedX > startX)
+            val draggingPixels = row.captureToImage().toPixelMap()
+            assertEquals(colors.tint, draggingPixels[4, draggingPixels.height / 2])
+
+            row.performTouchInput { moveTo(origin + Offset(longDrag, 0f)) }
+            release.assertIsDisplayed()
+            keepSwiping.assertDoesNotExist()
+            trash.assertIsDisplayed()
+            assertTrue(marker.fetchSemanticsNode().boundsInRoot.left > shiftedX)
+            val armedPixels = row.captureToImage().toPixelMap()
+            assertEquals(colors.danger, armedPixels[4, armedPixels.height / 2])
+            compose.runOnIdle { assertEquals(0, api.itemDeletes) }
+
+            row.performTouchInput { moveTo(origin + Offset(shortDrag, 0f)) }
+            keepSwiping.assertIsDisplayed()
+            release.assertDoesNotExist()
+            trash.assertDoesNotExist()
+            row.performTouchInput { up() }
+            keepSwiping.assertDoesNotExist()
+            assertEquals(startX, marker.fetchSemanticsNode().boundsInRoot.left)
+
+            row.performTouchInput {
+                down(origin)
+                moveTo(origin + Offset(longDrag, 0f))
+            }
+            release.assertIsDisplayed()
+            row.performTouchInput { cancel() }
+            release.assertDoesNotExist()
+            trash.assertDoesNotExist()
+            assertEquals(startX, marker.fetchSemanticsNode().boundsInRoot.left)
+            row.assertIsDisplayed()
+            compose.runOnIdle { assertEquals(0, api.itemDeletes) }
+        }
     }
 
     @Test fun holdingAndDraggingChangesTheDefaultAfterSaving() {
@@ -1179,7 +1271,7 @@ class HibiSpacesTest {
             assertEquals(closedAnchor.y, openAnchor.y, 1f)
             val (firstTag, secondTag) = when (label) {
                 "Spaces" -> "hibi-space-$A" to "hibi-space-$B"
-                "Account" -> "hibi-open-theme" to "hibi-sign-out"
+                "Account" -> "hibi-open-theme" to "hibi-open-language"
                 "Actions" -> "hibi-shopping-new-cart" to "hibi-shopping-add-item"
                 else -> "hibi-section-shopping" to "hibi-section-tasks"
             }
@@ -1199,7 +1291,8 @@ class HibiSpacesTest {
                     handleBounds.top + halfSlot,
                 )
                 assertEquals("$label keeps the corner pivot", radius, (first - pivot).getDistance(), 2f)
-                val equalSlotGap = 2 * radius * sin(Math.toRadians(22.5)).toFloat()
+                val slots = if (label == "Account") 3 else 2
+                val equalSlotGap = 2 * radius * sin(Math.toRadians(45.0 / slots)).toFloat()
                 assertEquals("$label evenly divides the quarter arc", equalSlotGap, (first - second).getDistance(), 2f)
             }
             if (label == "Sections") {
@@ -1499,6 +1592,57 @@ class HibiSpacesTest {
         compose.runOnIdle {
             assertEquals(shoppingReads, api.shoppingReads.get())
             assertEquals(membershipReads, api.membershipReads.get())
+        }
+    }
+
+    @Test fun captureShoppingAndSharedDialogSurfacesInLightAndDark() {
+        api.memberships[A] = "Garden"
+        api.shoppingFixture = true
+        fun item(id: String, name: String, quantity: String, product: String? = null, note: String? = null) =
+            JSONObject().put("id", id).put("name", name).put("quantity", quantity).put("note", note ?: JSONObject.NULL)
+                .apply { product?.let { put("catalogProductId", it) } }
+        api.extraItems = listOf(
+            item("banana", "Bananas", "6 pieces", "bananas"),
+            item("bread", "Pane integrale", "500 g", "wholegrain-bread"),
+            item("broccoli", "Broccoli", "2 pieces", "broccoli", "For dinner"),
+            item("berries", "Berries", "250 g", "berries"),
+            item("manual", "Mill flour", "1 kg"),
+        )
+        val dark = mutableStateOf(false)
+        val language = mutableStateOf("en")
+        showScreen(systemDark = { dark.value }, shoppingLocale = language)
+        assertPicker("Garden")
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark.value = night }
+            val mode = if (night) "dark" else "light"
+            val cart = compose.onNodeWithTag("hibi-shopping-cart-$CART_B")
+            cart.performClick()
+            // Wait for the expanded content to draw before taking the full-window screenshot.
+            compose.onNodeWithTag("hibi-shopping-item-icon-bread", useUnmergedTree = true)
+                .assertIsDisplayed().captureToImage()
+            captureVerificationImage("polish-cart-$mode", screen)
+            cart.performClick()
+            fun capture(name: String) {
+                compose.onNode(isDialog()).assertIsDisplayed()
+                device.waitForIdle(2_000)
+                captureVerificationImage("polish-$name-$mode", screen)
+                closeDialog()
+            }
+            compose.onNodeWithTag("hibi-shopping-actions-toggle").performClick()
+            compose.onNodeWithTag("hibi-shopping-add-item").performClick()
+            enter("hibi-shopping-item-name", "B")
+            compose.onNodeWithTag("hibi-shopping-suggestions").assertIsDisplayed()
+            capture("shopping")
+            openSpaces("create")
+            capture("space")
+            compose.onNodeWithTag("hibi-account").performClick()
+            compose.onNodeWithTag("hibi-open-theme").performClick()
+            capture("theme")
+            compose.onNodeWithTag("hibi-account").performClick()
+            compose.onNodeWithTag("hibi-open-language").performClick()
+            capture("language")
         }
     }
 
