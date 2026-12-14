@@ -7,6 +7,8 @@ resources:
   - api-ingress.yaml
   - google-backend.yaml
   - google-auth-rate-limit.yaml
+components:
+  - google-cutover
 images:
   - name: ghcr.io/dmgiangi/hibi-backend
     # Keep Google and legacy compatible with exactly the same PostgreSQL schema.
