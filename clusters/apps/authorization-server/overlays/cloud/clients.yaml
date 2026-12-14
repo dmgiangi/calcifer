@@ -1,0 +1,66 @@
+identity:
+  groups:
+    - admin
+    - hibi-users
+  users:
+    administrator:
+      email: dem.gianluigi@gmail.com
+      canonical-subject: user:admin
+      groups:
+        - admin
+        - hibi-users
+      authentication-methods:
+        - google
+        - password
+    u-87f5c00e-8909-43d9-9ad7-bc05a01c287c:
+      email: salvia.de87@gmail.com
+      canonical-subject: user:6115e668-decb-4438-bff4-163dc03dead0
+      groups: [hibi-users]
+      authentication-methods: [google]
+  clients:
+    home-assistant:
+      id: home-assistant
+      secret: ${HOME_ASSISTANT_OIDC_CLIENT_SECRET}
+      redirect-uris:
+        - https://home.calcifer.tech/auth/oidc/callback
+      scopes:
+        - openid
+        - profile
+        - email
+      grant-types:
+        - authorization_code
+      authentication-methods:
+        - client_secret_post
+      audience: home-assistant
+      require-proof-key: true
+    homepage:
+      id: homepage
+      secret: ${HOMEPAGE_OIDC_CLIENT_SECRET}
+      redirect-uris:
+        - https://dashboard.calcifer.tech/api/auth/callback/homepage-oidc
+      scopes:
+        - openid
+        - profile
+        - email
+      grant-types:
+        - authorization_code
+      authentication-methods:
+        - client_secret_basic
+        - client_secret_post
+      audience: homepage
+      require-proof-key: true
+    zigbee2mqtt:
+      id: zigbee2mqtt
+      secret: ${ZIGBEE2MQTT_OIDC_CLIENT_SECRET}
+      redirect-uris:
+        - https://zigbee.calcifer.tech/oauth2/callback
+      scopes:
+        - openid
+        - profile
+        - email
+      grant-types:
+        - authorization_code
+      authentication-methods:
+        - client_secret_basic
+      audience: zigbee2mqtt
+      require-proof-key: true

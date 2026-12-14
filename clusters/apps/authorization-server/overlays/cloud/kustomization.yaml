@@ -5,6 +5,13 @@ resources:
   - ingressroute.yaml
   - certificate.yaml
   - authorization-server-secrets.sops.yaml
+configMapGenerator:
+  # Cloud no longer serves the Hibi browser client; leave the Home issuer alone.
+  - name: authorization-server-clients
+    namespace: authorization
+    behavior: replace
+    files:
+      - clients.yaml
 patches:
   - path: config-patch.yaml
   - path: image-patch.yaml

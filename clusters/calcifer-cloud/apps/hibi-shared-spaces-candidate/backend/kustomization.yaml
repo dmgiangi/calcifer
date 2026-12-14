@@ -1,17 +1,15 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# Reuse the active Hibi base so signing key rotations do not fork the JWKS.
+# The retired browser backend is no longer part of this Flux inventory.
 resources:
-  - ../../hibi
+  - namespace.yaml
   - ../../hibi-google-keys-candidate
   - api-ingress.yaml
   - google-backend.yaml
   - google-auth-rate-limit.yaml
-components:
-  - google-cutover
 images:
   - name: ghcr.io/dmgiangi/hibi-backend
-    # Keep Google and legacy compatible with exactly the same PostgreSQL schema.
+    # Keep the verified Google backend pinned on schema 9.
     digest: sha256:b2909faca55059b54760b6280fab80cbc589bda4a7e9d71d5d210c3a19ac4eba
 configMapGenerator:
   - name: hibi-google-clients
@@ -20,41 +18,3 @@ configMapGenerator:
       - google-public-clients.env
     options:
       immutable: true
-patches:
-  - path: deployment-patch.yaml
-  - path: ingress-routes.yaml
-    target:
-      group: traefik.io
-      version: v1alpha1
-      kind: IngressRoute
-      name: hibi-backend
-      namespace: hibi
-  - target:
-      group: networking.k8s.io
-      version: v1
-      kind: NetworkPolicy
-      name: hibi-backend
-      namespace: hibi
-    patch: |-
-      - op: replace
-        path: /spec/egress
-        value:
-          - to:
-              - podSelector:
-                  matchLabels:
-                    app.kubernetes.io/name: hibi-postgres
-            ports:
-              - protocol: TCP
-                port: 5432
-          - to:
-              - namespaceSelector:
-                  matchLabels:
-                    kubernetes.io/metadata.name: kube-system
-                podSelector:
-                  matchLabels:
-                    k8s-app: kube-dns
-            ports:
-              - protocol: UDP
-                port: 53
-              - protocol: TCP
-                port: 53

@@ -31,6 +31,14 @@ def resource(resources, kind, name):
     return match
 
 
+def identity_catalog(resources):
+    (config,) = (
+        obj for obj in resources if obj["kind"] == "ConfigMap"
+        and obj["metadata"]["name"].startswith("authorization-server-clients-")
+    )
+    return yaml.safe_load(config["data"]["clients.yaml"])["identity"]
+
+
 class HomepageHostnameTest(unittest.TestCase):
     def test_dashboard_hosts_tls_and_login_agree_in_both_overlays(self):
         for cluster in ("cloud", "home"):
@@ -55,14 +63,17 @@ class HomepageHostnameTest(unittest.TestCase):
                 self.assertEqual(config["HOMEPAGE_OIDC_ISSUER"], ISSUER)
 
                 issuer = render(APPS / f"authorization-server/overlays/{cluster}")
-                (client_config,) = (
-                    obj for obj in issuer if obj["kind"] == "ConfigMap"
-                    and obj["metadata"]["name"].startswith("authorization-server-clients-")
-                )
-                clients = yaml.safe_load(client_config["data"]["clients.yaml"])["identity"]["clients"]
+                clients = identity_catalog(issuer)["clients"]
                 self.assertEqual(config["HOMEPAGE_OIDC_CLIENT_ID"], clients["homepage"]["id"])
                 self.assertEqual(clients["homepage"]["redirect-uris"], [CALLBACK])
                 self.assertTrue(clients["homepage"]["require-proof-key"])
+
+    def test_cloud_retires_only_the_hibi_browser_client(self):
+        cloud = identity_catalog(render(APPS / "authorization-server/overlays/cloud"))
+        home = identity_catalog(render(APPS / "authorization-server/overlays/home"))
+        self.assertIn("hibi-android", home["clients"])
+        del home["clients"]["hibi-android"]
+        self.assertTrue(cloud == home, "Issuer catalogs must differ only by the retired Cloud Hibi client")
 
 
 if __name__ == "__main__":
