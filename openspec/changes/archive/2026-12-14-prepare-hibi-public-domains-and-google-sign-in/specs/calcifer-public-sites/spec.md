@@ -20,12 +20,12 @@ Separate the public Calcifer Studio and Hibi websites from private infrastructur
 
 ### Requirement: The app website and the Hibi API have disjoint public roles
 
-The sole canonical API and catalog origin SHALL be `https://api.hibi.calcifer.tech`. The published catalog manifests, digest-addressed files, conditional reads and existing resource API namespaces SHALL remain available under that origin with their associated authorization rules. The Hibi website SHALL keep `/.well-known/assetlinks.json` for the approved package and certificate; neither host SHALL publish operational probes or the retired Calcifer browser callback. The website SHALL NOT proxy or redirect retired `/api/v1` requests after cutover.
+The sole canonical API and catalog origin SHALL be `https://api.hibi.calcifer.tech`. The published catalog manifests, digest-addressed files, conditional reads and existing resource API namespaces SHALL remain available under that origin with their associated authorization rules. The Hibi website SHALL withdraw the legacy `/.well-known/assetlinks.json` when the browser callback is retired; no replacement association is required in this change. Neither host SHALL publish operational probes or the retired Calcifer browser callback. The website SHALL NOT proxy or redirect retired `/api/v1` requests after cutover.
 
 #### Scenario: Catalog client revalidates on the new origin
 - **WHEN** the new API origin receives a catalog manifest request and then a matching conditional request
 - **THEN** the manifest and asset bytes match the published revision and the conditional response is a bodyless `304`
 
 #### Scenario: A retired host or private path is requested
-- **WHEN** a client requests the former API path on `hibi.calcifer.tech`, operational health on either host, or the former browser callback
+- **WHEN** a client requests the former API path on `hibi.calcifer.tech`, operational health on either host, the former browser callback, or the withdrawn legacy Android association
 - **THEN** the request SHALL NOT be forwarded to Hibi or receive a successful public-page fallback

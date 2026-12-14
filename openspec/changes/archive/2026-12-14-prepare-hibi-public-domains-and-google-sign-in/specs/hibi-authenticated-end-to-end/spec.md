@@ -10,15 +10,20 @@ Google SHALL be the sole production sign-in provider for Hibi. Only the sign-in 
 - **WHEN** the user chooses a Google account and the resulting assertion passes validation and admission
 - **THEN** Hibi issues its own session and the app loads the user's memberships through the protected spaces API
 
+#### Scenario: A new user registers through normal Android sign-in
+- **WHEN** signup is enabled and a user with no existing Google binding completes verified Google sign-in
+- **THEN** Hibi creates a fresh account without an activation code and Android stores only the issued Hibi refresh credential as usual
+- **AND** the public Android sign-in screen offers Google sign-in without any activation-code action or form
+
 #### Scenario: Sign-in is canceled, invalid, replayed or not admitted
-- **WHEN** the user cancels, presents an invalid or reused assertion, or authenticates as an unapproved Google subject
+- **WHEN** the user cancels, presents an invalid or reused assertion, or the Google subject cannot be admitted under the active signup policy
 - **THEN** no Hibi session or protected data is returned and the app remains able to retry interactively
 
 #### Scenario: A provider token is presented to a Hibi resource endpoint
 - **WHEN** a request uses a Google ID token, a Google access token or a retired Calcifer token as the resource credential after cutover
 - **THEN** the resource API rejects the request without accepting it as a Hibi session
 
-### Requirement: Hibi verifies isolated sign-in and owner account continuity separately
+### Requirement: Hibi verifies isolated sign-in and real owner registration separately
 
 Automated command-line acceptance SHALL cover Android 16 and 17 with the real Hibi app, Hibi API and disposable database, using synthetic Google-shaped assertions and isolated verification keys. It SHALL NOT use Google production sign-in, personal accounts, live endpoints or live credentials. A separately approved manual smoke on the authorized owner phone SHALL verify actual Google sign-in, protected spaces and the catalog from the canonical API over normal TLS. Acceptance SHALL NOT record private data, credentials, or account identifiers.
 
@@ -27,15 +32,15 @@ Automated command-line acceptance SHALL cover Android 16 and 17 with the real Hi
 - **THEN** it verifies session establishment, protected spaces and Shopping, denial for an unapproved identity, restoration after process death and one coordinated renewal under overlapping requests
 
 #### Scenario: The owner verifies the signed release on the Galaxy A54
-- **WHEN** the owner completes a real Google sign-in after installing the approved APK alongside the legacy app
-- **THEN** Hibi loads the original memberships and cart data without a Calcifer browser login and revalidates the catalog from `api.hibi.calcifer.tech`
+- **WHEN** the owner registers a fresh account by signing in with Google on the approved APK
+- **THEN** Hibi loads the new account without inherited memberships or carts, restores its session without a Calcifer browser login, and revalidates the catalog from `api.hibi.calcifer.tech`
 
-### Requirement: Hibi rollout requires isolated acceptance and verified account continuity
+### Requirement: Hibi rollout requires isolated acceptance and verified owner sign-in
 
-The team SHALL pass isolated backend and Android 16/17 acceptance, rehearse account linking and recovery with disposable data, and obtain explicit production approval before the Hibi cutover or owner-device update. The cutover SHALL preserve the independent Calcifer Authorization Server and its non-Hibi clients. Final acceptance SHALL remove Hibi's legacy client registration, token trust, old session state and old API routes after the intended account continuity and canonical routes have been verified. The team SHALL document rollback boundaries and SHALL NOT assume a database downgrade or public Play distribution.
+The team SHALL pass isolated backend and Android 16/17 acceptance, rehearse fresh registration and recovery with disposable data, and obtain explicit production approval before the Hibi cutover or owner-device update. The cutover SHALL preserve the independent Calcifer Authorization Server and its non-Hibi clients. Final acceptance SHALL remove Hibi's legacy client registration, token trust and old API routes after fresh owner sign-in and canonical routes have been verified. The team SHALL leave legacy data intact, document rollback boundaries and SHALL NOT assume a database downgrade or public Play distribution.
 
 #### Scenario: Any pre-cutover acceptance gate fails
-- **WHEN** verification fails or an in-scope account has not been linked safely
+- **WHEN** verification fails or fresh owner sign-in is not verified
 - **THEN** the Hibi legacy routes and client are not withdrawn and rollout is paused
 
 #### Scenario: The final deployment runs without Calcifer for Hibi
@@ -87,17 +92,17 @@ A credential known not to have reached the server SHALL be retained; one that ma
 ### Requirement: Emulator integration and physical-device acceptance verify protected spaces separately
 
 **Reason**: Hibi no longer uses the Calcifer browser or local-password issuer for regular sign-in.
-**Migration**: Cover session and protected-resource behavior with synthetic assertions on both emulator versions, and verify the Google provider and account continuity manually on an approved phone.
+**Migration**: Cover session and protected-resource behavior with synthetic assertions on both emulator versions, and verify the Google provider and fresh owner sign-in manually on an approved phone.
 
 ### Requirement: Issuer and Android rollout follow isolated integration acceptance
 
 **Reason**: Hibi does not promote a new shared issuer release as part of normal sign-in after migration.
-**Migration**: Gate the Hibi API and APK cutover on isolated tests and account continuity; verify the unchanged Homepage authentication separately.
+**Migration**: Gate the Hibi API and APK cutover on isolated tests and verified owner sign-in; verify the unchanged Homepage authentication separately.
 
 ### Requirement: Hibi signs in through the system browser
 
 **Reason**: Credential Manager handles Google authentication without a Calcifer browser callback.
-**Migration**: Verify account links before cutover, remove the legacy callback from release, and use Google sign-in for fresh Hibi sessions.
+**Migration**: Verify fresh owner sign-in before cutover, remove the legacy callback from release, and use Google sign-in for fresh Hibi sessions.
 
 ### Requirement: Hibi has a dedicated isolated OIDC registration and token contract
 
@@ -107,4 +112,4 @@ A credential known not to have reached the server SHALL be retained; one that ma
 ### Requirement: Initial production registration grants no Hibi access
 
 **Reason**: Hibi is no longer a Calcifer Authorization Server client after cutover.
-**Migration**: In-scope existing users link under an approved migration; Hibi itself enforces private admission. Retire only Hibi-specific issuer registration and grants that no other client uses.
+**Migration**: Hibi itself enforces the Google signup policy. Retire only Hibi-specific issuer registration and grants that no other client uses.

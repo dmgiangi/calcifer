@@ -8,24 +8,28 @@ Provide distinct Hibi Android builds for distribution, real-service integration,
 
 ### Requirement: Hibi produces three isolated Android variants
 
-Hibi SHALL expose only `release`, `integration`, and `design` as installable application variants. Their application IDs SHALL remain `io.calcifer.hibi.demo.phone`, `io.calcifer.hibi.demo.fixture`, and `io.calcifer.hibi.demo.design`, respectively. `release` SHALL use normal TLS and retain the existing verified HTTPS App Link URL, and exclude preview, test orchestration, test trust configuration, and fixture data. The documented distribution build SHALL fail clearly if required signing inputs or production endpoints are absent and SHALL NOT substitute a debug signer.
+Hibi SHALL expose only `release`, `integration`, and `design` as installable application variants. Their application IDs SHALL be `tech.calcifer.hibi`, `io.calcifer.hibi.fixture`, and `io.calcifer.hibi.design`, respectively. `release` SHALL use normal TLS, the canonical API origin, and production Google sign-in, without fixture state, test trust, preview or orchestration. The documented distribution build SHALL fail clearly if required signing inputs, production endpoints or the configured Google client ID are absent and SHALL NOT substitute a debug signer. The retired Calcifer sign-in callback SHALL NOT be registered by the new release.
 
 #### Scenario: Gradle exposes only the supported APK variants
 - **WHEN** a developer inspects the installable variants in a clean checkout
-- **THEN** only `release`, `integration`, and `design` SHALL be available with their documented application IDs
+- **THEN** only `release`, `integration`, and `design` are available with their documented application IDs
 
 ### Requirement: Hibi establishes a new release signing identity before broader distribution
 
-Hibi SHALL replace the pre-distribution owner signing key once and use the new certificate as the distribution baseline thereafter. The repository SHALL track only the SOPS + Age ciphertext for the new keystore and any stored unlock credentials, encrypted to explicitly approved recipients. Plaintext signing material SHALL NOT be tracked, logged, or packaged into any APK. The documented build SHALL verify that the APK is non-debuggable and matches the new public signing fingerprint before exposing it as a distribution artifact. Any production association update or device change SHALL require separate approval.
+Hibi SHALL retain the established owner release signing certificate as its baseline. The repository SHALL track only the SOPS + Age ciphertext for the owner keystore and stored unlock credentials, encrypted to approved recipients. Plaintext signing material SHALL NOT be tracked, logged or packaged. The release check SHALL verify the non-debuggable package and public signing fingerprint. Google sign-in SHALL NOT depend on an Android App Link or a Digital Asset Links association. A new association is out of scope. Owner-device installation SHALL require separate approval.
 
 #### Scenario: The first release under the new key requires a fresh install
-- **WHEN** the first APK signed with the new key is compared with the previously installed owner-only v3 build
-- **THEN** it SHALL have the same package and HTTPS callback URL, a higher version code, and a different non-debug signing certificate. An in-place update from v3 SHALL NOT be required or represented as supported.
-- **AND** before the fresh install is accepted, the production Digital Asset Links association SHALL authorize the new certificate and Android SHALL verify the unchanged HTTPS App Link without a manual override.
+- **WHEN** the first APK signed with the established release key is compared with the earlier owner-only v3 build
+- **THEN** its signing certificate is different and in-place update from v3 is not supported. This historical migration does not authorize a new signing key for this change.
+
+#### Scenario: The first APK under the final application ID is installed
+- **WHEN** the owner installs the signed `tech.calcifer.hibi` APK with the baseline certificate
+- **THEN** Android installs it separately from `io.calcifer.hibi.demo.phone` and `io.calcifer.hibi`, without clearing or transferring either installation's session, settings, or widget
+- **AND** the release manifest does not register the retired Calcifer callback
 
 #### Scenario: Later releases can update the app in place
-- **WHEN** a later release uses the new baseline signing key, the same package and HTTPS callback, and a higher version code
-- **THEN** it SHALL be eligible for in-place update from the first release signed with that baseline.
+- **WHEN** a later release uses `tech.calcifer.hibi`, the same signer and a higher version code
+- **THEN** it is eligible for an in-place update of that app without clearing application data or removing the widget
 
 ### Requirement: Design and integration remain separate from release signing
 
@@ -39,27 +43,26 @@ The `design` and `integration` variants SHALL build and run without access to th
 - **WHEN** the variants are installed on the same Android profile
 - **THEN** their local app data and launcher identities SHALL remain distinct, and opening the preview SHALL NOT affect the release account
 
-### Requirement: Gradle runs real-service integration against disposable state
+### Requirement: Gradle verifies Hibi sessions against disposable state
 
-The project SHALL provide a documented Gradle entry point that prepares and executes Android integration without invoking bespoke Python or Bash scripts or requiring manually started services. The host SHALL start the real Rust authorization server and Hibi API with isolated Redis and PostgreSQL instances, disposable identities and signing material, and normal test TLS validation. It SHALL validate explicitly selected disposable Android 16 and 17 emulators before any device mutation and SHALL NOT use production endpoints, credentials, identities, or data. No production resources shall be provisioned by verification.
+The project SHALL provide a documented Gradle entry point to start isolated Hibi API and PostgreSQL fixtures with disposable identities, signing material and test TLS. Automated Android tests SHALL use a fixture credential adapter with synthetic assertions while keeping the Android Hibi session client and Hibi API real. The harness SHALL require explicitly selected disposable Android 16 and 17 emulators before device mutation and SHALL NOT use real Google accounts, production endpoints, keys, credentials or state. The workflow SHALL NOT require bespoke scripts or manually started services.
 
-#### Scenario: Integration verifies browser login and protected Hibi behavior
-- **WHEN** the Gradle integration check runs on the prepared Android 16 and 17 emulators
-- **THEN** it SHALL exercise the real browser callback, code exchange, protected spaces and shared-space flows, and sign-in denial for an ineligible user
-- **AND** it SHALL verify silent restoration after process death, one refresh for concurrent requests, successful continuation after credential rotation, and interactive recovery after renewal is denied
+#### Scenario: Integration verifies sign-in and protected Hibi behavior
+- **WHEN** the Gradle check runs on the designated Android 16 and 17 emulators
+- **THEN** it proves the app can establish a Hibi session, load protected spaces, exercise shared Shopping, and deny an ineligible identity
+- **AND** it proves silent restoration, one refresh for concurrent callers, credential rotation and interactive recovery after rejected renewal
 
 #### Scenario: Host services survive an app restart
-- **WHEN** Hibi is stopped and relaunched within a test scenario
-- **THEN** the host services SHALL retain the scenario state until it completes, and the run SHALL release the resources it owns after normal completion
+- **WHEN** Hibi is stopped and relaunched during a test scenario
+- **THEN** the fixture retains the scenario's state and releases its owned resources at the end of the run
 
 #### Scenario: A test or startup failure leaves actionable evidence
-- **WHEN** a test or a service startup step fails, including after only some services have started
-- **THEN** the Gradle task SHALL report failure and clean up the resources already created by the run
-- **AND** the evidence SHALL identify the failed check without passwords, codes, tokens, or private browser screens
+- **WHEN** a test or startup step fails, including a partial start
+- **THEN** Gradle reports the failed check, cleans up owned resources and captures no credentials, private data or tokens
 
 #### Scenario: Target validation fails before mutation
-- **WHEN** the selected serial is missing, a physical device, or not a configured disposable test emulator
-- **THEN** the run SHALL fail before changing app, browser, launcher, trust, or network state on any device
+- **WHEN** the target serial is missing or refers to a physical device or unconfigured emulator
+- **THEN** Gradle fails before changing app, browser, launcher, trust or network state
 
 ### Requirement: Android verification has no legacy script dependency
 

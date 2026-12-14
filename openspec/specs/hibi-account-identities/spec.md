@@ -6,25 +6,37 @@ Give each Hibi user a durable application identity and preserve it independently
 
 ## Requirements
 
-### Requirement: Eligible Calcifer users receive a stable Hibi account just in time
+### Requirement: Approved Google identities receive stable Hibi accounts
 
-Hibi SHALL resolve an account only from a validated Hibi access token issued by the configured Calcifer issuer for the Hibi API and client. Eligibility to sign in SHALL remain governed by the issuer's existing `hibi-users` policy. The first authenticated request that requires a Hibi account SHALL atomically create an internal account and bind it to the verified issuer and subject when no binding exists. That pair SHALL identify at most one Hibi account. The account ID SHALL be independent of the token, issuer subject, authentication method, and email. The application SHALL NOT infer or reconcile identity from email or other profile claims. Unauthenticated requests and tokens failing the access-token contract SHALL NOT create accounts or bindings.
+Hibi SHALL resolve resource requests only from a valid Hibi session bound to a durable Hibi account. Google sign-in SHALL bind the canonical verified Google issuer and subject to that account; the first verified and explicitly admitted sign-in SHALL atomically create the account and binding only when no binding exists. The pair SHALL identify at most one account. Internal account IDs SHALL remain independent of token, issuer subject, sign-in method and email. Hibi SHALL NOT infer or reconcile identity from email or other profile claims. Explicitly enabled Google registration MAY admit a previously unbound verified Google subject. Calcifer group based admission and implicit administrator access SHALL NOT be allowed.
 
 #### Scenario: Concurrent first requests resolve to one account
-- **WHEN** the same eligible Calcifer subject makes overlapping first account requests
-- **THEN** all successful requests SHALL resolve to the same internal account and one identity binding, with no orphan account
+- **WHEN** the same explicitly admitted Google subject makes overlapping first sign-ins
+- **THEN** all successful requests resolve to the same internal account and one identity binding without an orphan account
 
 #### Scenario: Returning user renews their session
-- **WHEN** a user presents a different valid access token for their already bound issuer and subject
-- **THEN** Hibi SHALL resolve the existing account and preserve its memberships
+- **WHEN** a user presents a different valid Hibi session credential for their already bound identity
+- **THEN** Hibi resolves the existing account and preserves its memberships
 
 #### Scenario: Different subjects are not linked from profile information
-- **WHEN** valid requests from two different eligible Calcifer subjects include the same email or profile claim
-- **THEN** Hibi SHALL keep their accounts separate
+- **WHEN** two verified Google subjects provide the same email or other profile claims
+- **THEN** Hibi keeps the identities separate and never gives one the other's account or memberships
 
-#### Scenario: Unsupported or invalid credentials cannot provision an account
-- **WHEN** an account request uses a missing, invalid, or expired token, an ID token, or an access token for another issuer, audience, or client
-- **THEN** Hibi SHALL deny the request without creating an account or identity binding
+#### Scenario: Unsupported or unapproved credentials cannot provision an account
+- **WHEN** a resource request carries a provider token rather than a Hibi access credential, or a sign-in fails verification or admission
+- **THEN** Hibi denies the request without creating an account or identity binding
+
+### Requirement: Hibi can enable registration for verified Google identities
+
+When public signup is enabled, normal sign-in with a verified Google assertion and a valid one-time challenge SHALL admit a previously unbound subject and atomically create one fresh account, binding and Hibi session. No activation code SHALL be required in public mode. The account SHALL NOT inherit memberships, carts or `hibi.time.read` and SHALL NOT link to Calcifer data. A previously bound but no longer admitted Google subject SHALL NOT regain access through public signup. Turning signup off SHALL stop fresh registration without invalidating still-admitted users.
+
+#### Scenario: New signup creates an isolated account
+- **WHEN** a previously unbound subject signs in with a valid Google assertion while signup is open
+- **THEN** the user receives one fresh account with no inherited legacy or shared Shopping access
+
+#### Scenario: Signup fails closed
+- **WHEN** an assertion or challenge is invalid, expired or reused, or the binding exists but its admission was removed
+- **THEN** signup grants no admission or session and leaves existing accounts and data unchanged
 
 ### Requirement: Backend brings its durable schema up to date before serving
 

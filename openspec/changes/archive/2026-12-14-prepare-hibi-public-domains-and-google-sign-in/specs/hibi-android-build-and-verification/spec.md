@@ -4,7 +4,7 @@
 
 ### Requirement: Hibi produces three isolated Android variants
 
-Hibi SHALL expose only `release`, `integration`, and `design` as installable application variants. Their application IDs SHALL be `io.calcifer.hibi`, `io.calcifer.hibi.fixture`, and `io.calcifer.hibi.design`, respectively. `release` SHALL use normal TLS, the canonical API origin, and production Google sign-in, without fixture state, test trust, preview or orchestration. The documented distribution build SHALL fail clearly if required signing inputs, production endpoints or the configured Google client ID are absent and SHALL NOT substitute a debug signer. The retired Calcifer sign-in callback SHALL NOT be registered by the new release.
+Hibi SHALL expose only `release`, `integration`, and `design` as installable application variants. Their application IDs SHALL be `tech.calcifer.hibi`, `io.calcifer.hibi.fixture`, and `io.calcifer.hibi.design`, respectively. `release` SHALL use normal TLS, the canonical API origin, and production Google sign-in, without fixture state, test trust, preview or orchestration. The documented distribution build SHALL fail clearly if required signing inputs, production endpoints or the configured Google client ID are absent and SHALL NOT substitute a debug signer. The retired Calcifer sign-in callback SHALL NOT be registered by the new release.
 
 #### Scenario: Gradle exposes only the supported APK variants
 - **WHEN** a developer inspects the installable variants in a clean checkout
@@ -12,19 +12,19 @@ Hibi SHALL expose only `release`, `integration`, and `design` as installable app
 
 ### Requirement: Hibi establishes a new release signing identity before broader distribution
 
-Hibi SHALL retain the established owner release signing certificate as its baseline. The repository SHALL track only the SOPS + Age ciphertext for the owner keystore and stored unlock credentials, encrypted to approved recipients. Plaintext signing material SHALL NOT be tracked, logged or packaged. The release check SHALL verify the non-debuggable package and public signing fingerprint. The website's Digital Asset Links document SHALL remain separate from the Google sign-in flow and SHALL name only approved packages and signing certificates. Preserve `io.calcifer.hibi.demo.phone` in the association until the legacy callback is retired. Production association changes or device installation SHALL require separate approval.
+Hibi SHALL retain the established owner release signing certificate as its baseline. The repository SHALL track only the SOPS + Age ciphertext for the owner keystore and stored unlock credentials, encrypted to approved recipients. Plaintext signing material SHALL NOT be tracked, logged or packaged. The release check SHALL verify the non-debuggable package and public signing fingerprint. Google sign-in SHALL NOT depend on an Android App Link or a Digital Asset Links association. A new association is out of scope. Owner-device installation SHALL require separate approval.
 
 #### Scenario: The first release under the new key requires a fresh install
 - **WHEN** the first APK signed with the established release key is compared with the earlier owner-only v3 build
 - **THEN** its signing certificate is different and in-place update from v3 is not supported. This historical migration does not authorize a new signing key for this change.
 
 #### Scenario: The first APK under the final application ID is installed
-- **WHEN** the owner installs the signed `io.calcifer.hibi` APK with the baseline certificate
-- **THEN** Android installs it alongside `io.calcifer.hibi.demo.phone`, without clearing or transferring the legacy installation's session, settings, or widget
-- **AND** the public association on `hibi.calcifer.tech` matches the approved new application ID and signing certificate without depending on the retired Calcifer callback
+- **WHEN** the owner installs the signed `tech.calcifer.hibi` APK with the baseline certificate
+- **THEN** Android installs it separately from `io.calcifer.hibi.demo.phone` and `io.calcifer.hibi`, without clearing or transferring either installation's session, settings, or widget
+- **AND** the release manifest does not register the retired Calcifer callback
 
 #### Scenario: Later releases can update the app in place
-- **WHEN** a later release uses `io.calcifer.hibi`, the same signer and a higher version code
+- **WHEN** a later release uses `tech.calcifer.hibi`, the same signer and a higher version code
 - **THEN** it is eligible for an in-place update of that app without clearing application data or removing the widget
 
 ## ADDED Requirements
