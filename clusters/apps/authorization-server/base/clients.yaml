@@ -59,6 +59,7 @@ identity:
       secret: ${HOMEPAGE_OIDC_CLIENT_SECRET}
       redirect-uris:
         - https://calcifer.tech/api/auth/callback/homepage-oidc
+        - https://dashboard.calcifer.tech/api/auth/callback/homepage-oidc
       scopes:
         - openid
         - profile
