@@ -13,7 +13,7 @@ spec:
       containers:
         - name: hibi-backend
           # Smoke-tested linux/amd64 manifest from the Hibi publication workflow.
-          image: ghcr.io/dmgiangi/hibi-backend@sha256:373c36dc6441eea4dcbe0ba19d26d692436652e2da66c06ee16557a13e4b5de0
+          image: ghcr.io/dmgiangi/hibi-backend@sha256:232ef5566c9c379b3c005991632ebb85f4a4ce7a4f86359f7ae406559e0a0604
           env:
             - name: HIBI_DATABASE_URL
               valueFrom:
