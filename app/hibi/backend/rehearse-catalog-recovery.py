@@ -133,7 +133,10 @@ def rules(work):
     packaged = with_components("catalog-image-release")
     packaged_fenced = with_components("catalog-image-release", "catalog-maintenance")
     maintenance = with_components("catalog-maintenance")
+    final = with_components("retire-legacy-api")
+    final_fenced = with_components("catalog-maintenance", "retire-legacy-api")
     route = ("IngressRoute", "hibi", "hibi-backend")
+    api_route = ("IngressRoute", "hibi", "hibi-api")
     deploy = ("Deployment", "hibi", "hibi-backend")
     claim = ("PersistentVolumeClaim", "hibi", "hibi-shopping-catalog-objects")
     require(active.keys() == maintenance.keys() and claim not in active
@@ -152,8 +155,32 @@ def rules(work):
             "catalog claim must reuse the retained local-path class and stay separate from the database")
     # After activation the baseline already has the final GET-only edge rule and Recreate.
     require({key for key in active if active[key] != release[key]} <= {route, deploy}, "unexpected release diff")
-    require({key for key in active if active[key] != maintenance[key]} == {route}, "unexpected maintenance diff")
-    require({key for key in release if release[key] != fenced[key]} == {route}, "fence not applied last")
+    require({key for key in active if active[key] != maintenance[key]} == {route, api_route},
+            "maintenance must fence both API origins")
+    require({key for key in release if release[key] != fenced[key]} == {route, api_route},
+            "fence not applied last")
+    require(active.keys() == final.keys()
+            and {key for key in active if active[key] != final[key]} == {route},
+            "retirement must only remove the legacy API rule")
+    (association,) = final[route]["spec"]["routes"]
+    require(association["match"] == (
+        "Host(`hibi.calcifer.tech`) && Path(`/.well-known/assetlinks.json`) && Method(`GET`)"
+    ), "public Hibi host must retain only the exact Android association backend route")
+    (api,) = final[api_route]["spec"]["routes"]
+    require(api["match"].startswith("Host(`api.hibi.calcifer.tech`) && PathPrefix(`/api/v1/`)")
+            and api["services"] == [{"name": "hibi-backend", "port": 8081}]
+            and final[api_route]["spec"]["tls"]["secretName"] == "hibi-api-tls",
+            "only the HTTPS API namespace may reach Hibi on the API host")
+    api_cert = final[("Certificate", "hibi", "hibi-api")]["spec"]
+    require(api_cert["dnsNames"] == ["api.hibi.calcifer.tech"]
+            and api_cert["secretName"] == "hibi-api-tls", "the nested API hostname needs its own TLS certificate")
+    require(final_fenced[route] == final[route] and final_fenced[api_route] == maintenance[api_route],
+            "a fence after cutover must not restore the website API or block App Links")
+    for name in (route, api_route):
+        fence_match = maintenance[name]["spec"]["routes"][0]["match"]
+        require("!(Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`))"
+                in fence_match and "^/api/v1/spaces/[^/]+/shopping(/|$)" in fence_match,
+                "the fence must withdraw the catalog and block Shopping writes")
     pod = release[deploy]["spec"]["template"]["spec"]
     old_pod = active[deploy]["spec"]["template"]["spec"]
     container = pod["containers"][0]

@@ -9,3 +9,17 @@ patches:
       name: hibi-backend
       namespace: hibi
     path: routes.yaml
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: hibi-api
+      namespace: hibi
+    patch: |-
+      - op: replace
+        path: /spec/routes/0/match
+        value: >-
+          Host(`api.hibi.calcifer.tech`) && PathPrefix(`/api/v1/`)
+          && !(Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`))
+          && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`)
+          || PathRegexp(`^/api/v1/spaces/[^/]+/shopping(/|$)`)))

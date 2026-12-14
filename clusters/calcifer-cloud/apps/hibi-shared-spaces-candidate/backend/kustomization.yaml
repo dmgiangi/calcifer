@@ -3,6 +3,7 @@ kind: Kustomization
 # Reuse the active Hibi base so signing key rotations do not fork the JWKS.
 resources:
   - ../../hibi
+  - api-ingress.yaml
 patches:
   - path: deployment-patch.yaml
   - path: ingress-routes.yaml

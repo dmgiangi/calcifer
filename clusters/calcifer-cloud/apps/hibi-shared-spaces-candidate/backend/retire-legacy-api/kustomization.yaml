@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+# Do not activate before owner APK and identity continuity verification.
+patches:
+  - target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: hibi-backend
+      namespace: hibi
+    patch: |-
+      - op: test
+        path: /spec/routes/1/match
+        value: Host(`hibi.calcifer.tech`) && Path(`/.well-known/assetlinks.json`) && Method(`GET`)
+      - op: remove
+        path: /spec/routes/0

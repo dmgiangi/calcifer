@@ -2,10 +2,13 @@
   path: /spec/routes
   value:
     - kind: Rule
-      # Hibi owns API authorization; keep operational paths private and catalogs GET-only.
+      # Temporary compatibility for the installed APK; remove after owner acceptance.
       match: >-
-        Host(`hibi.calcifer.tech`)
-        && !(Path(`/healthz`) || PathPrefix(`/healthz/`) || Path(`/oauth2/callback`) || PathPrefix(`/oauth2/callback/`))
-        && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`) || Path(`/.well-known/assetlinks.json`)
+        Host(`hibi.calcifer.tech`) && PathPrefix(`/api/v1/`)
+        && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`)
         || Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)))
+      services: [{name: hibi-backend, port: 8081}]
+    - kind: Rule
+      # Site-only Android association; this is not an API or a sign-in endpoint.
+      match: Host(`hibi.calcifer.tech`) && Path(`/.well-known/assetlinks.json`) && Method(`GET`)
       services: [{name: hibi-backend, port: 8081}]
