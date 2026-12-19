@@ -1,11 +1,13 @@
 import com.android.build.api.artifact.SingleArtifact
 import io.calcifer.hibi.build.HibiIntegrationService
 import io.calcifer.hibi.build.RetainWidgetUpdateApkTask
+import io.calcifer.hibi.build.VerifyHibiGoogleIntegration
 import io.calcifer.hibi.build.VerifyHibiIntegration
 import io.calcifer.hibi.build.WidgetCheckMode
 import io.calcifer.hibi.build.WidgetVerificationTask
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -20,9 +22,12 @@ plugins {
     id("io.calcifer.hibi.verification")
 }
 
-fun httpsOrigin(property: String): String = providers.gradleProperty(property).orNull?.also { origin ->
-    require(origin.matches(Regex("https://[a-zA-Z0-9.-]+(:[0-9]+)?"))) { "$property must be an HTTPS origin" }
-} ?: ""
+val hibiReleaseApi = "https://api.hibi.calcifer.tech"
+val hibiGoogleClientId = providers.gradleProperty("hibiGoogleClientId").getOrElse("").also { id ->
+    require(id.isEmpty() || id.matches(Regex("[a-zA-Z0-9-]+\\.apps\\.googleusercontent\\.com"))) {
+        "hibiGoogleClientId must be the public Google Web client ID."
+    }
+}
 
 val hibiBuildToolsVersion = "36.0.0"
 
@@ -38,9 +43,7 @@ android {
         versionCode = providers.gradleProperty("hibiVersionCode").map(String::toInt).getOrElse(1)
         versionName = "0.1.$versionCode"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "HIBI_ISSUER", "\"\"")
         buildConfigField("String", "HIBI_API", "\"\"")
-        buildConfigField("String", "HIBI_CALLBACK", "\"\"")
     }
 
     buildTypes {
@@ -56,18 +59,18 @@ android {
             initWith(getByName("debug"))
             applicationIdSuffix = ".design"
             matchingFallbacks += "debug"
+            buildConfigField("String", "HIBI_ISSUER", "\"\"")
+            buildConfigField("String", "HIBI_CALLBACK", "\"\"")
         }
         named("release") {
-            // The owner release uses the base application ID without a variant suffix.
             isDebuggable = false
-            val link = httpsOrigin("hibiLinkOrigin")
-            manifestPlaceholders["hibiLinkHost"] = link.removePrefix("https://").also {
-                require(':' !in it) { "App Links must use the default HTTPS port" }
-            }.ifEmpty { "unconfigured.invalid" }
-            buildConfigField("String", "HIBI_ISSUER", "\"${httpsOrigin("hibiIssuer")}\"")
-            buildConfigField("String", "HIBI_API", "\"${httpsOrigin("hibiApi")}\"")
-            buildConfigField("String", "HIBI_CALLBACK", if (link.isEmpty()) "\"\"" else "\"$link/oauth2/callback\"")
+            buildConfigField("String", "HIBI_API", "\"$hibiReleaseApi\"")
+            buildConfigField("String", "HIBI_GOOGLE_CLIENT_ID", "\"$hibiGoogleClientId\"")
         }
+    }
+    sourceSets {
+        named("design") { kotlin.directories.add("src/legacy/java") }
+        named("integration") { kotlin.directories.add("src/legacy/java") }
     }
     testBuildType = providers.gradleProperty("hibiTestBuildType").getOrElse("integration").also {
         require(it == "integration" || it == "design") { "hibiTestBuildType must be integration or design" }
@@ -78,6 +81,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+// Kotlin 2.2 checks all modules on the classpath. Google ID 1.2.1 publishes 2.4 metadata;
+// the release adapter uses its Java ABI only. Keep the exception off fixture and test compiles.
+tasks.withType<KotlinCompile>().matching { it.name == "compileReleaseKotlin" }.configureEach {
+    compilerOptions.freeCompilerArgs.add("-Xskip-metadata-version-check")
 }
 
 @CacheableTask
@@ -110,7 +119,7 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("deb
 
 @DisableCachingByDefault(because = "Release signing depends on credentials supplied by the operator")
 abstract class SignHibiRelease @Inject constructor(private val execOperations: ExecOperations) : DefaultTask() {
-    @get:Input abstract val endpointsConfigured: Property<Boolean>
+    @get:Input abstract val googleClientConfigured: Property<Boolean>
     @get:Input abstract val expectedVersionCode: Property<Int>
     @get:InputDirectory abstract val unsignedApks: DirectoryProperty
     @get:InputFile abstract val apkSignerJar: RegularFileProperty
@@ -123,7 +132,7 @@ abstract class SignHibiRelease @Inject constructor(private val execOperations: E
 
     @TaskAction
     fun sign() {
-        check(endpointsConfigured.get()) { "Set hibiIssuer, hibiApi, and hibiLinkOrigin for a signed release." }
+        check(googleClientConfigured.get()) { "Set hibiGoogleClientId to the public Google Web client ID for a signed release." }
         fun input(name: String): String = System.getenv(name)?.takeIf { it.isNotBlank() }
             ?: error("Missing release signing input: $name")
 
@@ -165,7 +174,7 @@ abstract class SignHibiRelease @Inject constructor(private val execOperations: E
                 .map { it.groupValues[1].lowercase() }.toList()
             check(actual == listOf(expected)) { "Release signer does not match the configured owner certificate fingerprint." }
             val metadata = runTool("metadata inspection", aaptExecutable.get().asFile, "dump", "badging", temporary.toString())
-            val owner = "package: name='io.calcifer.hibi' versionCode='${expectedVersionCode.get()}' "
+            val owner = "package: name='tech.calcifer.hibi' versionCode='${expectedVersionCode.get()}' "
             check(metadata.lineSequence().any { it.startsWith(owner) } &&
                 metadata.lineSequence().none { it.trim() == "application-debuggable" }) {
                 "Signed release must be non-debuggable and match the owner application ID and requested version code."
@@ -189,11 +198,12 @@ abstract class SignHibiRelease @Inject constructor(private val execOperations: E
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
-    val endpointsConfigured = listOf("hibiIssuer", "hibiApi", "hibiLinkOrigin").all { httpsOrigin(it).isNotEmpty() }
+    // Credential Manager uses this ID; keep the fixture and design IDs unchanged.
+    variant.applicationId.set("tech.calcifer.hibi")
     tasks.register<SignHibiRelease>("assembleSignedRelease") {
         group = "build"
         description = "Build and verify a release APK with the operator's signing identity."
-        this.endpointsConfigured.set(endpointsConfigured)
+        googleClientConfigured.set(hibiGoogleClientId.isNotEmpty())
         expectedVersionCode.set(variant.outputs.single().versionCode)
         unsignedApks.set(variant.artifacts.get(SingleArtifact.APK))
         val sdk = androidComponents.sdkComponents.sdkDirectory
@@ -264,6 +274,16 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("integra
         integrationService.set(service)
         usesService(service)
     }
+    tasks.register<VerifyHibiGoogleIntegration>("verifyGoogleIntegration") {
+        group = "verification"
+        description = "Verify Hibi sessions with synthetic Google assertions on disposable Android emulators."
+        adbExecutable.set(adb)
+        integrationApk.set(appApkFile)
+        instrumentationApk.set(testApkFile)
+        repositoryRoot.set(rootProject.layout.projectDirectory.dir("../../.."))
+        reportDirectory.set(layout.buildDirectory.dir("reports/hibi-google-integration"))
+        serials.set(providers.gradleProperty("hibiIntegrationSerials").map { it.split(',').map(String::trim) }.orElse(emptyList()))
+    }
     for ((name, checkMode) in listOf(
         "verifyWidget" to WidgetCheckMode.VERIFY,
         "captureWidgetReferences" to WidgetCheckMode.CAPTURE,
@@ -295,6 +315,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.glance:glance-appwidget:1.1.1")
+
+    releaseImplementation("androidx.credentials:credentials:1.6.0")
+    releaseImplementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    releaseImplementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
 
     androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

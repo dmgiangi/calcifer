@@ -83,7 +83,14 @@ private val safeStages = setOf(
     "login timed out with Chrome foreground and no login fields",
 )
 
-internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario, test: String = scenario.test) {
+internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario, test: String = scenario.test) =
+    requireInstrumentationVerdict(output, TEST_CLASS, test, scenario.verdict, safeStages)
+
+internal fun requireInstrumentationVerdict(
+    output: ByteArray, testClass: String, test: String, verdict: String?, safeFailureStages: Set<String> = emptySet(),
+    failurePrefix: String = "Hibi browser flow failed at: ",
+) {
+    val expectedVerdicts = if (verdict == null) 0 else 1
     var starts = 0
     var finishes = 0
     var verdicts = 0
@@ -103,17 +110,17 @@ internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario
             }
             line.startsWith("INSTRUMENTATION_STATUS_CODE: ") -> {
                 val code = line.removePrefix("INSTRUMENTATION_STATUS_CODE: ")
-                val expectedTest = status["class"] == TEST_CLASS && status["test"] == test && status["numtests"] == "1"
+                val expectedTest = status["class"] == testClass && status["test"] == test && status["numtests"] == "1"
                 if (finalCode != 0) invalid = true
                 when {
                     status["hibiResult"] != null -> {
                         // The app sends its own Activity.RESULT_OK (-1) status, not a runner finish.
-                        if (code == "-1" && status.size == 1 && status["hibiResult"] == scenario.verdict && starts == 1 && finishes == 0) {
+                        if (code == "-1" && status.size == 1 && status["hibiResult"] == verdict && starts == 1 && finishes == 0) {
                             verdicts++
                         } else invalid = true
                     }
                     code == "1" && expectedTest && starts == 0 -> starts++
-                    code == "0" && expectedTest && starts == 1 && verdicts == 1 -> finishes++
+                    code == "0" && expectedTest && starts == 1 && verdicts == expectedVerdicts -> finishes++
                     else -> invalid = true // Includes failures, ignored tests and assumption skips.
                 }
                 status.clear()
@@ -125,12 +132,12 @@ internal fun requireInstrumentationVerdict(output: ByteArray, scenario: Scenario
             line.startsWith("INSTRUMENTATION_FAILED:") || line.startsWith("INSTRUMENTATION_ABORTED:") ||
                 line.startsWith("INSTRUMENTATION_RESULT: shortMsg=") || line == "FAILURES!!!" -> invalid = true
             else -> {
-                val candidate = line.substringAfter("Hibi browser flow failed at: ", "")
-                if (candidate in safeStages) stage = candidate
+                val candidate = line.substringAfter(failurePrefix, "")
+                if (candidate in safeFailureStages) stage = candidate
             }
         }
     }
-    if (invalid || starts != 1 || finishes != 1 || verdicts != 1 || summary != 1 || finalCode != 1 || status.isNotEmpty()) {
+    if (invalid || starts != 1 || finishes != 1 || verdicts != expectedVerdicts || summary != 1 || finalCode != 1 || status.isNotEmpty()) {
         throw IntegrationFailure(stage?.let { "$test: failed at $it" }
             ?: "$test: missing or failed instrumentation verdict")
     }

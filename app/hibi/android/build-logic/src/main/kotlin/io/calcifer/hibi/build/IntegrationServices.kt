@@ -46,14 +46,14 @@ internal fun jsonString(value: String) = buildString {
 
 private fun secret(bytes: Int) = HexFormat.of().formatHex(ByteArray(bytes).apply(random::nextBytes))
 
-private fun privateText(file: Path, text: String) {
+internal fun privateText(file: Path, text: String) {
     Files.createFile(file, PRIVATE_FILE)
     Files.writeString(file, text)
 }
 
 internal data class FixtureTlsFiles(val ca: Path, val caName: String, val tls: SSLContext)
 
-internal fun generateFixtureTls(host: HostCommands, directory: Path): FixtureTlsFiles = safeStep("Create fixture TLS") {
+internal fun generateFixtureTls(host: HostCommands, directory: Path, browserIssuer: Boolean = true): FixtureTlsFiles = safeStep("Create fixture TLS") {
     fun openssl(vararg args: String) = Command("Generate fixture TLS material", listOf("openssl", *args), directory = directory)
     host.run(openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-sha256",
         "-subj", "/CN=Hibi disposable AVD fixture CA", "-keyout", "ca.key", "-out", "ca.pem",
@@ -63,8 +63,12 @@ internal fun generateFixtureTls(host: HostCommands, directory: Path): FixtureTls
     privateText(directory.resolve("tls.ext"), "subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n")
     host.run(openssl("x509", "-req", "-in", "tls.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
         "-out", "tls.pem", "-days", "1", "-sha256", "-extfile", "tls.ext"))
-    host.run(openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", "issuer.key"))
-    for (key in listOf("ca.key", "tls.key", "issuer.key")) {
+    val keyFiles = mutableListOf("ca.key", "tls.key")
+    if (browserIssuer) {
+        host.run(openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", "issuer.key"))
+        keyFiles += "issuer.key"
+    }
+    for (key in keyFiles) {
         Files.setPosixFilePermissions(directory.resolve(key), PosixFilePermissions.fromString("rw-------"))
     }
     val caName = host.read(openssl("x509", "-in", "ca.pem", "-subject_hash_old", "-noout"), 32) {
@@ -90,7 +94,7 @@ private fun privateKey(file: Path): PrivateKey {
     finally { keyBytes.fill(0) }
 }
 
-private fun unusedPort() = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+internal fun unusedPort() = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
 
 internal class RedisFixture(private val port: Int, private val password: String) {
     fun invalidateGeneration() = requireIntegration(integer(1_000, "INCR", GENERATION_KEY) >= 2,
@@ -148,11 +152,10 @@ internal class LocalDocker(private val host: HostCommands) {
     private fun command(label: String, vararg args: String, timeoutMs: Long = 15_000) =
         Command(label, listOf("docker", "--host", "unix:///var/run/docker.sock", *args), timeoutMs)
 
-    fun preflight() {
+    fun preflight(browserIssuer: Boolean = true) {
         host.run(command("Local Docker socket check", "info", "--format", "{{.ServerVersion}}"))
-        for ((label, image) in listOf("Redis" to REDIS_IMAGE, "PostgreSQL" to POSTGRES_IMAGE)) {
-            host.run(command("Required cached $label image check", "image", "inspect", image))
-        }
+        host.run(command("Required cached PostgreSQL image check", "image", "inspect", POSTGRES_IMAGE))
+        if (browserIssuer) host.run(command("Required cached Redis image check", "image", "inspect", REDIS_IMAGE))
     }
 
     fun create(owned: OwnedResources, label: String, vararg args: String): String {
@@ -188,26 +191,36 @@ internal class LocalDocker(private val host: HostCommands) {
     } catch (_: IntegrationFailure) {
         false
     }
+
+    fun postgresSql(container: String, database: String, label: String, sql: String) =
+        host.run(command(label, "exec", "--interactive", container, "psql", "--no-psqlrc", "--quiet",
+            "--set=ON_ERROR_STOP=1", "--host=/var/run/postgresql", "--username=postgres", "--dbname=$database")
+            .copy(input = sql.encodeToByteArray()))
 }
 
 internal data class RustBinaries(val issuer: Path, val api: Path, val catalogDirectory: Path, val shoppingPacker: Path)
 
-internal fun prepareIntegrationHost(host: HostCommands, root: Path): RustBinaries {
-    LocalDocker(host).preflight()
+internal fun preflightFixtureHost(host: HostCommands, browserIssuer: Boolean) {
+    LocalDocker(host).preflight(browserIssuer)
     host.run(Command("OpenSSL tool check", listOf("openssl", "version")))
-    host.run(Command("htpasswd bcrypt check", listOf("htpasswd", "-nBiC", "6", "fixture-probe"),
+    if (browserIssuer) host.run(Command("htpasswd bcrypt check", listOf("htpasswd", "-nBiC", "6", "fixture-probe"),
         input = "local-tool-probe\n".encodeToByteArray()))
-    fun build(crate: String, binary: String, label: String): Path {
-        val dir = root.resolve(crate)
-        requireIntegration(dir.resolve("Cargo.toml").isRegularFile(), "Missing $label crate at $crate")
-        host.run(Command("Build local $label offline with Cargo", listOf("cargo", "build", "--locked", "--offline", "--target-dir",
-            dir.resolve("target").toString()), timeoutMs = 240_000, directory = dir))
-        return dir.resolve("target/debug/$binary").also {
-            requireIntegration(it.isRegularFile() && it.isExecutable(), "Missing locally built $label binary")
-        }
+}
+
+internal fun buildFixtureBinary(host: HostCommands, dir: Path, binary: String, label: String,
+    target: Path = dir.resolve("target"), extraArgs: List<String> = emptyList()): Path {
+    requireIntegration(dir.resolve("Cargo.toml").isRegularFile(), "Missing $label crate")
+    host.run(Command("Build local $label offline with Cargo", listOf("cargo", "build", "--locked", "--offline", "--target-dir",
+        target.toString()) + extraArgs, timeoutMs = 240_000, directory = dir))
+    return target.resolve("debug/$binary").also {
+        requireIntegration(it.isRegularFile() && it.isExecutable(), "Missing locally built $label binary")
     }
-    return RustBinaries(build("app/authorization-server", "calcifer-authorization-server", "Rust issuer"),
-        build("app/hibi/backend", "hibi-backend", "Rust API"), root.resolve("app/hibi/localization"),
+}
+
+internal fun prepareIntegrationHost(host: HostCommands, root: Path): RustBinaries {
+    preflightFixtureHost(host, browserIssuer = true)
+    return RustBinaries(buildFixtureBinary(host, root.resolve("app/authorization-server"), "calcifer-authorization-server", "Rust issuer"),
+        buildFixtureBinary(host, root.resolve("app/hibi/backend"), "hibi-backend", "Rust API"), root.resolve("app/hibi/localization"),
         root.resolve("app/hibi/backend/pack-shopping-catalog.py"))
 }
 
@@ -281,7 +294,7 @@ internal fun verifyFixtureCatalogs(tls: SSLContext, directory: Path, origin: Str
     return revisions.single()
 }
 
-internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: OwnedResources): FixtureSession {
+internal fun prepareFixtureRuntime(owned: OwnedResources): Path {
     val directory = safeStep("Create restricted fixture directory") { Files.createTempDirectory("hibi-integration.", PRIVATE_DIR) }
     owned.own("remove temporary fixture files") {
         Files.walk(directory).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
@@ -297,16 +310,40 @@ internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: Own
         logger.level = Level.OFF
         owned.own("restore HTTP logging level") { logger.level = old }
     }
+    return directory
+}
+
+internal class FixturePostgres(val container: String, private val port: Int, private val password: String,
+    private val database: String) {
+    fun url() = "postgresql://postgres:$password@127.0.0.1:$port/$database"
+}
+
+internal fun startFixturePostgres(docker: LocalDocker, directory: Path, owned: OwnedResources,
+    database: String = "postgres"): FixturePostgres {
+    val password = secret(24)
+    val passwordFile = directory.resolve("postgres-password")
+    safeStep("Write restricted PostgreSQL configuration") { privateText(passwordFile, "$password\n") }
+    val container = docker.create(owned, "PostgreSQL", "--platform", "linux/amd64", "--publish", "127.0.0.1::5432",
+        "--tmpfs", "/var/lib/postgresql/data", "--env", "POSTGRES_PASSWORD_FILE=/run/hibi-postgres-password",
+        "--env", "POSTGRES_DB=$database", "--mount",
+        "type=bind,source=$passwordFile,target=/run/hibi-postgres-password,readonly", POSTGRES_IMAGE)
+    val port = docker.port(container, "PostgreSQL", 5432)
+    awaitReady("Disposable PostgreSQL", 30_000) { docker.postgresReady(container, it.coerceAtMost(3_000)) }
+    return FixturePostgres(container, port, password, database)
+}
+
+internal fun packFixtureShoppingCatalog(host: HostCommands, packer: Path, directory: Path): Path {
+    val output = directory.resolve("shopping-catalog")
+    host.run(Command("Pack the published Shopping catalog fixture", listOf("python3", "-B", packer.toString(),
+        "--output", output.toString())))
+    return output
+}
+
+internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: OwnedResources): FixtureSession {
+    val directory = prepareFixtureRuntime(owned)
     val tls = generateFixtureTls(host, directory)
     val docker = LocalDocker(host)
-    val postgresPassword = secret(24)
-    val postgresFile = directory.resolve("postgres-password")
-    safeStep("Write restricted PostgreSQL configuration") { privateText(postgresFile, "$postgresPassword\n") }
-    val postgres = docker.create(owned, "PostgreSQL", "--platform", "linux/amd64", "--publish", "127.0.0.1::5432",
-        "--tmpfs", "/var/lib/postgresql/data", "--env", "POSTGRES_PASSWORD_FILE=/run/hibi-postgres-password",
-        "--mount", "type=bind,source=$postgresFile,target=/run/hibi-postgres-password,readonly", POSTGRES_IMAGE)
-    val postgresPort = docker.port(postgres, "PostgreSQL", 5432)
-    awaitReady("Disposable PostgreSQL", 30_000) { docker.postgresReady(postgres, it.coerceAtMost(3_000)) }
+    val postgres = startFixturePostgres(docker, directory, owned)
 
     val redisPassword = secret(32)
     val acl = directory.resolve("redis.acl")
@@ -372,13 +409,11 @@ internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: Own
         Files.createFile(jwksFile, PRIVATE_FILE)
         Files.write(jwksFile, checkNotNull(jwks))
     }
-    val shoppingPackage = directory.resolve("shopping-catalog")
-    host.run(Command("Pack the published Shopping catalog fixture", listOf("python3", "-B", binaries.shoppingPacker.toString(),
-        "--output", shoppingPackage.toString())))
+    val shoppingPackage = packFixtureShoppingCatalog(host, binaries.shoppingPacker, directory)
     val api = host.start(Command("Start local Rust API", listOf(binaries.api.toString()), directory = directory,
         environment = mapOf("HIBI_ISSUER" to FIXTURE_ORIGIN, "HIBI_JWKS_FILE" to jwksFile.toString(), "HIBI_PORT" to "$apiPort",
             "HIBI_CATALOG_IMAGE_DIR" to shoppingPackage.toString(), "HIBI_BIND_ADDR" to "127.0.0.1",
-            "HIBI_DATABASE_URL" to "postgresql://postgres:$postgresPassword@127.0.0.1:$postgresPort/postgres")))
+            "HIBI_DATABASE_URL" to postgres.url())))
     owned.own("stop local Rust API") { LocalCommands.stop(api) }
     // The real API binds only after connecting to the database and applying its schema. Probe
     // through TLS and routing too; an unauthenticated request must be rejected by its auth layer.
@@ -388,7 +423,7 @@ internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: Own
     return FixtureSession(tls, redis, observations, loginInputs, proxy, binaries.catalogDirectory)
 }
 
-private fun apiReady(tls: SSLContext, timeoutMs: Int): Boolean {
+internal fun apiReady(tls: SSLContext, timeoutMs: Int): Boolean {
     val connection = java.net.URI.create("$FIXTURE_ORIGIN/api/v1/spaces").toURL()
         .openConnection(java.net.Proxy.NO_PROXY) as javax.net.ssl.HttpsURLConnection
     try {

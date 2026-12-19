@@ -229,7 +229,7 @@ internal class IntegrationDevice(private val host: HostCommands, private val adb
     private fun matches(label: String, vararg args: String, test: (String) -> Boolean) =
         host.read(command(label, *args)) { test(it.decodeToString().trim()) }
 
-    fun preflight() {
+    fun preflight(browser: Boolean = true) {
         requireIntegration(matches("ADB state", "get-state") { it == "device" }, "$serial is not an online emulator")
         requireIntegration(matches("AVD name", "emu", "avd", "name") { it.lineSequence().first() == profile.avd },
             "$serial must be the dedicated ${profile.avd} AVD")
@@ -251,14 +251,16 @@ internal class IntegrationDevice(private val host: HostCommands, private val adb
         requireIntegration(matches("fixture packages", "shell", "pm", "list", "packages", HIBI_APP) { output ->
             output.lineSequence().none { it in setOf("package:$HIBI_APP", "package:$HIBI_TEST_APP") }
         }, "$serial already has fixture packages; check teardown before rerunning")
-        requireIntegration(matches("Chrome package", "shell", "pm", "list", "packages", CHROME) { output ->
-            output.lineSequence().any { it == "package:$CHROME" }
-        }, "$serial has no Chrome package")
-        requireIntegration(matches("Chrome command line", "shell",
-            "if [ -e $CHROME_COMMAND_LINE ] || [ -L $CHROME_COMMAND_LINE ]; then echo present; else echo absent; fi",
-        ) { it == "absent" }, "$serial already has a Chrome command line; check ownership before rerunning")
-        // A non-root adb shell cannot inspect the CA directory. Rooted emulators can be checked now.
-        if (isRoot()) requireEmptyTrustStore()
+        if (browser) {
+            requireIntegration(matches("Chrome package", "shell", "pm", "list", "packages", CHROME) { output ->
+                output.lineSequence().any { it == "package:$CHROME" }
+            }, "$serial has no Chrome package")
+            requireIntegration(matches("Chrome command line", "shell",
+                "if [ -e $CHROME_COMMAND_LINE ] || [ -L $CHROME_COMMAND_LINE ]; then echo present; else echo absent; fi",
+            ) { it == "absent" }, "$serial already has a Chrome command line; check ownership before rerunning")
+        }
+        // Only browser fixtures install a system user CA; Google tests use process-local TLS.
+        if (browser && isRoot()) requireEmptyTrustStore()
     }
 
     private fun isRoot() = matches("ADB user", "shell", "id", "-u") { output ->
@@ -268,9 +270,34 @@ internal class IntegrationDevice(private val host: HostCommands, private val adb
 
     private fun requireEmptyTrustStore() = run("Existing user CA directory check", "shell", "test ! -e $CA_DIR && test ! -L $CA_DIR")
 
-    fun prepare(owned: OwnedResources, ca: Path, caName: String, apk: Path, testApk: Path) {
+    fun prepare(owned: OwnedResources, ca: Path, caName: String, apk: Path, testApk: Path, browser: Boolean = true) {
         requireIntegration(caName.matches(Regex("[a-f0-9]{8}\\.0")), "Unexpected fixture CA filename")
-        preflight()
+        preflight(browser)
+        if (browser) prepareBrowserTrust(owned, ca, caName)
+        owned.own("remove fixture reverse") {
+            val ownedMapping = matches("check owned fixture reverse", "reverse", "--list") { output ->
+                output.lineSequence().any { it.trim().split(Regex("\\s+")).takeLast(2) == listOf(REVERSE_PORT, REVERSE_PORT) }
+            }
+            if (ownedMapping) run("remove fixture reverse", "reverse", "--remove", REVERSE_PORT)
+        }
+        run("install fixture reverse", "reverse", "--no-rebind", REVERSE_PORT, REVERSE_PORT)
+        if (browser) prepareChrome(owned)
+        for ((pkg, file) in listOf(HIBI_APP to apk, HIBI_TEST_APP to testApk)) {
+            owned.own("uninstall $pkg") {
+                if (matches("check owned fixture package", "shell", "pm", "list", "packages", pkg) { output ->
+                    output.lineSequence().any { it == "package:$pkg" }
+                }) run("uninstall fixture package", "uninstall", pkg, timeoutMs = 30_000)
+            }
+            run("install fixture package", "install", "--pkg", pkg, file.toString(), timeoutMs = 90_000)
+        }
+        if (!browser) {
+            run("stage test-only public CA", "shell", "-T",
+                "run-as $HIBI_APP sh -c 'umask 077; mkdir -p files && cat >files/hibi-google-fixture-ca.pem'",
+                input = Files.readAllBytes(ca))
+        }
+    }
+
+    private fun prepareBrowserTrust(owned: OwnedResources, ca: Path, caName: String) {
         if (!isRoot()) {
             owned.own("restore non-root ADB") {
                 run("restore non-root ADB", "unroot")
@@ -291,35 +318,21 @@ internal class IntegrationDevice(private val host: HostCommands, private val adb
         run("push fixture CA", "push", ca.toString(), "$CA_DIR/$caName")
         run("apply fixture CA permissions", "shell", "chown system:system $CA_DIR $CA_DIR/$caName && " +
             "chmod 755 $CA_DIR && chmod 644 $CA_DIR/$caName && restorecon -R $CA_DIR")
-        owned.own("remove fixture reverse") {
-            val ownedMapping = matches("check owned fixture reverse", "reverse", "--list") { output ->
-                output.lineSequence().any { it.trim().split(Regex("\\s+")).takeLast(2) == listOf(REVERSE_PORT, REVERSE_PORT) }
-            }
-            if (ownedMapping) run("remove fixture reverse", "reverse", "--remove", REVERSE_PORT)
-        }
-        run("install fixture reverse", "reverse", "--no-rebind", REVERSE_PORT, REVERSE_PORT)
-        // Chrome on these userdebug images loads flags from this file. Automation suppresses
-        // its password-save UI without changing the login, consent, redirects, or TLS.
+    }
+
+    private fun prepareChrome(owned: OwnedResources) {
+        // Suppress the password-save UI without changing login, consent, redirects, or TLS.
         val flagsFile = "$CHROME_COMMAND_LINE.hibi-${UUID.randomUUID()}"
         owned.own("remove fixture Chrome command line") {
             run("remove fixture Chrome command line", "shell",
                 "if [ ! -L $CHROME_COMMAND_LINE ] && [ $CHROME_COMMAND_LINE -ef $flagsFile ]; " +
                     "then rm $CHROME_COMMAND_LINE || exit 1; fi; rm -f $flagsFile")
         }
-        // Publish only the completed file and never replace an external command line. Keep
-        // the uniquely named link so teardown can prove ownership by matching file identity.
+        // Keep the unique file so teardown can prove ownership by matching file identity.
         run("install fixture Chrome command line", "shell",
             "set -C; umask 022; printf '%s\\n' '$CHROME_FIXTURE_FLAGS' > $flagsFile && " +
                 "ln -T $flagsFile $CHROME_COMMAND_LINE")
         owned.own("clear Chrome fixture state") { clear(CHROME) }
-        for ((pkg, file) in listOf(HIBI_APP to apk, HIBI_TEST_APP to testApk)) {
-            owned.own("uninstall $pkg") {
-                if (matches("check owned fixture package", "shell", "pm", "list", "packages", pkg) { output ->
-                    output.lineSequence().any { it == "package:$pkg" }
-                }) run("uninstall fixture package", "uninstall", pkg, timeoutMs = 30_000)
-            }
-            run("install fixture package", "install", "--pkg", pkg, file.toString(), timeoutMs = 90_000)
-        }
     }
 
     private fun clear(pkg: String) = requireIntegration(

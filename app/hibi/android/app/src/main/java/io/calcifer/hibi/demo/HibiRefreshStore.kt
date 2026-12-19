@@ -29,14 +29,17 @@ internal fun usableRefreshCredential(value: String) =
 
 internal class KeystoreHibiRefreshStore(
     context: Context,
-    config: HibiEndpoints,
-    private val name: String = "hibi-refresh-v1",
+    binding: List<String>,
+    private val name: String,
 ) : HibiRefreshStore {
+    constructor(context: Context, config: HibiEndpoints, name: String = "hibi-refresh-v1") : this(
+        context, listOf(HIBI_CLIENT, config.issuer, config.api, config.callback), name,
+    )
+
     private val directory by lazy { context.noBackupFilesDir }
     private val record get() = File(directory, name)
     private val staging get() = File(directory, "$name.new")
-    private val aad = listOf(name, context.packageName, HIBI_CLIENT, config.issuer, config.api, config.callback)
-        .joinToString("\u0000").toByteArray()
+    private val aad = (listOf(name, context.packageName) + binding).joinToString("\u0000").toByteArray()
 
     private fun keystore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 

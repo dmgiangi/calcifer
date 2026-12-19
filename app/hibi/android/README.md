@@ -2,7 +2,7 @@
 
 | Build type | Package | Use |
 | --- | --- | --- |
-| `release` | `io.calcifer.hibi` | Owner-signed release for the distribution application ID. |
+| `release` | `tech.calcifer.hibi` | Owner-signed release for the distribution application ID. |
 | `integration` | `io.calcifer.hibi.fixture` | Instrumentation and Gradle verification on disposable Android 16 and 17 emulators. |
 | `design` | `io.calcifer.hibi.design` | Standalone UI preview with in-memory data. |
 
@@ -107,9 +107,9 @@ For repeat runs, follow the explicit install and widget steps above on an owner-
 
 [`signing/owner-keystore.sops.yaml`](signing/owner-keystore.sops.yaml) holds the new release keystore and its unlock password as SOPS + Age ciphertext. The file's `certificateSha256` is public metadata for the new signing baseline. The approved recipient is the repo's existing SOPS Age recipient; anyone who can decrypt this file can sign a Hibi release. Keep the Age private identity and decrypted material outside Git. Do not enable signing in ordinary test builds or expose signing inputs in logs, Gradle properties, or command arguments.
 
-The first APK with the final ID `io.calcifer.hibi` installs alongside the legacy `io.calcifer.hibi.demo.phone` even when signed with the same owner certificate. Keep the old app available for account linkage. Do not install or publish a new-ID build with the legacy callback, or change production Digital Asset Links before the separately approved Google Sign-In acceptance. Local credentials, preferences and widget placements are not transferred. Later releases with `io.calcifer.hibi` can update it in place with the same signer and a higher version code.
+The first APK with the final ID `tech.calcifer.hibi` is a separate install from both the legacy browser app (`io.calcifer.hibi.demo.phone`) and the earlier Google Sign-In pilot (`io.calcifer.hibi`), even with the same signer. The legacy browser callback and account-linking path are retired. Local credentials, preferences and widget placements are not transferred. Later releases with `tech.calcifer.hibi` can update it in place with the same signer and a higher version code.
 
-With an authorized SOPS identity, configured Android SDK, and the documented JDK, run from `app/hibi/android/`. Replace `4` with the intended version code for later releases. This Bash example keeps decoded material in a private temporary directory and removes it when the build exits:
+With an authorized SOPS identity, configured Android SDK, and the documented JDK, run from `app/hibi/android/`. Set the Gradle property `hibiGoogleClientId` to the configured public Google Web client ID (not the Android client ID). The release API origin is fixed to `https://api.hibi.calcifer.tech`. Replace `16` with the intended version code. This Bash example keeps decoded material in a private temporary directory and removes it when the build exits:
 
 ```bash
 (
@@ -118,7 +118,7 @@ With an authorized SOPS identity, configured Android SDK, and the documented JDK
   signing_dir=$(mktemp -d)
   trap 'for f in inputs.json owner.p12; do [ ! -e "$signing_dir/$f" ] || unlink "$signing_dir/$f"; done; rmdir "$signing_dir"' EXIT
   sops decrypt --output-type json --output "$signing_dir/inputs.json" signing/owner-keystore.sops.yaml
-  python3 - "$signing_dir" 4 <<'PY'
+  python3 - "$signing_dir" 16 <<'PY'
 import base64, json, os, subprocess, sys
 from pathlib import Path
 p = Path(sys.argv[1]); payload = json.loads((p / 'inputs.json').read_text())
@@ -130,14 +130,26 @@ env = dict(os.environ, HIBI_RELEASE_KEYSTORE=str(key), HIBI_RELEASE_KEY_ALIAS=pa
            HIBI_RELEASE_STORE_PASSWORD=payload['data']['password'],
            HIBI_RELEASE_KEY_PASSWORD=payload['data']['password'],
            HIBI_RELEASE_CERT_SHA256=payload['certificateSha256'])
-subprocess.run(['./gradlew', ':app:assembleSignedRelease', '-PhibiIssuer=https://auth.calcifer.tech',
-                '-PhibiApi=https://hibi.calcifer.tech', '-PhibiLinkOrigin=https://hibi.calcifer.tech',
+subprocess.run(['./gradlew', ':app:assembleSignedRelease',
                 f'-PhibiVersionCode={int(sys.argv[2])}'], env=env, check=True)
 PY
 )
 ```
 
 The task signs and verifies `app/build/outputs/apk/signed-release/hibi-release.apk`, including the application ID, version code, non-debuggable manifest, and certificate fingerprint. It never substitutes the debug key. `assembleRelease` alone builds an unsigned inspection APK. Neither command installs or publishes anything.
+
+## Google Play handoff (not authorized for submission)
+
+The owner APK is not a Play release. Keep the public site free of Store links until a listing is actually available.
+
+- **Data safety:** Inventory the exact release artifact, dependencies, SDKs and backend before answering the [Data safety form](https://support.google.com/googleplay/android-developer/answer/10787469). Start with User IDs (provider subject and internal Hibi ID) for sign-in and account management, and user-generated content (space and list names, Shopping items, quantities and notes) for app functionality. Include membership, invitation and archive records, personal cart order, and verify what diagnostics and support actually receive. Check which Google claims are received, used, sent off-device or retained, including any email or display name, rather than inferring collection from the presence of Google sign-in. Review user-initiated sharing (including Android's invitation share sheet), transfers to Google and Azure, and whether any Play sharing exception applies. Verify purposes, required vs. optional collection, in-transit encryption, retention and deletion; do not claim “no data collected” or count all processor transfers as Play-defined sharing. Closed/open testing and production require the form; internal-testing-only is exempt under current guidance. Keep the [public privacy notice](https://hibi.calcifer.tech/privacy), the in-app link and the form consistent with the shipped release.
+- **Review access:** If private admission is enabled, a Google account alone cannot reach protected features. Before review, approve and verify a dedicated, admitted review identity with synthetic spaces and Shopping data. Supply English instructions and reusable access to all gated features in Play Console's App access only after authorization. Test the actual review build from a clean device without owner intervention, location restrictions, one-time invitations, or personal MFA. If Google sign-in cannot meet [review sign-in requirements](https://support.google.com/googleplay/android-developer/answer/15748846), stop and agree on a compliant path; do not expose owner credentials or add an authentication bypass.
+- **Deletion:** Google Play requires data-deletion answers. The first Google sign-in can create a Hibi account even with no separate sign-up button; treat that as account creation for the [account deletion requirement](https://support.google.com/googleplay/android-developer/answer/13327111). Provide a readily discoverable in-app path to initiate deletion and an accessible public web request path naming Hibi or Calcifer Studio that works without reinstalling or opening the app. Sign-out, revocation, deactivation and an unverified support address are not substitutes for deleting the account and associated data. Decide and test identity verification, session revocation, deletion of identity and personal data, treatment of shared records and archives, justified retained data and retention periods, and preventing restored backups from reviving deleted data. Make the request path and any permitted retention clear in the notice and form only after the workflow is verified. This change does not implement deletion.
+- **Signing and test tracks:** Separately approve the first AAB, [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756), and a test-track plan. Decide whether the Play-delivered app uses the owner signing key or a different app signing key, and keep the upload key distinct. A different delivered signer prevents an in-place update of the existing owner APK with the same application ID. Use the delivered app signing certificate (not the upload certificate) for the Android OAuth SHA-1 and any applicable Digital Asset Links SHA-256; verify sign-in, links and update behavior with the Play-delivered build before widening access. Decide between [internal and closed testing](https://support.google.com/googleplay/android-developer/answer/9845334) and verify the developer account's eligibility. For qualifying new personal developer accounts, [production access requires a closed test](https://support.google.com/googleplay/android-developer/answer/14151465) with at least 12 testers opted in continuously for 14 days; internal testing does not substitute for it. Do not enroll, upload, invite testers or publish under the owner APK approval.
+
+### Keep the privacy notice aligned with the release
+
+The notice describes Google-only sign-in. Coordinate any future notice update with the Android, backend and public-site rollout. The notice explains that Google handles account selection, Hibi verifies a sign-in assertion and associates the verified Google issuer and subject with an internal Hibi account (not by email), and Hibi issues its own session. Check the actual assertion/profile fields and retention, the absence of Google service permissions or Google refresh tokens, and Hibi's encrypted on-device refresh storage, server credential digests and real expiry/revocation behavior before describing them. Keep the existing shared-data, archive, hosting, backups and support disclosures unless those practices change. Verify diagnostics contents and retention with the operator before adding specifics. Do not advertise account deletion until there is a tested request and deletion workflow.
 
 ## Language and catalog updates
 
@@ -176,6 +188,10 @@ Gradle prepares isolated Redis, PostgreSQL, the real Rust issuer and API on the 
 On these disposable AVDs, the runner temporarily enables Chrome automation to suppress the password-save prompt. It refuses to overwrite an existing Chrome command line and removes only its own file at teardown. The tests still submit the issuer's real login and offline consent forms. To diagnose repeated consent separately from Shopping and space operations, add `-PhibiIntegrationConsentOnly=true`. The `offline-consent` report is not a full integration verdict.
 
 The suite checks both public catalogs and their conditional responses over the fixture HTTPS origin. It then simulates a newer publication through the disposable proxy and checks that reopening Hibi applies the new wording without reinstalling and that the wording survives a process restart. It also checks sign-in and denial, protected and shared spaces, silent restoration, and refresh coordination and recovery. Results include Android verdicts and allowlisted issuer/API observations, not browser logs, passwords, invite codes, or tokens.
+
+### Google session integration
+
+Run `./gradlew --offline :app:verifyGoogleIntegration -PhibiIntegrationSerials=emulator-5554,emulator-5562` on the pinned disposable AVDs. The task uses the real Rust API with an ephemeral signing key and a disposable PostgreSQL database, plus the real Android session client and encrypted Keystore storage. It replaces the Google chooser with synthetic assertions; it does not call Google or require an OAuth profile. The fixture CA is trusted only by the instrumentation process. Its report under `app/build/reports/hibi-google-integration/` contains phase results and allowlisted HTTP status codes, not session credentials. This suite does not replace testing the real chooser on the owner device.
 
 ## Migration from the prototype commands
 

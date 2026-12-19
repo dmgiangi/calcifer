@@ -3,6 +3,7 @@ package io.calcifer.hibi.demo
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -80,6 +81,8 @@ private fun HibiScreenContent(
         return
     }
     val colors = hibiColors()
+    val activity = LocalActivity.current
+    var privacyUnavailable by remember { mutableStateOf(false) }
     SignInPanel(colors) {
         when {
             view.pending -> {
@@ -94,13 +97,24 @@ private fun HibiScreenContent(
             view.busy -> HibiStatus(hibiText("auth.signing_in"), colors)
             else -> {
                 BodyText(hibiText("auth.tagline"), colors, align = TextAlign.Center)
-                HibiButton(hibiText("auth.sign_in"), colors, Modifier.fillMaxWidth(), variant = HibiButtonVariant.Primary) {
-                    session.startBrowser(openBrowser)
+                HibiButton(hibiSignInLabel(), colors, Modifier.fillMaxWidth(), variant = HibiButtonVariant.Primary) {
+                    startHibiSignIn(session, activity, openBrowser)
                 }
-                HibiStatus(hibiText("auth.browser_hint"), colors)
+                hibiSignInHint?.let { HibiStatus(hibiText(it), colors) }
             }
         }
-        view.message?.let { HibiStatus(hibiText(it), colors, isError = true) }
+        view.message?.let { HibiStatus(hibiAuthMessage(it), colors, isError = true) }
+        hibiPrivacyNotice()?.let { (label, url) ->
+            HibiButton(label, colors, variant = HibiButtonVariant.Quiet) {
+                privacyUnavailable = try {
+                    openBrowser(url)
+                    false
+                } catch (_: android.content.ActivityNotFoundException) {
+                    true
+                }
+            }
+        }
+        if (privacyUnavailable) HibiStatus(hibiText("auth.error.no_browser"), colors, isError = true)
     }
 }
 

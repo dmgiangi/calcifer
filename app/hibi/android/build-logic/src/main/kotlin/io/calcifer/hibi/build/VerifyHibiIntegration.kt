@@ -93,7 +93,7 @@ public abstract class HibiIntegrationService : BuildService<BuildServiceParamete
                 targets += profiles.map { TargetReport(it, scenarios) }
                 requireIntegration(profiles.map { it.avd }.distinct().size == profiles.size, "Select each pinned AVD profile only once")
                 val devices = profiles.map { IntegrationDevice(host, adbPath, it) }
-                devices.forEach(IntegrationDevice::preflight)
+                devices.forEach { it.preflight() }
                 val binaries = prepareIntegrationHost(host, root.toAbsolutePath().normalize())
                 for ((device, target) in devices.zip(targets)) {
                     if (Thread.currentThread().isInterrupted) break

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hibi_sign_in_google">Sign in with Google</string>
+    <string name="hibi_google_account_unavailable">No Google account available. Try again after adding one.</string>
+    <string name="hibi_privacy_notice">Privacy notice</string>
+</resources>

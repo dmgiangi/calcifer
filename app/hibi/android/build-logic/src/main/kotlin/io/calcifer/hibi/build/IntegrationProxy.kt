@@ -25,6 +25,11 @@ internal enum class ApiRoute(val label: String, path: String) {
     ANDROID_CATALOG("android_catalog", ANDROID_CATALOG_PATH),
     SHOPPING_CATALOG_MANIFEST("shopping_catalog_manifest", "/api/v1/shopping/catalog/manifest"),
     SHOPPING_CATALOG_OBJECT("shopping_catalog_object", "/api/v1/shopping/catalog/files/{sha256}"),
+    GOOGLE_ASSERTION("google_fixture_assertion", "/__hibi_fixture/google/assertion"),
+    GOOGLE_CHALLENGE("google_challenge", "/api/v1/auth/google/challenge"),
+    GOOGLE_SESSION("google_session", "/api/v1/auth/google/session"),
+    SESSION_REFRESH("session_refresh", "/api/v1/auth/session/refresh"),
+    SESSION_REVOKE("session_revoke", "/api/v1/auth/session/revoke"),
     ACCOUNT("account", "/api/v1/account"),
     SPACES("spaces", "/api/v1/spaces"),
     DETAIL("detail", "/api/v1/spaces/{id}"),
@@ -68,6 +73,8 @@ internal class Observations {
 }
 
 internal const val JWKS_PATH = "/oauth2/jwks"
+private const val GOOGLE_ASSERTION_PATH = "/__hibi_fixture/google/assertion"
+private const val GOOGLE_ASSERTION_LIMIT = 512
 private const val REQUEST_LIMIT = 16_384
 private const val RESPONSE_LIMIT = 262_144
 private val hopHeaders = setOf("connection", "content-length", "transfer-encoding", "keep-alive", "te",
@@ -114,10 +121,11 @@ internal class FixtureCatalogPublication(baseRevision: Long) {
 
 internal class FixtureProxy(
     tls: SSLContext,
-    private val issuer: Int,
+    private val issuer: Int?,
     private val api: Int,
     private val observations: Observations,
     port: Int = FIXTURE_PORT,
+    private val googleAssertion: ((ByteArray) -> ByteArray?)? = null,
 ) : AutoCloseable {
     private val server = HttpsServer.create(InetSocketAddress("127.0.0.1", port), 32)
     private val threads = ThreadPoolExecutor(4, 8, 15, TimeUnit.SECONDS, ArrayBlockingQueue(32), { task ->
@@ -148,6 +156,13 @@ internal class FixtureProxy(
             val uri = exchange.requestURI
             val path = uri.rawPath ?: return exchange.sendResponseHeaders(400, -1)
             if (uri.isAbsolute || !path.startsWith("/") || path.startsWith("//")) return exchange.sendResponseHeaders(400, -1)
+            if (path == GOOGLE_ASSERTION_PATH) {
+                serveGoogleAssertion(exchange, method)
+                if (method != null && exchange.responseCode >= 0) {
+                    observations.record(ApiCall(method, ApiRoute.GOOGLE_ASSERTION, exchange.responseCode))
+                }
+                return
+            }
             val route = ApiRoute.match(path)
             if (route?.publicCatalog == true && method != FixtureMethod.GET) {
                 exchange.responseHeaders.set("Allow", "GET")
@@ -168,7 +183,7 @@ internal class FixtureProxy(
                     catalogPublication?.let { return serveCatalog(exchange, it) }
                 }
             }
-            val target = if (route != null) api else issuer
+            val target = if (route != null) api else issuer ?: return exchange.sendResponseHeaders(404, -1)
             // Follow no redirects. Chrome must see original redirects and cookies from the real issuer.
             val connection = URI.create("http://127.0.0.1:$target$uri").toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
             try {
@@ -210,6 +225,27 @@ internal class FixtureProxy(
         } finally {
             exchange.close()
         }
+    }
+
+    private fun serveGoogleAssertion(exchange: HttpExchange, method: FixtureMethod?) {
+        val assertion = googleAssertion ?: return exchange.sendResponseHeaders(404, -1)
+        exchange.responseHeaders.set("Cache-Control", "no-store")
+        if (method != FixtureMethod.POST) {
+            exchange.responseHeaders.set("Allow", "POST")
+            return exchange.sendResponseHeaders(405, -1)
+        }
+        if (exchange.requestURI.rawQuery != null ||
+            listOf("Authorization", "Cookie", "Cookie2").any(exchange.requestHeaders::containsKey)) {
+            return exchange.sendResponseHeaders(400, -1)
+        }
+        val contentType = exchange.requestHeaders["Content-Type"]?.singleOrNull()?.substringBefore(';')?.trim()
+        if (!contentType.equals("application/json", ignoreCase = true)) return exchange.sendResponseHeaders(415, -1)
+        val body = exchange.requestBody.readNBytes(GOOGLE_ASSERTION_LIMIT + 1)
+        if (body.size > GOOGLE_ASSERTION_LIMIT) return exchange.sendResponseHeaders(413, -1)
+        val response = assertion(body) ?: return exchange.sendResponseHeaders(400, -1)
+        exchange.responseHeaders.set("Content-Type", "application/json")
+        exchange.sendResponseHeaders(200, response.size.toLong())
+        exchange.responseBody.write(response)
     }
 
     private fun serveCatalog(exchange: HttpExchange, publication: FixtureCatalogPublication) {

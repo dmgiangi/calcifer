@@ -182,7 +182,7 @@ class HibiSessionTest {
     }
 
     @Test fun signOutCannotBeUndoneByLateRotation() = onMain {
-        val auth = owner()
+        val auth = HibiAuth(null, transport, now::get, fakeStore, enabled = true, revocable = true)
         val reply = Gate()
         transport.renew = { step -> reply.stop(); rotated(step) }
         coroutineScope {
@@ -194,6 +194,7 @@ class HibiSessionTest {
             try {
                 auth.signOut()
                 fakeStore.cleared.await()
+                assertTrue(transport.revoked.await() == credential(0))
             } finally {
                 reply.release()
             }
@@ -203,6 +204,108 @@ class HibiSessionTest {
         assertFalse(fakeStore.unresolved)
         assertEquals(0, transport.requests.get())
         assertFalse(auth.view.signedIn)
+    }
+
+    @Test fun googleSessionPayloadOmitsAbsentCodeAndRejectsMalformedCodes() {
+        val assertion = "fixture-assertion"
+        assertEquals("{\"id_token\":\"fixture-assertion\"}", hibiGoogleSessionBody(assertion, null))
+        val activation = "0123456789abcdef".repeat(4)
+        val payload = JSONObject(hibiGoogleSessionBody(assertion, activation))
+        assertEquals(setOf("id_token", "activation_code"), payload.keys().asSequence().toSet())
+        assertTrue(payload.getString("id_token") == assertion && payload.getString("activation_code") == activation)
+        for (malformed in listOf("", activation.dropLast(1), "$activation\n", " ${activation.drop(1)}",
+            activation.uppercase(), "\uFF10${activation.drop(1)}", "g${activation.drop(1)}")) {
+            assertTrue(runCatching { hibiGoogleSessionBody(assertion, malformed) }.exceptionOrNull() is IllegalArgumentException)
+        }
+    }
+
+    @Test fun canceledOrExpiredAssertionCanBeRetriedWithoutPersistingIt() = onMain {
+        fakeStore.credential = null
+        val activation = "0123456789abcdef".repeat(4)
+        val challenges = AtomicInteger()
+        val exchanges = AtomicInteger()
+        val adapter = object : HibiAssertionTransport, HibiTransport by transport {
+            override fun challenge(): HibiChallenge {
+                challenges.incrementAndGet()
+                return HibiChallenge("fixture-nonce", 100)
+            }
+            override fun exchange(assertion: String, activationCode: String?): HibiTokens {
+                check(assertion == "fixture-assertion" && activationCode == null)
+                exchanges.incrementAndGet()
+                return rotated(1)
+            }
+        }
+        val auth = HibiAuth(null, adapter, now::get, fakeStore, enabled = true, revocable = true)
+        suspend fun finished(): HibiView {
+            while (auth.view.busy) delay(10)
+            return auth.view
+        }
+
+        val invalid = runCatching { auth.startAssertionSignIn(adapter, now::get, "invalid") { error("Unexpected chooser") } }
+        assertTrue(invalid.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(0, challenges.get())
+        auth.startAssertionSignIn(adapter, now::get, activation) {
+            throw HibiSessionFailure(HibiMessage("auth.error.canceled"))
+        }
+        assertEquals(HibiMessage("auth.error.canceled"), finished().message)
+        auth.startAssertionSignIn(adapter, now::get, activation) {
+            now.addAndGet(100)
+            "expired-assertion"
+        }
+        assertEquals(HibiMessage("auth.error.invalid_response"), finished().message)
+        assertFalse(auth.view.signedIn)
+        assertEquals(0, exchanges.get())
+        assertTrue(fakeStore.credential == null)
+
+        auth.startAssertionSignIn(adapter, now::get) { nonce ->
+            check(nonce == "fixture-nonce")
+            "fixture-assertion"
+        }
+        assertTrue(finished().signedIn)
+        assertEquals(1, exchanges.get())
+        assertTrue(fakeStore.credential == credential(1))
+    }
+
+    @Test fun activationCodeTravelsWithChooserAssertionOnlyToExchange() = onMain {
+        fakeStore.credential = null
+        val activation = "0123456789abcdef".repeat(4)
+        val adapter = object : HibiAssertionTransport, HibiTransport by transport {
+            override fun challenge() = HibiChallenge("fixture-nonce", 1_000)
+            override fun exchange(assertion: String, activationCode: String?): HibiTokens {
+                check(assertion == "fixture-assertion" && activationCode == activation)
+                return rotated(1)
+            }
+        }
+        val auth = HibiAuth(null, adapter, now::get, fakeStore, enabled = true, revocable = true)
+        auth.startAssertionSignIn(adapter, now::get, activation) { nonce ->
+            check(nonce == "fixture-nonce")
+            "fixture-assertion"
+        }
+        while (auth.view.busy) delay(10)
+        assertTrue(auth.view.signedIn)
+        assertTrue(fakeStore.credential == credential(1))
+    }
+
+    @Test fun signOutRevokesLateSignInWithoutPublishingOrSavingIt() = onMain {
+        fakeStore.credential = null
+        val auth = HibiAuth(null, transport, now::get, fakeStore, enabled = true, revocable = true)
+        val reply = Gate()
+        auth.startSignIn(assertion = { "synthetic-assertion" }, exchange = {
+            assertEquals("synthetic-assertion", it)
+            reply.stop()
+            rotated(1)
+        })
+        try {
+            reply.entered.await()
+            auth.signOut()
+            fakeStore.cleared.await()
+        } finally {
+            reply.release()
+        }
+        assertTrue(transport.revoked.await() == credential(1))
+        assertTrue(fakeStore.credential == null)
+        assertFalse(auth.view.signedIn)
+        assertEquals(0, transport.requests.get())
     }
 
     @Test fun keystoreRecordIsEncryptedBoundAndHasNoRecoverableOldTokenAfterMarking() {
@@ -450,6 +553,9 @@ class HibiSessionTest {
     }
 
     private class TestTransport : HibiTransport {
+        val revoked = CompletableDeferred<String>()
+        override fun revoke(credential: String) { check(revoked.complete(credential)) }
+
         val renewals = AtomicInteger()
         val requests = AtomicInteger()
         @Volatile var renew: (Int) -> HibiTokens = ::rotated
