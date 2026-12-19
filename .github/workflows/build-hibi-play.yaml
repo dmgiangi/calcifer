@@ -1,0 +1,107 @@
+name: Build Hibi for Google Play
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    if: github.repository == 'dmgiangi/calcifer' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: hibi-play
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Set Play version code
+        id: version
+        run: |
+          version_code=$((1000 + GITHUB_RUN_NUMBER))
+          if (( version_code > 2100000000 )); then
+            echo 'The generated version code exceeds the Google Play limit (2100000000).' >&2
+            exit 1
+          fi
+          printf 'VERSION_CODE=%s\n' "$version_code" >> "$GITHUB_ENV"
+          printf 'code=%s\n' "$version_code" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare Java and Android SDK
+        run: |
+          export JAVA_HOME="$JAVA_HOME_25_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME" >> "$GITHUB_PATH"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0'
+          fi
+      - name: Build and validate the release bundle
+        working-directory: app/hibi/android
+        run: |
+          clients="$GITHUB_WORKSPACE/clusters/calcifer-cloud/apps/hibi-shared-spaces-candidate/backend/google-public-clients.env"
+          ORG_GRADLE_PROJECT_hibiGoogleClientId=$(sed -n 's/^HIBI_GOOGLE_SERVER_CLIENT_ID=//p' "$clients")
+          if ! [[ "$ORG_GRADLE_PROJECT_hibiGoogleClientId" =~ ^[a-zA-Z0-9-]+\.apps\.googleusercontent\.com$ ]]; then
+            echo 'Missing or invalid Hibi Google Web client ID.' >&2
+            exit 1
+          fi
+          export ORG_GRADLE_PROJECT_hibiGoogleClientId
+          ./gradlew --no-daemon :app:bundleRelease -PhibiVersionCode="$VERSION_CODE"
+
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          bundletool="$RUNNER_TEMP/bundletool-1.18.3.jar"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
+            --output "$bundletool"
+          printf 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  %s\n' "$bundletool" | sha256sum --check
+          java -jar "$bundletool" validate --bundle="$bundle" >/dev/null
+          java -jar "$bundletool" dump manifest --bundle="$bundle" | python3 -c '
+          import sys
+          import xml.etree.ElementTree as ET
+
+          android = "{http://schemas.android.com/apk/res/android}"
+          manifest = ET.parse(sys.stdin).getroot()
+          application = manifest.find("application")
+          if (manifest.get("package") != "tech.calcifer.hibi"
+              or manifest.get(android + "versionCode") != sys.argv[1]
+              or application is None
+              or application.get(android + "debuggable", "false") != "false"):
+              raise SystemExit("Expected a non-debuggable tech.calcifer.hibi bundle with the requested version code.")
+          ' "$VERSION_CODE"
+      - name: Sign and verify with the Play upload key
+        env:
+          HIBI_PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.HIBI_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          HIBI_PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.HIBI_PLAY_UPLOAD_STORE_PASSWORD }}
+          HIBI_PLAY_UPLOAD_KEY_ALIAS: ${{ vars.HIBI_PLAY_UPLOAD_KEY_ALIAS }}
+        run: |
+          : "${HIBI_PLAY_UPLOAD_KEYSTORE_BASE64:?Configure HIBI_PLAY_UPLOAD_KEYSTORE_BASE64 in hibi-play.}"
+          : "${HIBI_PLAY_UPLOAD_STORE_PASSWORD:?Configure HIBI_PLAY_UPLOAD_STORE_PASSWORD in hibi-play.}"
+          : "${HIBI_PLAY_UPLOAD_KEY_ALIAS:?Configure HIBI_PLAY_UPLOAD_KEY_ALIAS in hibi-play.}"
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/hibi-play-signing.XXXXXX")
+          keystore="$signing_dir/upload.p12"
+          trap 'rm -f -- "$keystore"; rmdir -- "$signing_dir"' EXIT
+          printf '%s' "$HIBI_PLAY_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset HIBI_PLAY_UPLOAD_KEYSTORE_BASE64
+
+          owner_fingerprint=$(sed -n 's/^certificateSha256: //p' app/hibi/android/signing/owner-keystore.sops.yaml)
+          upload_fingerprint=$(keytool -exportcert -storetype PKCS12 -keystore "$keystore" \
+            -storepass:env HIBI_PLAY_UPLOAD_STORE_PASSWORD -alias "$HIBI_PLAY_UPLOAD_KEY_ALIAS" | sha256sum | cut -d ' ' -f1)
+          if ! [[ "$owner_fingerprint" =~ ^[0-9a-f]{64}$ && "$upload_fingerprint" != "$owner_fingerprint" ]]; then
+            echo 'Use a Play upload key distinct from the local Hibi signing key.' >&2
+            exit 1
+          fi
+
+          output="$RUNNER_TEMP/hibi-play-${VERSION_CODE}.aab"
+          jarsigner -storetype PKCS12 -keystore "$keystore" \
+            -storepass:env HIBI_PLAY_UPLOAD_STORE_PASSWORD -keypass:env HIBI_PLAY_UPLOAD_STORE_PASSWORD \
+            -signedjar "$output" app/hibi/android/app/build/outputs/bundle/release/app-release.aab "$HIBI_PLAY_UPLOAD_KEY_ALIAS"
+          jarsigner -verify -strict -storetype PKCS12 -keystore "$keystore" \
+            -storepass:env HIBI_PLAY_UPLOAD_STORE_PASSWORD "$output" "$HIBI_PLAY_UPLOAD_KEY_ALIAS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: hibi-play-${{ steps.version.outputs.code }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hibi-play-${{ steps.version.outputs.code }}.aab
+          if-no-files-found: error
+          retention-days: 14
