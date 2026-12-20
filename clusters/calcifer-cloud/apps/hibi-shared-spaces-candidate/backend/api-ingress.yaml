@@ -33,8 +33,20 @@ spec:
       # No fallback for auth routes, including historical account linking.
       match: >-
         Host(`api.hibi.calcifer.tech`) && PathPrefix(`/api/v1/`) && !PathPrefix(`/api/v1/auth/`)
+        && !PathPrefix(`/api/v1/account-deletion/`)
+        && !(Path(`/api/v1/account`) && (Method(`DELETE`) || Method(`OPTIONS`)))
         && (Method(`GET`) || !(Path(`/api/v1/time`) || Path(`/api/v1/i18n/android`)
         || Path(`/api/v1/shopping/catalog/manifest`) || PathPrefix(`/api/v1/shopping/catalog/files/`)))
+      services: [{name: hibi-backend-google, port: 8081}]
+    - kind: Rule
+      match: >-
+        Host(`api.hibi.calcifer.tech`) && Method(`GET`) && (Path(`/api/v1/account-deletion/web/login`)
+        || Path(`/api/v1/account-deletion/web/callback`) || Path(`/api/v1/account-deletion/web/session`))
+      observability: {accessLogs: false, tracing: false}
+      services: [{name: hibi-backend-google, port: 8081}]
+    - kind: Rule
+      match: Host(`api.hibi.calcifer.tech`) && Path(`/api/v1/account`) && (Method(`DELETE`) || Method(`OPTIONS`))
+      observability: {accessLogs: false, tracing: false}
       services: [{name: hibi-backend-google, port: 8081}]
   tls:
     secretName: hibi-api-tls

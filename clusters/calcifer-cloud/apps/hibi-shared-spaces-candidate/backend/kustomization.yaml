@@ -9,11 +9,17 @@ resources:
   - google-auth-rate-limit.yaml
 images:
   - name: ghcr.io/dmgiangi/hibi-backend
-    digest: sha256:65570dbad285b3d04ef984d6c2e4ded27081dffa5def04783312d669097de9fe
+    digest: sha256:c5a3b6f477f2e707d404d0f0bdae0f1b01e0caea0c5a8252a9541d5332b55332
 configMapGenerator:
   - name: hibi-google-clients
     namespace: hibi
     envs:
       - google-public-clients.env
+    options:
+      immutable: true
+  - name: hibi-deletion-web
+    namespace: hibi
+    literals:
+      - client-id=58614315852-7g2astujaqgkqed4gh8eevr9mp48gput.apps.googleusercontent.com
     options:
       immutable: true

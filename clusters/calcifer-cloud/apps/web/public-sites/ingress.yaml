@@ -24,7 +24,10 @@ spec:
         - name: calcifer-studio-website
           port: 8080
     - kind: Rule
-      match: Host(`hibi.calcifer.tech`) && (Path(`/`) || Path(`/privacy`) || Path(`/support`) || Path(`/site.css`))
+      match: >-
+        Host(`hibi.calcifer.tech`) && (Path(`/`) || Path(`/privacy`) || Path(`/support`) || Path(`/site.css`)
+        || ((Method(`GET`) || Method(`HEAD`)) && (Path(`/delete-account`)
+        || PathRegexp(`^/assets/delete-account-[A-Za-z0-9_-]+[.](css|js)$`))))
       priority: 1000
       services:
         - name: hibi-website

@@ -41,7 +41,14 @@ spec:
             - name: HIBI_AUTH_MODE
               value: google
             - name: HIBI_DELETION_JOURNAL_MODE
-              value: unmanaged
+              value: database-only
+            - name: HIBI_GOOGLE_DELETION_WEB_CLIENT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: hibi-deletion-web
+                  key: client-id
+            - name: HIBI_GOOGLE_DELETION_WEB_CLIENT_SECRET_FILE
+              value: /etc/hibi-deletion-web/client-secret
             - name: HIBI_GOOGLE_SIGNUP
               value: open
             - name: HIBI_GOOGLE_KEYS_PROXY
@@ -90,10 +97,19 @@ spec:
               port: http
             periodSeconds: 10
           volumeMounts:
+            - name: deletion-web
+              mountPath: /etc/hibi-deletion-web
+              readOnly: true
             - name: postgres-ca
               mountPath: /etc/hibi-postgres-ca
               readOnly: true
       volumes:
+        - name: deletion-web
+          secret:
+            secretName: hibi-deletion-web
+            items:
+              - key: client-secret
+                path: client-secret
         - name: postgres-ca
           configMap:
             name: hibi-postgres-ca

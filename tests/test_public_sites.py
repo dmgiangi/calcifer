@@ -79,7 +79,9 @@ class PublicSitesTest(unittest.TestCase):
         apex, hibi = route["routes"]
         self.assertEqual(apex["match"], "Host(`calcifer.tech`)")
         self.assertEqual(hibi["match"], "Host(`hibi.calcifer.tech`) && "
-                         "(Path(`/`) || Path(`/privacy`) || Path(`/support`) || Path(`/site.css`))")
+                         "(Path(`/`) || Path(`/privacy`) || Path(`/support`) || Path(`/site.css`) "
+                         "|| ((Method(`GET`) || Method(`HEAD`)) && (Path(`/delete-account`) "
+                         "|| PathRegexp(`^/assets/delete-account-[A-Za-z0-9_-]+[.](css|js)$`))))")
         self.assertEqual(apex["services"], [{"name": "calcifer-studio-website", "port": 8080}])
         self.assertEqual(hibi["services"], [{"name": "hibi-website", "port": 8080}])
         cert = site_resource("Certificate")
@@ -133,12 +135,11 @@ class PublicSitesTest(unittest.TestCase):
         live_config, live_envoy = proxy_config(live)
         candidate_config, candidate_envoy = proxy_config(candidate)
         self.assertEqual(live.keys() - {live_config}, candidate.keys() - {candidate_config, journal})
-        self.assertEqual({key for key in live if key != live_config and live[key] != candidate[key]},
-                         {site, api, backend_deploy, proxy, web})
-        self.assertEqual([c["name"] for c in live_envoy["static_resources"]["clusters"]], ["google_keys"])
-        clusters = candidate_envoy["static_resources"]["clusters"]
-        self.assertEqual(clusters[0], live_envoy["static_resources"]["clusters"][0])
-        self.assertEqual(len(clusters), 2)
+        differences = {key for key in live if key not in {live_config, web} and live[key] != candidate[key]}
+        self.assertEqual(differences, {backend_deploy, proxy} if live_config != candidate_config else {backend_deploy})
+        self.assertEqual(live_envoy, candidate_envoy)
+        clusters = live_envoy["static_resources"]["clusters"]
+        self.assertEqual([cluster["name"] for cluster in clusters], ["google_keys", "google_oauth_token"])
         address = clusters[1]["load_assignment"]["endpoints"][0]["lb_endpoints"][0]["endpoint"]["address"]
         self.assertEqual(address["socket_address"], {"address": "oauth2.googleapis.com", "port_value": 443})
         filters = candidate_envoy["static_resources"]["listeners"][0]["filter_chains"][0]["filters"]
@@ -164,12 +165,15 @@ class PublicSitesTest(unittest.TestCase):
         self.assertEqual(database_only.keys(), candidate.keys() - {journal})
         self.assertEqual({key for key in database_only if database_only[key] != candidate[key]},
                          {backend_deploy})
-        pod = database_only[backend_deploy]["spec"]["template"]["spec"]
-        container, = pod["containers"]
-        self.assertEqual([env for env in container["env"] if env["name"].startswith("HIBI_DELETION_JOURNAL_")],
-                         [{"name": "HIBI_DELETION_JOURNAL_MODE", "value": "database-only"}])
-        self.assertNotIn("deletion-journal-ca", {volume["name"] for volume in pod["volumes"]})
-        self.assertNotIn("deletion-journal-ca", {mount["name"] for mount in container["volumeMounts"]})
+        for overlay in (live, database_only):
+            pod = overlay[backend_deploy]["spec"]["template"]["spec"]
+            container, = pod["containers"]
+            self.assertEqual([env for env in container["env"] if env["name"].startswith("HIBI_DELETION_JOURNAL_")],
+                             [{"name": "HIBI_DELETION_JOURNAL_MODE", "value": "database-only"}])
+            self.assertNotIn("deletion-journal-ca", {volume["name"] for volume in pod["volumes"]})
+            self.assertNotIn("deletion-journal-ca", {mount["name"] for mount in container["volumeMounts"]})
+            self.assertEqual(next(volume["secret"] for volume in pod["volumes"] if volume["name"] == "deletion-web"),
+                             {"secretName": "hibi-deletion-web", "items": [{"key": "client-secret", "path": "client-secret"}]})
         for key in (site, api):
             self.assertEqual(live[key]["spec"]["tls"], candidate[key]["spec"]["tls"])
         web_routes = candidate[site]["spec"]["routes"]

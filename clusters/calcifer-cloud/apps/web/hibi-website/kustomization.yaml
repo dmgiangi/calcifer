@@ -7,7 +7,21 @@ resources:
 images:
   - name: public-site-image
     newName: ghcr.io/dmgiangi/hibi-website
-    digest: sha256:7e45d8332fd5e20a97fc51c99de7a4cb600936941c986461e6524ce09e71fb0e
+    digest: sha256:4a78af4bed49ba05c0078a72e0d65f6d6f90563e9e702ccf55b9180af8df5288
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: website
+      spec:
+        template:
+          spec:
+            containers:
+              - name: website
+                env:
+                  - name: HIBI_ACCOUNT_DELETION_PORTAL
+                    value: preview
 labels:
   - pairs:
       app.kubernetes.io/name: hibi-website
