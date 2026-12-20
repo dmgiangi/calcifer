@@ -122,12 +122,35 @@ jobs:
             echo 'Expected a non-debuggable APK without a signing certificate.' >&2
             exit 1
           fi
+      - name: Sign and verify the universal APK with the Hibi owner key
+        working-directory: app/hibi/android
+        env:
+          HIBI_OWNER_KEYSTORE_BASE64: ${{ secrets.HIBI_OWNER_KEYSTORE_BASE64 }}
+          HIBI_RELEASE_STORE_PASSWORD: ${{ secrets.HIBI_OWNER_STORE_PASSWORD }}
+        run: |
+          : "${HIBI_OWNER_KEYSTORE_BASE64:?Configure HIBI_OWNER_KEYSTORE_BASE64 in hibi-play.}"
+          : "${HIBI_RELEASE_STORE_PASSWORD:?Configure HIBI_OWNER_STORE_PASSWORD in hibi-play.}"
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/hibi-owner-signing.XXXXXX")
+          HIBI_RELEASE_KEYSTORE="$signing_dir/owner.p12"
+          trap 'rm -f -- "$HIBI_RELEASE_KEYSTORE"; rmdir -- "$signing_dir"' EXIT
+          printf '%s' "$HIBI_OWNER_KEYSTORE_BASE64" | base64 --decode > "$HIBI_RELEASE_KEYSTORE"
+          unset HIBI_OWNER_KEYSTORE_BASE64
+
+          HIBI_RELEASE_KEY_ALIAS=$(sed -n 's/^alias: //p' signing/owner-keystore.sops.yaml)
+          HIBI_RELEASE_CERT_SHA256=$(sed -n 's/^certificateSha256: //p' signing/owner-keystore.sops.yaml)
+          HIBI_RELEASE_KEY_PASSWORD="$HIBI_RELEASE_STORE_PASSWORD"
+          export HIBI_RELEASE_KEYSTORE HIBI_RELEASE_KEY_ALIAS HIBI_RELEASE_CERT_SHA256 HIBI_RELEASE_KEY_PASSWORD
+          stem="$RUNNER_TEMP/hibi-play-$VERSION_CODE"
+          ./gradlew --no-daemon :app:assembleSignedRelease -PhibiVersionCode="$VERSION_CODE" \
+            -PhibiUnsignedApk="$stem-universal-unsigned.apk"
+          mv -- app/build/outputs/apk/signed-release/hibi-release.apk "$stem-universal-owner.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.version.outputs.artifact_name }}
           path: |
             ${{ runner.temp }}/hibi-play-${{ steps.version.outputs.code }}.aab
-            ${{ runner.temp }}/hibi-play-${{ steps.version.outputs.code }}-universal-unsigned.apk
+            ${{ runner.temp }}/hibi-play-${{ steps.version.outputs.code }}-universal-owner.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -150,8 +173,8 @@ jobs:
         run: |
           stem="$RUNNER_TEMP/hibi-play/hibi-play-$VERSION_CODE"
           draft="hibi-play-v0.1.$VERSION_CODE-attempt-$GITHUB_RUN_ATTEMPT"
-          notes='Upload the signed AAB to Play Console manually. For a USB test of the same build, sign the universal APK locally with the Hibi owner key before installing it.'
+          notes='Upload the signed AAB to Play Console manually. The universal APK was signed separately with the Hibi owner key and is ready for a USB test of the same build.'
           url=$(gh release create "$draft" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --draft --title "Hibi Android 0.1.$VERSION_CODE (attempt $GITHUB_RUN_ATTEMPT)" \
-            --notes "$notes" "$stem.aab" "$stem-universal-unsigned.apk")
+            --notes "$notes" "$stem.aab" "$stem-universal-owner.apk")
           printf '[Draft release: Hibi 0.1.%s](%s)\n' "$VERSION_CODE" "$url" >> "$GITHUB_STEP_SUMMARY"
