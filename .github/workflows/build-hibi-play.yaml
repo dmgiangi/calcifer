@@ -11,6 +11,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: hibi-play
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
     defaults:
       run:
         shell: bash
@@ -24,7 +27,8 @@ jobs:
             exit 1
           fi
           printf 'VERSION_CODE=%s\n' "$version_code" >> "$GITHUB_ENV"
-          printf 'code=%s\n' "$version_code" >> "$GITHUB_OUTPUT"
+          printf 'code=%s\nartifact_name=hibi-play-%s-attempt-%s\n' \
+            "$version_code" "$version_code" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -99,9 +103,55 @@ jobs:
             -signedjar "$output" app/hibi/android/app/build/outputs/bundle/release/app-release.aab "$HIBI_PLAY_UPLOAD_KEY_ALIAS"
           jarsigner -verify -strict -storetype PKCS12 -keystore "$keystore" \
             -storepass:env HIBI_PLAY_UPLOAD_STORE_PASSWORD "$output" "$HIBI_PLAY_UPLOAD_KEY_ALIAS"
+      - name: Generate the unsigned universal APK from the signed bundle
+        run: |
+          stem="$RUNNER_TEMP/hibi-play-$VERSION_CODE"
+          empty_home=$(mktemp -d "$RUNNER_TEMP/hibi-bundletool.XXXXXX")
+          # Keep bundletool from falling back to a debug keystore.
+          HOME="$empty_home" ANDROID_SDK_HOME="$empty_home" java -Duser.home="$empty_home" \
+            -jar "$RUNNER_TEMP/bundletool-1.18.3.jar" build-apks --bundle="$stem.aab" \
+            --mode=universal --output="$stem.apks"
+          apk="$stem-universal-unsigned.apk"
+          unzip -p "$stem.apks" universal.apk > "$apk"
+
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$build_tools/zipalign" -c -P 16 4 "$apk"
+          metadata=$("$build_tools/aapt" dump badging "$apk")
+          grep -Fq "package: name='tech.calcifer.hibi' versionCode='$VERSION_CODE' " <<< "$metadata"
+          if grep -Fxq 'application-debuggable' <<< "$metadata" || "$build_tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo 'Expected a non-debuggable APK without a signing certificate.' >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: hibi-play-${{ steps.version.outputs.code }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/hibi-play-${{ steps.version.outputs.code }}.aab
+          name: ${{ steps.version.outputs.artifact_name }}
+          path: |
+            ${{ runner.temp }}/hibi-play-${{ steps.version.outputs.code }}.aab
+            ${{ runner.temp }}/hibi-play-${{ steps.version.outputs.code }}-universal-unsigned.apk
           if-no-files-found: error
           retention-days: 14
+
+  draft-release:
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.bundle.outputs.artifact_name }}
+          path: ${{ runner.temp }}/hibi-play
+      - name: Create a draft GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ needs.bundle.outputs.version_code }}
+        run: |
+          stem="$RUNNER_TEMP/hibi-play/hibi-play-$VERSION_CODE"
+          draft="hibi-play-v0.1.$VERSION_CODE-attempt-$GITHUB_RUN_ATTEMPT"
+          notes='Upload the signed AAB to Play Console manually. For a USB test of the same build, sign the universal APK locally with the Hibi owner key before installing it.'
+          url=$(gh release create "$draft" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --title "Hibi Android 0.1.$VERSION_CODE (attempt $GITHUB_RUN_ATTEMPT)" \
+            --notes "$notes" "$stem.aab" "$stem-universal-unsigned.apk")
+          printf '[Draft release: Hibi 0.1.%s](%s)\n' "$VERSION_CODE" "$url" >> "$GITHUB_STEP_SUMMARY"

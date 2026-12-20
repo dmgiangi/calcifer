@@ -109,7 +109,7 @@ For repeat runs, follow the explicit install and widget steps above on an owner-
 
 The first APK with the final ID `tech.calcifer.hibi` is a separate install from both the legacy browser app (`io.calcifer.hibi.demo.phone`) and the earlier Google Sign-In pilot (`io.calcifer.hibi`), even with the same signer. The legacy browser callback and account-linking path are retired. Local credentials, preferences and widget placements are not transferred. Later releases with `tech.calcifer.hibi` can update it in place with the same signer and a higher version code.
 
-With an authorized SOPS identity, configured Android SDK, and the documented JDK, run from `app/hibi/android/`. Set the Gradle property `hibiGoogleClientId` to the configured public Google Web client ID (not the Android client ID). The release API origin is fixed to `https://api.hibi.calcifer.tech`. Replace `16` with the intended version code. This Bash example keeps decoded material in a private temporary directory and removes it when the build exits:
+With an authorized SOPS identity, configured Android SDK, and the documented JDK, run from `app/hibi/android/`. For a local build, set `hibiGoogleClientId` to the configured public Google Web client ID (not the Android client ID). To sign an unsigned universal APK downloaded from the Play workflow instead, export `HIBI_UNSIGNED_APK=/absolute/path/to/hibi-play-1001-universal-unsigned.apk`; this signs the downloaded APK without rebuilding it or replacing its Google configuration. In either case replace `16` below with the intended APK version code (`1001` in the download example). This Bash example keeps decoded material in a private temporary directory and removes it when the build exits:
 
 ```bash
 (
@@ -130,8 +130,10 @@ env = dict(os.environ, HIBI_RELEASE_KEYSTORE=str(key), HIBI_RELEASE_KEY_ALIAS=pa
            HIBI_RELEASE_STORE_PASSWORD=payload['data']['password'],
            HIBI_RELEASE_KEY_PASSWORD=payload['data']['password'],
            HIBI_RELEASE_CERT_SHA256=payload['certificateSha256'])
-subprocess.run(['./gradlew', ':app:assembleSignedRelease',
-                f'-PhibiVersionCode={int(sys.argv[2])}'], env=env, check=True)
+args = ['./gradlew', ':app:assembleSignedRelease', f'-PhibiVersionCode={int(sys.argv[2])}']
+if apk := os.environ.get('HIBI_UNSIGNED_APK'):
+    args.append(f'-PhibiUnsignedApk={Path(apk).resolve(strict=True)}')
+subprocess.run(args, env=env, check=True)
 PY
 )
 ```
@@ -145,7 +147,8 @@ Keep using `:app:assembleSignedRelease` for local owner APKs. For Play, use the 
 1. In GitHub **Settings → Environments**, configure `hibi-play` for `master` only. Use a dedicated RSA upload key (2048 bits or more) in a password-protected PKCS#12 keystore. If Play already has an upload certificate for Hibi, use its matching upload key. Keep a secure backup and do not commit the keystore.
 2. Set the environment secrets `HIBI_PLAY_UPLOAD_KEYSTORE_BASE64` (base64 of the `.p12`) and `HIBI_PLAY_UPLOAD_STORE_PASSWORD`, and the environment variable `HIBI_PLAY_UPLOAD_KEY_ALIAS`. The workflow uses Hibi's configured public Web OAuth client ID and needs no Play Console credentials.
 3. Select **Actions → Build Hibi for Google Play → Run workflow** on `master`. No version input is needed: `versionCode` is `1000 + GITHUB_RUN_NUMBER` and `versionName` is `0.1.<versionCode>`. A retry keeps the same code; start a new run for a new Play version. The workflow does not check which codes are already in Play Console.
-4. Download `hibi-play-<versionCode>-attempt-<attempt>` and extract `hibi-play-<versionCode>.aab`. After the checks below, upload it to the intended Play test track yourself. Artifacts expire after 14 days and are downloadable by signed-in readers of this public repository; keep private tests on local APKs.
+4. Download `hibi-play-<versionCode>.aab` and `hibi-play-<versionCode>-universal-unsigned.apk` from the draft GitHub release linked in the run summary, or from the `hibi-play-<versionCode>-attempt-<attempt>` Actions artifact. Actions artifacts expire after 14 days and are downloadable by signed-in readers of this public repository; keep private tests on local APKs. The GitHub release stays a draft.
+5. For a final USB test, follow [Signed release APK](#signed-release-apk) with the downloaded universal APK and its version code. It was generated from the same signed AAB, but is unsigned until you sign it with the owner key. If the phone already has the owner-signed app, install the signed APK with `adb -s <serial> install -r <apk>` to keep its data. This tests the app code, not Play's delivery or signing. After testing, manually upload **the AAB**, not the APK, to the intended Play test track.
 
 Preparing an AAB does not authorize Play submission. Keep the public site free of Store links until a listing is actually available.
 

@@ -121,7 +121,8 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("deb
 abstract class SignHibiRelease @Inject constructor(private val execOperations: ExecOperations) : DefaultTask() {
     @get:Input abstract val googleClientConfigured: Property<Boolean>
     @get:Input abstract val expectedVersionCode: Property<Int>
-    @get:InputDirectory abstract val unsignedApks: DirectoryProperty
+    @get:Optional @get:InputDirectory abstract val unsignedApks: DirectoryProperty
+    @get:Optional @get:InputFile abstract val prebuiltApk: RegularFileProperty
     @get:InputFile abstract val apkSignerJar: RegularFileProperty
     @get:InputFile abstract val aaptExecutable: RegularFileProperty
     @get:OutputFile abstract val signedApk: RegularFileProperty
@@ -132,7 +133,9 @@ abstract class SignHibiRelease @Inject constructor(private val execOperations: E
 
     @TaskAction
     fun sign() {
-        check(googleClientConfigured.get()) { "Set hibiGoogleClientId to the public Google Web client ID for a signed release." }
+        check(prebuiltApk.isPresent || googleClientConfigured.get()) {
+            "Set hibiGoogleClientId to the public Google Web client ID for a signed release."
+        }
         fun input(name: String): String = System.getenv(name)?.takeIf { it.isNotBlank() }
             ?: error("Missing release signing input: $name")
 
@@ -143,7 +146,7 @@ abstract class SignHibiRelease @Inject constructor(private val execOperations: E
         input("HIBI_RELEASE_KEY_PASSWORD")
         val expected = input("HIBI_RELEASE_CERT_SHA256").replace(":", "").lowercase()
         check(expected.matches(Regex("[0-9a-f]{64}"))) { "HIBI_RELEASE_CERT_SHA256 must be a SHA-256 certificate fingerprint." }
-        val unsigned = unsignedApks.get().asFile.listFiles()
+        val unsigned = prebuiltApk.orNull?.asFile ?: unsignedApks.get().asFile.listFiles()
             ?.singleOrNull { it.isFile && it.name.endsWith("-unsigned.apk") }
             ?: error("Expected exactly one unsigned release APK.")
         val output = signedApk.get().asFile.toPath()
@@ -205,7 +208,12 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
         description = "Build and verify a release APK with the operator's signing identity."
         googleClientConfigured.set(hibiGoogleClientId.isNotEmpty())
         expectedVersionCode.set(variant.outputs.single().versionCode)
-        unsignedApks.set(variant.artifacts.get(SingleArtifact.APK))
+        val downloadedApk = providers.gradleProperty("hibiUnsignedApk").orNull
+        if (downloadedApk == null) {
+            unsignedApks.set(variant.artifacts.get(SingleArtifact.APK))
+        } else {
+            prebuiltApk.set(rootProject.file(downloadedApk))
+        }
         val sdk = androidComponents.sdkComponents.sdkDirectory
         apkSignerJar.set(sdk.map { it.file("build-tools/$hibiBuildToolsVersion/lib/apksigner.jar") })
         aaptExecutable.set(sdk.map { it.file("build-tools/$hibiBuildToolsVersion/aapt") })
