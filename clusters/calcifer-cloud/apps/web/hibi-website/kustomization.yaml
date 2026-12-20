@@ -7,7 +7,7 @@ resources:
 images:
   - name: public-site-image
     newName: ghcr.io/dmgiangi/hibi-website
-    digest: sha256:c4eab0f458cbaf193f82a92a54c03a21e96ff942fe30d828fdf57185bf77ee28
+    digest: sha256:63b98770ec2cbcfd3e8915b06b4b00a05f36db3dbf7476f7e6619acf22c2c7d5
 patches:
   - patch: |-
       apiVersion: apps/v1
