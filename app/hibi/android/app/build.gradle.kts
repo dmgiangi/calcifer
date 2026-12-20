@@ -1,4 +1,5 @@
 import com.android.build.api.artifact.SingleArtifact
+import io.calcifer.hibi.build.CapturePlayStoreScreenshots
 import io.calcifer.hibi.build.HibiIntegrationService
 import io.calcifer.hibi.build.RetainWidgetUpdateApkTask
 import io.calcifer.hibi.build.VerifyHibiGoogleIntegration
@@ -266,6 +267,18 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("integra
     val instrumentation = variant.androidTest ?: return@onVariants
     val testApkFile = instrumentation.artifacts.get(SingleArtifact.APK).map { it.file("app-integration-androidTest.apk") }
     val adb = sdk.map { it.file("platform-tools/adb") }
+    tasks.register<CapturePlayStoreScreenshots>("capturePlayStoreScreenshots") {
+        group = "verification"
+        description = "Stage bilingual Play Store screenshots from the offline Hibi fixture."
+        serial.set(providers.gradleProperty("hibiEmulatorSerial").orElse(""))
+        avdName.set(providers.gradleProperty("hibiAvdProfile").orElse(""))
+        adbExecutable.set(adb)
+        aaptExecutable.set(aapt)
+        apksignerExecutable.set(apksigner)
+        appApk.set(appApkFile)
+        testApk.set(testApkFile)
+        candidates.set(layout.buildDirectory.dir("outputs/play-store-screenshots"))
+    }
     val service = gradle.sharedServices.registerIfAbsent("hibiIntegration", HibiIntegrationService::class.java) {
         maxParallelUsages.set(1)
     }

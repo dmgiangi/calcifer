@@ -20,7 +20,7 @@ kotlin.compilerOptions {
     freeCompilerArgs.add("-Xskip-metadata-version-check")
 }
 
-val hostChecks = listOf("HibiIntegrationSelfTest", "WidgetVerificationHostTest").map { test ->
+val hostChecks = listOf("HibiIntegrationSelfTest", "WidgetVerificationHostTest", "PlayStoreCaptureHostTest").map { test ->
     tasks.register<JavaExec>("run$test") {
         classpath = sourceSets.test.get().runtimeClasspath
         mainClass.set("io.calcifer.hibi.build.$test")

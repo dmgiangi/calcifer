@@ -181,6 +181,20 @@ internal class WidgetDevice(
         }
     }
 
+    fun preflightPlayCapture() {
+        preflight()
+        check(shell("dumpsys", "SurfaceFlinger").lineSequence().any { it.startsWith("GLES:") && "SwiftShader" in it }) {
+            "Boot the disposable AVD with -gpu swiftshader"
+        }
+        check(shell("cmd", "overlay", "lookup", "android", "android:integer/config_navBarInteractionMode") == "2") {
+            "Use gesture navigation on the disposable AVD for Play capture"
+        }
+        val packages = shell("pm", "list", "packages", "--user", "0", WIDGET_APP).lineSequence().toSet()
+        check("package:$WIDGET_APP" !in packages && "package:$WIDGET_TEST_APP" !in packages) {
+            "Use a clean disposable AVD without the Hibi integration and instrumentation APKs installed"
+        }
+    }
+
     fun prepareOffline() {
         shell("cmd", "connectivity", "airplane-mode", "enable")
         shell("svc", "wifi", "disable")
@@ -228,13 +242,15 @@ internal class WidgetDevice(
         }
     }
 
-    fun installFresh(apk: File, metadata: WidgetApk, testApk: File) {
-        uninstallIfPresent(WIDGET_TEST_APP)
-        uninstallIfPresent(WIDGET_APP)
-        check(shell("pm", "clear", "--user", "0", WIDGET_LAUNCHER) == "Success") {
-            "Could not reset the launcher on the disposable AVD"
+    fun installFresh(apk: File, metadata: WidgetApk, testApk: File, resetLauncher: Boolean = true) {
+        if (resetLauncher) {
+            uninstallIfPresent(WIDGET_TEST_APP)
+            uninstallIfPresent(WIDGET_APP)
+            check(shell("pm", "clear", "--user", "0", WIDGET_LAUNCHER) == "Success") {
+                "Could not reset the launcher on the disposable AVD"
+            }
+            shell("input", "keyevent", "KEYCODE_HOME")
         }
-        shell("input", "keyevent", "KEYCODE_HOME")
         installAttempted = true
         install(apk)
         install(testApk)
@@ -252,9 +268,9 @@ internal class WidgetDevice(
         check(version(WIDGET_APP) == current.versionCode) { "Package update did not install the higher version code" }
     }
 
-    fun instrument(test: WidgetTest): WidgetCommandResult = run("instrument ${test.simpleClass}",
+    fun instrument(test: WidgetTest, vararg args: String): WidgetCommandResult = run("instrument ${test.simpleClass}",
         "shell", "am", "instrument", "--user", "0", "-w", "-r", "-e", "hibiWidgetLocale", locale.tag,
-        "-e", "class", "$TEST_NAMESPACE.${test.simpleClass}#${test.method}",
+        *args, "-e", "class", "$TEST_NAMESPACE.${test.simpleClass}#${test.method}",
         "$WIDGET_TEST_APP/$WIDGET_RUNNER", timeout = 120)
 
     fun screenshot(surface: String): ByteArray = run("read $surface crop", "exec-out", "run-as", WIDGET_APP,
