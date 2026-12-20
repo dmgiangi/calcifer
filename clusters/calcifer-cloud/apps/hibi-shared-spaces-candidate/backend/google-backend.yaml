@@ -4,7 +4,7 @@ metadata:
   name: hibi-backend-google
   namespace: hibi
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate
   selector:
