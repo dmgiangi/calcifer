@@ -62,6 +62,15 @@ async function serve(request, response, state) {
   return response.writeHead(404).end();
 }
 
+async function checkDeniedSignIn(page, context) {
+  const status = page.getByRole('status');
+  await status.getByText('Non siamo riusciti ad accedere a un account Hibi attivo.').waitFor();
+  await status.getByText('Se hai già cancellato il tuo account Hibi, non devi fare altro.', { exact: false }).waitFor();
+  await page.getByRole('link', { name: 'Accedi con Google', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Cancella account', exact: true }).count(), 0);
+  assert.equal((await context.cookies(api)).some(cookie => cookie.name === grantCookie), false);
+}
+
 async function check(browser, profile, scenario, state) {
   const context = await browser.newContext({
     ...(profile === 'mobile' ? devices['Pixel 7'] : { viewport: { width: 1440, height: 900 } }),
@@ -81,9 +90,7 @@ async function check(browser, profile, scenario, state) {
     await entry.focus();
     await entry.press('Enter');
     if (scenario === 'unbound') {
-      await page.getByText('Non è stato possibile verificare un account Hibi.', { exact: false }).waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Cancella account', exact: true }).count(), 0);
-      assert.equal((await context.cookies(api)).some(cookie => cookie.name === grantCookie), false);
+      await checkDeniedSignIn(page, context);
       assert.equal(state.deletionRequests, 0);
       return;
     }
@@ -128,6 +135,13 @@ async function check(browser, profile, scenario, state) {
     assert.equal(await deletion.count(), 0);
     assert.equal(state.deletionRequests, 1, 'confirmation must send one DELETE');
     assert.equal(page.url(), account);
+    if (scenario === 'success') {
+      stage = 'sign in again after deletion';
+      await page.goto(site, { waitUntil: 'domcontentloaded' });
+      await page.getByRole('link', { name: 'Accedi', exact: true }).click();
+      await checkDeniedSignIn(page, context);
+      assert.equal(state.deletionRequests, 1, 'signing in again must not send another DELETE');
+    }
   } catch (error) {
     const detail = error.code === 'ERR_ASSERTION' ? `: ${error.message}` : '';
     throw new Error(`${profile}/${scenario}: ${stage}: ${error.name}${detail}`);

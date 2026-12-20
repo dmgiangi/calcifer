@@ -52,7 +52,10 @@ function Account() {
   return <>
     <div role="status" aria-atomic="true">
       {messages[phase] && <p>{messages[phase]}</p>}
-      {phase === 'signed-out' && loginFailed && <p>Non è stato possibile verificare un account Hibi. Accedi con l’account Google che usi in Hibi.</p>}
+      {phase === 'signed-out' && loginFailed && <>
+        <p>Non siamo riusciti ad accedere a un account Hibi attivo.</p>
+        <p>Se hai già cancellato il tuo account Hibi, non devi fare altro. Altrimenti, riprova con l’account Google che usi in Hibi.</p>
+      </>}
     </div>
     {phase === 'signed-out' && !loginFailed && <p>Accedi con lo stesso account Google che usi in Hibi per cancellare il tuo account Hibi. Non serve installare l’app.</p>}
     {(phase === 'signed-out' || phase === 'expired' || phase === 'unavailable') &&
