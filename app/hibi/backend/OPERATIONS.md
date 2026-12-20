@@ -21,6 +21,10 @@ Hibi is hosted **only on `calcifer-cloud`**. The API origin is `https://api.hibi
 
 ## Account deletion: enablement and recovery
 
+### Cloud rollout without deletion
+
+Production can run schema 12 with `HIBI_DELETION_JOURNAL_MODE=unmanaged` while deletion has never been enabled. This updates the backend without provisioning a journal: `DELETE /api/v1/account`, the web OAuth routes and last-member space purging remain disabled. Do not advertise the portal or submit its URL to Play Console. After migration, the schema-9 image is not a rollback target. Enable deletion separately only after provisioning the journal, verifying an enrolled backup, and testing the approved Google OAuth rollout; never use `unmanaged` on a restore after enrollment.
+
 ### Prepare the independent journal
 
 - Provision a restricted PostgreSQL service with encrypted storage and durable WAL **separate from the application PostgreSQL and its restore set**. Do not restore the journal when restoring Hibi. Keep the journal and its recovery copies available through the entire supported Hibi restore window. Provisioning and changing secrets or production workloads require separate approval.

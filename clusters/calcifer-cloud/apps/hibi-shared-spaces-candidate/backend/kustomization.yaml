@@ -9,8 +9,7 @@ resources:
   - google-auth-rate-limit.yaml
 images:
   - name: ghcr.io/dmgiangi/hibi-backend
-    # Keep the verified Google backend pinned on schema 9.
-    digest: sha256:b2909faca55059b54760b6280fab80cbc589bda4a7e9d71d5d210c3a19ac4eba
+    digest: sha256:65570dbad285b3d04ef984d6c2e4ded27081dffa5def04783312d669097de9fe
 configMapGenerator:
   - name: hibi-google-clients
     namespace: hibi

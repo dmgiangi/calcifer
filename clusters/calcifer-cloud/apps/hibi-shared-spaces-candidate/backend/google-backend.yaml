@@ -4,7 +4,7 @@ metadata:
   name: hibi-backend-google
   namespace: hibi
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -40,6 +40,8 @@ spec:
               value: '0.0.0.0'
             - name: HIBI_AUTH_MODE
               value: google
+            - name: HIBI_DELETION_JOURNAL_MODE
+              value: unmanaged
             - name: HIBI_GOOGLE_SIGNUP
               value: open
             - name: HIBI_GOOGLE_KEYS_PROXY
