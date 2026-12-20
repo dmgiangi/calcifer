@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Allow Hibi users to permanently close their own Hibi account from Android or the public website while protecting remaining members' shared Shopping data and preventing deleted accounts from returning after recovery.
+Allow Hibi users to close their own Hibi account from Android or the public website while protecting remaining members' shared Shopping data and stating what happens after a backup restore.
 
 ## ADDED Requirements
 
@@ -35,9 +35,9 @@ A confirmed deletion SHALL remove all sign-in bindings and corresponding account
 - **WHEN** the server reports failure or the client cannot determine whether deletion completed
 - **THEN** the client SHALL NOT claim deletion succeeded, SHALL explain how to retry safely or reach support, and SHALL NOT submit deletion automatically again
 
-### Requirement: Recovering Hibi does not restore deleted identities
+### Requirement: Journal-managed recovery does not restore deleted identities
 
-Hibi SHALL keep the minimum deletion records needed to reconcile retained backups separately from the database snapshots. A restore SHALL reconcile and verify the deletion records, including requests with a durable confirmed intent, before public service is reopened. Reconciliation SHALL remove obsolete bindings and credentials and reapply applicable data cleanup to the restored state without touching a later account for the same user. It SHALL also reapply deletion of spaces and all child data when the last active membership ended, including by voluntary leave, without touching a later space with the same name. If required records are missing, unreadable, or cannot be verified, the restored stack SHALL NOT serve public traffic. Backup copies and reconciliation records SHALL have documented retention windows and limited access.
+In `required` mode, Hibi SHALL keep the minimum deletion records needed to reconcile retained backups separately from the database snapshots. A restore SHALL reconcile and verify the deletion records, including requests with a durable confirmed intent, before public service is reopened. Reconciliation SHALL remove obsolete bindings and credentials and reapply applicable data cleanup to the restored state without touching a later account for the same user. It SHALL also reapply deletion of spaces and all child data when the last active membership ended, including by voluntary leave, without touching a later space with the same name. If required records are missing, unreadable, or cannot be verified, the restored stack SHALL NOT serve public traffic. Backup copies and reconciliation records SHALL have documented retention windows and limited access.
 
 #### Scenario: Recovery uses a snapshot from before a deletion
 - **WHEN** an operator restores a snapshot containing the deleted account's identity, sessions and associated data
@@ -51,6 +51,19 @@ Hibi SHALL keep the minimum deletion records needed to reconcile retained backup
 #### Scenario: Recovery cannot establish coverage
 - **WHEN** the restoration cannot verify the required deletion records for the selected snapshot
 - **THEN** Hibi SHALL keep the restored service closed to public traffic
+
+### Requirement: Database-only deletion commits without an independent journal
+
+An operator MAY explicitly set `HIBI_DELETION_JOURNAL_MODE=database-only` on an unenrolled Google backend. Android and the configured website SHALL use the same authenticated, atomic deletion operation; no independent intent or checkpoint SHALL be written. Last-member space purging SHALL remain active. Unmanaged mode SHALL still disable these operations. Neither mode SHALL bypass required recovery for a journal-enrolled installation. The public privacy notice SHALL state that a disaster restore can bring back accounts and related data deleted after the restored snapshot and that such deletions are not automatically reapplied.
+
+#### Scenario: A deletion is confirmed without a journal
+- **WHEN** a verified requester confirms deletion in `database-only` mode
+- **THEN** the backend SHALL report success only after the active PostgreSQL transaction commits, with the same cleanup and revocation rules as journal-managed deletion
+
+#### Scenario: Disaster recovery uses an older unenrolled snapshot
+- **WHEN** a `database-only` installation recovers from a snapshot taken before deletion
+- **THEN** data deleted after the snapshot MAY reappear without automatic reconciliation
+- **AND** operators SHALL keep restoration isolated until restored sessions, deletion grants and pending authentication challenges have been invalidated and reopening is approved
 
 ### Requirement: Android confirms account deletion without leaving Hibi
 

@@ -123,18 +123,18 @@ async fn leave(
     if ended.rows_affected() == 0 {
         return Err(ApiError::SpaceNotFound);
     }
-    if let Some(journal) = api.deletion.as_deref() {
+    if let Some(policy) = &api.deletion {
         if deletion::purge_if_orphan(&mut tx, space).await? {
-            deletion::commit(
-                tx,
-                journal,
-                deletion::Plan {
-                    account: None,
-                    admissions: Vec::new(),
-                    spaces: vec![space],
-                },
-            )
-            .await?;
+            policy
+                .commit(
+                    tx,
+                    deletion::Plan {
+                        account: None,
+                        admissions: Vec::new(),
+                        spaces: vec![space],
+                    },
+                )
+                .await?;
         } else {
             tx.commit().await?;
         }

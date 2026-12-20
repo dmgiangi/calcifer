@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use sqlx::{PgConnection, PgExecutor, Postgres, Transaction, types::Uuid};
-use std::{future::Future, pin::Pin};
+use std::{future::Future, pin::Pin, sync::Arc};
 
 #[derive(sqlx::FromRow)]
 pub(crate) struct Plan {
@@ -28,17 +28,28 @@ pub(crate) trait Journal: Send + Sync {
     fn complete(&self, operation: Uuid) -> JournalResult<'_>;
 }
 
-pub(super) async fn commit(
-    mut tx: Transaction<'_, Postgres>,
-    journal: &dyn Journal,
-    plan: Plan,
-) -> Result<(), ApiError> {
-    let operation: Uuid = sqlx::query_scalar("SELECT gen_random_uuid()")
-        .fetch_one(&mut *tx)
-        .await?;
-    journal.record(&mut tx, operation, &plan).await?;
-    tx.commit().await?;
-    journal.complete(operation).await
+#[derive(Clone)]
+pub(crate) enum CommitPolicy {
+    DatabaseOnly,
+    Journal(Arc<dyn Journal>),
+}
+
+impl CommitPolicy {
+    pub(super) async fn commit(
+        &self,
+        mut tx: Transaction<'_, Postgres>,
+        plan: Plan,
+    ) -> Result<(), ApiError> {
+        if let Self::Journal(journal) = self {
+            let operation: Uuid = sqlx::query_scalar("SELECT gen_random_uuid()")
+                .fetch_one(&mut *tx)
+                .await?;
+            journal.record(&mut tx, operation, &plan).await?;
+            tx.commit().await?;
+            return journal.complete(operation).await;
+        }
+        Ok(tx.commit().await?)
+    }
 }
 
 pub(super) async fn delete(
@@ -107,10 +118,7 @@ async fn delete_account(
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<StatusCode, ApiError> {
-    let journal = api
-        .deletion
-        .as_deref()
-        .ok_or(ApiError::DeletionUnavailable)?;
+    let policy = api.deletion.as_ref().ok_or(ApiError::DeletionUnavailable)?;
     let credential = if headers.contains_key(header::AUTHORIZATION) {
         Credential::Android(crate::bearer(headers).ok_or(ApiError::Unauthorized)?)
     } else {
@@ -134,16 +142,16 @@ async fn delete_account(
         return Err(ApiError::Unauthorized);
     }
     let spaces = retire_account(&mut tx, account, true).await?;
-    commit(
-        tx,
-        journal,
-        Plan {
-            account: Some(account),
-            admissions,
-            spaces,
-        },
-    )
-    .await?;
+    policy
+        .commit(
+            tx,
+            Plan {
+                account: Some(account),
+                admissions,
+                spaces,
+            },
+        )
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

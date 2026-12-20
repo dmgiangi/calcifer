@@ -115,6 +115,7 @@ class PublicSitesTest(unittest.TestCase):
 
         live = resources(WEB) | resources(backend)
         candidate = resources(preview)
+        database_only = resources(backend.parent / "account-deletion-database-only-preview")
         site = ("IngressRoute", "web", "public-sites")
         api = ("IngressRoute", "hibi", "hibi-api")
         backend_deploy = ("Deployment", "hibi", "hibi-backend-google")
@@ -160,6 +161,15 @@ class PublicSitesTest(unittest.TestCase):
             candidate_container = candidate[key]["spec"]["template"]["spec"]["containers"][0]
             self.assertIn(expected, candidate_container["env"])
             self.assertEqual(live_container["image"], candidate_container["image"])
+        self.assertEqual(database_only.keys(), candidate.keys() - {journal})
+        self.assertEqual({key for key in database_only if database_only[key] != candidate[key]},
+                         {backend_deploy})
+        pod = database_only[backend_deploy]["spec"]["template"]["spec"]
+        container, = pod["containers"]
+        self.assertEqual([env for env in container["env"] if env["name"].startswith("HIBI_DELETION_JOURNAL_")],
+                         [{"name": "HIBI_DELETION_JOURNAL_MODE", "value": "database-only"}])
+        self.assertNotIn("deletion-journal-ca", {volume["name"] for volume in pod["volumes"]})
+        self.assertNotIn("deletion-journal-ca", {mount["name"] for mount in container["volumeMounts"]})
         for key in (site, api):
             self.assertEqual(live[key]["spec"]["tls"], candidate[key]["spec"]["tls"])
         web_routes = candidate[site]["spec"]["routes"]

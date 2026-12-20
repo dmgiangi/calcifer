@@ -146,10 +146,10 @@ expect_fenced() {
   fenced_container=
 }
 # The database has no enrollment checkpoint, as in a pre-enrollment backup.
-expect_fenced 'HIBI_DELETION_JOURNAL_MODE must be required or unmanaged'
+expect_fenced 'HIBI_DELETION_JOURNAL_MODE must be required, database-only or unmanaged'
 expect_fenced 'missing deletion journal configuration' --env HIBI_DELETION_JOURNAL_MODE=required
 
-google_container=$(create_google --env HIBI_PORT=8082 --env HIBI_DELETION_JOURNAL_MODE=unmanaged)
+google_container=$(create_google --env HIBI_PORT=8082 --env HIBI_DELETION_JOURNAL_MODE=database-only)
 "${docker_local[@]}" start "$google_container" >/dev/null
 canonical=$("${docker_local[@]}" port "$database" 8082/tcp)
 [[ "$canonical" =~ ^127\.0\.0\.1:[0-9]+$ ]]
@@ -193,6 +193,9 @@ for path in ('/api/v1/auth/google/link/challenge', '/api/v1/auth/google/link'):
     assert request(google, path, 'POST')[0] == 404, 'Legacy linking exposed by Google process'
 for address in (legacy, google):
     assert request(address, '/api/v1/spaces')[0] == 401, 'Protected route accepted an unauthenticated request'
+assert request(legacy, '/api/v1/account', 'DELETE')[0] == 405, 'Legacy process enabled deletion'
+assert request(google, '/api/v1/account', 'DELETE')[0] == 401, 'Database-only deletion did not require a session'
+assert request(google, '/api/v1/account-deletion/web/session')[0] == 404, 'Web deletion exposed without OAuth configuration'
 for path in ('/api/v1/i18n/android?locale=en', '/api/v1/shopping/catalog/manifest?schemaVersion=1'):
     old_status, old_headers, _ = request(legacy, path)
     new_status, new_headers, _ = request(google, path)
@@ -212,4 +215,9 @@ expected_migrations=$(
 [[ -n "$expected_migrations" && "$migrated" == "$expected_migrations" ]] || {
   echo 'Hibi services started without the expected migration ledger.' >&2; exit 1;
 }
-echo 'Smoke passed: legacy and Google modes share the expected schema, Google challenges stay on their target, legacy linking is absent, and public catalogs match.'
+"${docker_local[@]}" exec "$database" psql -Xq -U postgres -d postgres -v ON_ERROR_STOP=1 -c \
+  'INSERT INTO hibi_deletion_checkpoint (journal_id, applied) VALUES (gen_random_uuid(), 0)'
+for mode in unmanaged database-only; do
+  expect_fenced 'missing deletion journal configuration' --env "HIBI_DELETION_JOURNAL_MODE=$mode"
+done
+echo 'Smoke passed: expected migrations, Google routing, database-only deletion, journal enrollment fence and matching public catalogs.'

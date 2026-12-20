@@ -64,9 +64,9 @@ function Privacy({ portal }: Portal) {
     <p>Ordinary shopping item removal archives the item for restricted operator access rather than erasing it. Those archives have no scheduled purge.</p>
     {portal && <>
     <h2>Account deletion</h2>
-    <p>When Hibi confirms an account deletion, it removes sign-in links and personal cart order, ends memberships, revokes Hibi sessions and pending invitations you issued, and removes archived items you authored. It does not delete your Google account.</p>
+    <p>When Hibi confirms an account deletion, it removes sign-in links and personal cart order from its active database, ends memberships, revokes Hibi sessions and pending invitations you issued, and removes archived items you authored. It does not delete your Google account.</p>
     <p>A space with no active members is deleted with its lists and archives. If other members remain, shared lists keep verified catalog names and structured quantities. Attributable free-text names, quantities and notes are removed. Shared history can keep an internal account reference while it is needed; that reference cannot sign in or identify a profile. Hibi cannot reliably identify who wrote older unattributed text or shared space and cart names. Contact support about personal information in those records.</p>
-    <p>The seven daily database snapshots may temporarily contain deleted data until they expire. Before a restored database serves users, deletion records must be applied to prevent deleted data from returning.</p>
+    <p>The seven daily database snapshots may contain deleted data until they expire. If Hibi must recover from serious data loss using a backup taken before your deletion, your Hibi account or related data may reappear. Deletions made after that backup are not automatically reapplied. If this happens, you can request deletion again or contact support.</p>
     </>}
     <h2>Support and privacy requests</h2>
     <p>For questions or requests about your data, email Calcifer Studio at <a href="mailto:dem.gianluigi@gmail.com">dem.gianluigi@gmail.com</a>. This mailbox is hosted by Gmail. The operator uses the information you send to respond to your request. Do not include passwords, sign-in links, or invitation codes.</p>

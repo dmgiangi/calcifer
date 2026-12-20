@@ -6,7 +6,7 @@ Hibi users need a way to permanently delete their account and associated persona
 
 ## What Changes
 
-- Add one backend operation for account deletion. Verify the requester, sever sign-in bindings, revoke all Hibi sessions and pending invitations issued by the account, end its memberships and remove account-specific data. Keep only the historical references and shared non-personal content that are still needed. Make restore from backups respect completed deletions.
+- Add one backend operation for account deletion. Verify the requester, sever sign-in bindings, revoke all Hibi sessions and pending invitations issued by the account, end its memberships and remove account-specific data. Keep only the historical references and shared non-personal content that are still needed. Support both journal-managed recovery that reapplies deletions and an explicit database-only rollout that accepts their possible reappearance after a disaster restore.
 - Permanently delete a space and all its child data when the last membership ends, whether through voluntary departure or account deletion. Do not treat deletion of an account as a blanket cleanup of unrelated spaces.
 - Add **Elimina account** as the fourth action on Android's Account wheel, after Theme, Language and Sign out. Confirm and show the result in the app, without opening a browser.
 - Convert `app/hibi/website` to React, TypeScript and Vite, retaining the public Hibi visual style and existing public pages. Add an **Accedi** entry and a direct `/delete-account` page that verifies the existing Hibi account with Google, does not register accounts, and shows only **Cancella account** as the signed-in account action. Ask for explicit confirmation before deleting.
@@ -16,7 +16,7 @@ Hibi users need a way to permanently delete their account and associated persona
 
 ### New Capabilities
 
-- `hibi-account-deletion`: Shared deletion lifecycle, Android and web confirmation flows, and recovery that does not resurrect deleted accounts.
+- `hibi-account-deletion`: Shared deletion lifecycle, Android and web confirmation flows, and recovery behavior for both journal-managed and database-only deletion.
 
 ### Modified Capabilities
 

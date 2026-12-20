@@ -393,21 +393,39 @@ fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeletionMode {
+    Required,
+    DatabaseOnly,
+    Unmanaged,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let database_url = env::var("HIBI_DATABASE_URL").map_err(|_| "missing HIBI_DATABASE_URL")?;
-    let journal_required = match env::var("HIBI_DELETION_JOURNAL_MODE").as_deref() {
-        Ok("required") => true,
-        Ok("unmanaged") => false,
-        _ => return Err("HIBI_DELETION_JOURNAL_MODE must be required or unmanaged".into()),
+    let mode = match env::var("HIBI_DELETION_JOURNAL_MODE").as_deref() {
+        Ok("required") => DeletionMode::Required,
+        Ok("database-only") => DeletionMode::DatabaseOnly,
+        Ok("unmanaged") => DeletionMode::Unmanaged,
+        _ => {
+            return Err(
+                "HIBI_DELETION_JOURNAL_MODE must be required, database-only or unmanaged".into(),
+            );
+        }
     };
     let journal = deletion_journal::Store::from_env().await?;
-    if journal_required && journal.is_none() {
-        return Err("missing deletion journal configuration".into());
-    }
-    if !journal_required && journal.is_some() {
-        return Err("unmanaged mode does not allow a deletion journal".into());
+    match (mode, &journal) {
+        (DeletionMode::Required, None) => {
+            return Err("missing deletion journal configuration".into());
+        }
+        (DeletionMode::DatabaseOnly, Some(_)) => {
+            return Err("database-only mode does not allow a deletion journal".into());
+        }
+        (DeletionMode::Unmanaged, Some(_)) => {
+            return Err("unmanaged mode does not allow a deletion journal".into());
+        }
+        _ => (),
     }
     match args.as_slice() {
         [] => (),
@@ -430,6 +448,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Mount a trusted public statement list; read it only at startup.
     let assetlinks = load_assetlinks(env::var_os("HIBI_ASSETLINKS_FILE").as_deref())?;
     let auth = auth_mode()?;
+    if mode == DeletionMode::DatabaseOnly && !matches!(&auth, AuthMode::Google { .. }) {
+        return Err("database-only deletion requires Google authentication".into());
+    }
     let bind = bind_addr(env::var_os("HIBI_BIND_ADDR").as_deref())?;
     // No HTTP listener is opened until PostgreSQL is reachable and its schema is ready.
     let pool = match &auth {
@@ -447,13 +468,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         journal.verify(&pool).await?;
     } else if deletion_journal::managed(&pool).await?
-        || matches!(
-            &auth,
-            AuthMode::Google {
-                deletion_web: Some(_),
-                ..
-            }
-        )
+        || (mode == DeletionMode::Unmanaged
+            && matches!(
+                &auth,
+                AuthMode::Google {
+                    deletion_web: Some(_),
+                    ..
+                }
+            ))
     {
         return Err("missing deletion journal configuration".into());
     }
@@ -472,7 +494,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .await?;
         let journal = Arc::new(deletion_journal::Store::fixture(ledger, id));
         journal.reconcile(&pool, 0).await?;
-        Some(journal)
+        Some(api::deletion::CommitPolicy::Journal(journal))
     } else {
         None
     };
@@ -498,8 +520,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             open_signup,
         } => {
             google_keys::start(verifier.clone(), keys)?;
+            let deletion = match mode {
+                DeletionMode::Required => {
+                    journal.map(|store| api::deletion::CommitPolicy::Journal(Arc::new(store)))
+                }
+                DeletionMode::DatabaseOnly => Some(api::deletion::CommitPolicy::DatabaseOnly),
+                DeletionMode::Unmanaged => None,
+            };
             let app = public_app(assetlinks)
-                .merge(api::google_router(pool.clone(), journal.map(Arc::new)))
+                .merge(api::google_router(pool.clone(), deletion))
                 .merge(google_sessions::router_with_signup(
                     pool.clone(),
                     verifier.clone(),

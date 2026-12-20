@@ -20,7 +20,7 @@ mod spaces;
 struct Api {
     legacy: Option<Arc<dyn LoginIdentityProvider>>,
     pool: PgPool,
-    deletion: Option<Arc<dyn deletion::Journal>>,
+    deletion: Option<deletion::CommitPolicy>,
 }
 
 pub(super) fn router(identity: Arc<dyn LoginIdentityProvider>, pool: PgPool) -> Router {
@@ -32,21 +32,14 @@ pub(crate) fn session_router(pool: PgPool) -> Router {
     resource_router(None, pool, None)
 }
 
-pub(super) fn google_router(
-    pool: PgPool,
-    journal: Option<Arc<crate::deletion_journal::Store>>,
-) -> Router {
-    resource_router(
-        None,
-        pool,
-        journal.map(|journal| -> Arc<dyn deletion::Journal> { journal }),
-    )
+pub(super) fn google_router(pool: PgPool, deletion: Option<deletion::CommitPolicy>) -> Router {
+    resource_router(None, pool, deletion)
 }
 
 fn resource_router(
     legacy: Option<Arc<dyn LoginIdentityProvider>>,
     pool: PgPool,
-    deletion: Option<Arc<dyn deletion::Journal>>,
+    deletion: Option<deletion::CommitPolicy>,
 ) -> Router {
     let mut resources = Router::new();
     if legacy.is_none() {

@@ -1,5 +1,4 @@
 use super::*;
-use crate::{database, deletion_journal::Store};
 use axum::Json;
 use std::process::Command;
 
@@ -7,27 +6,9 @@ use std::process::Command;
 #[ignore = "disposable browser rehearsal"]
 async fn desktop_and_mobile_deletion_against_browser_fixture() {
     let pool = fixture_pool("browser_acceptance", "CREATE SCHEMA browser_acceptance").await;
-    let ledger = database::open(
-        std::env::var("HIBI_TEST_DATABASE_URL")
-            .unwrap()
-            .parse()
-            .unwrap(),
-    )
-    .await
-    .unwrap();
-    sqlx::raw_sql(include_str!("../../../../../deletion-journal.sql"))
-        .execute(&ledger)
-        .await
-        .unwrap();
-    let id = sqlx::query_scalar("SELECT journal_id FROM hibi_deletion_journal.state")
-        .fetch_one(&ledger)
-        .await
-        .unwrap();
-    let journal = Arc::new(Store::fixture(ledger, id));
-    journal.reconcile(&pool, 0).await.unwrap();
     let (google, signer) = google_key();
     let (config, exchanges) = web_config(&google);
-    let router = crate::api::google_router(pool.clone(), Some(journal))
+    let router = crate::api::google_router(pool.clone(), Some(CommitPolicy::DatabaseOnly))
         .merge(google_sessions::router_with_signup(
             pool.clone(),
             google.clone(),

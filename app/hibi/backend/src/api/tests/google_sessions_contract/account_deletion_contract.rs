@@ -3,7 +3,7 @@ use super::*;
 mod browser_acceptance;
 mod recovery;
 
-use crate::api::deletion::{Journal, JournalResult, Plan};
+use crate::api::deletion::{CommitPolicy, Journal, JournalResult, Plan};
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
@@ -58,7 +58,7 @@ fn fixture(pool: &PgPool, signup: bool) -> (Router, EncodingKey, Arc<FixtureJour
     let (google, signer) = google_key();
     let (config, exchanges) = web_config(&google);
     let journal = Arc::new(FixtureJournal::default());
-    let router = resource_router(None, pool.clone(), Some(journal.clone()))
+    let router = google_router(pool.clone(), Some(CommitPolicy::Journal(journal.clone())))
         .merge(google_sessions::router_with_signup(
             pool.clone(),
             google.clone(),
@@ -287,6 +287,115 @@ async fn populate_space(
     sqlx::query("INSERT INTO shopping_cart_positions (space_id, cart_id, account_id, position) VALUES ($1, $2, $3, 1)")
         .bind(space).bind(cart).bind(account).execute(pool).await.unwrap();
     (space, cart, invite)
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn database_only_deletion_commits_without_enrolling_a_journal() {
+    let schema = "database_only_deletion";
+    let pool = fixture_pool(schema, "CREATE SCHEMA database_only_deletion").await;
+    let (google, signer) = google_key();
+    let router = google_router(pool.clone(), Some(CommitPolicy::DatabaseOnly)).merge(
+        google_sessions::router_with_signup(pool.clone(), google, true),
+    );
+    let (StatusCode::OK, first) = sign_in(&router, &signer, "database-only").await else {
+        panic!("first sign-in failed");
+    };
+    let (StatusCode::OK, second) = sign_in(&router, &signer, "database-only").await else {
+        panic!("second sign-in failed");
+    };
+    let active = access(&first);
+    let id = account_id(&router, active).await;
+    let (departed, cart, _) = populate_space(&router, &pool, active, "Departed").await;
+    assert_eq!(
+        call(
+            &router,
+            "POST",
+            &format!("{SPACES}/{departed}/leave"),
+            Some(active),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_purged(&pool, departed, cart).await;
+    let (space, cart, _) = populate_space(&router, &pool, active, "Retired").await;
+    assert_eq!(
+        call(
+            &google_router(pool.clone(), None),
+            "DELETE",
+            ACCOUNT,
+            Some(active),
+            None
+        )
+        .await
+        .0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(
+        call(&router, "DELETE", ACCOUNT, None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    sqlx::raw_sql(
+        "CREATE FUNCTION fail_database_only_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'synthetic deferred commit failure'; END $$;
+         CREATE CONSTRAINT TRIGGER fail_database_only_delete AFTER UPDATE OF retired_at ON accounts
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_database_only_delete();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        call(&router, "DELETE", ACCOUNT, Some(active), None).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(account_id(&router, active).await, id);
+    assert_eq!(
+        call(
+            &router,
+            "GET",
+            &format!("{SPACES}/{space}"),
+            Some(active),
+            None
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    sqlx::query("DROP TRIGGER fail_database_only_delete ON accounts")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&router, "DELETE", ACCOUNT, Some(active), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_purged(&pool, space, cart).await;
+    for session in [&first, &second] {
+        assert_eq!(
+            call(&router, "POST", ACCOUNT, Some(access(session)), None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            post(
+                &router,
+                REFRESH,
+                None,
+                json!({"refresh_token": session["refresh_token"]})
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    let (StatusCode::OK, fresh) = sign_in(&router, &signer, "database-only").await else {
+        panic!("fresh sign-in failed");
+    };
+    assert_ne!(account_id(&router, access(&fresh)).await, id);
+    assert!(!crate::deletion_journal::managed(&pool).await.unwrap());
 }
 
 #[tokio::test]

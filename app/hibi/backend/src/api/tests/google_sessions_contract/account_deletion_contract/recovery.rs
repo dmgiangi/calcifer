@@ -56,7 +56,7 @@ fn router(
 ) -> (Router, Exchanges) {
     let (config, exchanges) = web_config(google);
     (
-        crate::api::google_router(pool.clone(), Some(journal.clone()))
+        crate::api::google_router(pool.clone(), Some(CommitPolicy::Journal(journal.clone())))
             .merge(google_sessions::router_with_signup(
                 pool.clone(),
                 google.clone(),
@@ -240,9 +240,13 @@ async fn deletion_journal_replays_pre_deletion_dump_and_refuses_stale_coverage()
         .unwrap();
 
     journal.reconcile(&source, 2).await.unwrap();
-    let private_live = crate::api::google_router(source.clone(), Some(journal.clone())).merge(
-        google_sessions::router_with_signup(source.clone(), google.clone(), false),
-    );
+    let private_live =
+        crate::api::google_router(source.clone(), Some(CommitPolicy::Journal(journal.clone())))
+            .merge(google_sessions::router_with_signup(
+                source.clone(),
+                google.clone(),
+                false,
+            ));
     let (StatusCode::OK, preapproved) = sign_in(&private_live, &signer, "preapproved").await else {
         panic!("the preapproved admission must authorize the first sign-in");
     };

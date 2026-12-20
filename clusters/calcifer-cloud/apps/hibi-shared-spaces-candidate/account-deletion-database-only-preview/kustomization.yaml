@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../account-deletion-preview
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: hibi-backend-google
+        namespace: hibi
+      spec:
+        template:
+          spec:
+            containers:
+              - name: hibi-backend
+                env:
+                  - name: HIBI_DELETION_JOURNAL_MODE
+                    value: database-only
+                  - name: HIBI_DELETION_JOURNAL_ID
+                    $patch: delete
+                  - name: HIBI_DELETION_JOURNAL_URL
+                    $patch: delete
+                volumeMounts:
+                  - mountPath: /etc/hibi-deletion-journal-ca
+                    $patch: delete
+            volumes:
+              - name: deletion-journal-ca
+                $patch: delete
+  - patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: hibi-backend-deletion-journal-egress
+        namespace: hibi
+      $patch: delete
