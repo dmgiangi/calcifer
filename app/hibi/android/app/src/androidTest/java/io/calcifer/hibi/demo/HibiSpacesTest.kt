@@ -84,6 +84,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1708,6 +1709,7 @@ class HibiSpacesTest {
     }
 
     private fun capturePlayListing(locale: String) {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("hibiPlayCapture") == "true")
         val italian = locale == "it"
         val home = if (italian) "Casa" else "Home"
         val otherSpace = if (italian) "Amici" else "Friends"
@@ -1737,33 +1739,30 @@ class HibiSpacesTest {
         assertEquals(ForestTheme.light.canvas, pixels[6, pixels.height / 2])
         compose.onNodeWithTag("hibi-current-section").assertTextEquals(if (italian) "Spesa" else "Shopping")
         val cart = waitForNode(hasTestTag("hibi-shopping-cart-$CART_B") and hasText(market)).assertIsDisplayed()
-        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        fun capture(name: String) {
-            compose.waitForIdle()
-            device.waitForIdle(2_000)
-            captureVerificationImage("play-$locale-$name", screen)
+        fun capture(name: String, visible: SemanticsNodeInteraction) {
+            visible.assertIsDisplayed().captureToImage()
+            val metrics = compose.runOnIdle { compose.activity.windowManager.currentWindowMetrics }
+            capturePlayStoreImage("play-$locale-$name", metrics)
         }
 
         picker().performClick()
-        compose.onNodeWithTag("hibi-space-$B").assert(hasContentDescription(otherSpace)).assertIsDisplayed()
-        capture("01-spaces")
+        val friendSpace = compose.onNodeWithTag("hibi-space-$B").assert(hasContentDescription(otherSpace))
+        capture("01-spaces", friendSpace)
         picker().performClick()
         compose.onNodeWithTag("hibi-space-$B").assertDoesNotExist()
         cart.performClick()
-        compose.onNodeWithTag("hibi-shopping-item-icon-apples", useUnmergedTree = true).assertIsDisplayed().captureToImage()
-        compose.onNodeWithText(note, useUnmergedTree = true).assertIsDisplayed()
-        capture("02-list")
+        compose.onNodeWithTag("hibi-shopping-item-icon-apples", useUnmergedTree = true).assertIsDisplayed()
+        capture("02-list", compose.onNodeWithText(note, useUnmergedTree = true))
 
         compose.onNodeWithTag("hibi-shopping-actions-toggle").performClick()
         compose.onNodeWithTag("hibi-shopping-add-item").performClick()
         enter("hibi-shopping-item-name", if (italian) "Albi" else "Apri")
-        val apricot = compose.onNodeWithTag("hibi-shopping-suggestion-apricot").assertIsDisplayed()
-        capture("03-search")
+        val apricot = compose.onNodeWithTag("hibi-shopping-suggestion-apricot")
+        capture("03-search", apricot)
         apricot.performClick()
-        compose.onNodeWithTag("hibi-shopping-preset-0").assertTextEquals(if (italian) "6 pezzi" else "6 pieces")
+        val preset = compose.onNodeWithTag("hibi-shopping-preset-0").assertTextEquals(if (italian) "6 pezzi" else "6 pieces")
             .assertIsDisplayed().performClick().assertIsSelected()
-        capture("04-quantity")
+        capture("04-quantity", preset)
     }
 
     @Test fun themeChangesImmediatelyAndPersistsAcrossScreenRecreation() {
