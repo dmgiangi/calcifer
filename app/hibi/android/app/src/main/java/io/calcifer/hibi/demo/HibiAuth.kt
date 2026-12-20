@@ -21,6 +21,7 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.UUID
 
 internal const val HIBI_CLIENT = "hibi-android"
 // The issuer and API still use this scope for access to spaces.
@@ -56,6 +57,8 @@ internal class HibiForbidden : Exception()
 internal class HibiRefreshNotSent : Exception()
 internal class HibiRefreshRejected : Exception()
 
+internal enum class HibiDeletionState { Pending, NotSent, Unknown }
+
 internal data class HibiView(
     val signedIn: Boolean = false,
     val pending: Boolean = false,
@@ -63,6 +66,7 @@ internal data class HibiView(
     val restoring: Boolean = false,
     val clearing: Boolean = false,
     val message: HibiMessage? = null,
+    val deletion: HibiDeletionState? = null,
 )
 
 private val EXPIRED = HibiMessage("auth.error.expired")
@@ -84,6 +88,7 @@ internal class HibiAuth(
     private val worker: CoroutineDispatcher = Dispatchers.IO,
     val enabled: Boolean = config?.configured == true,
     private val revocable: Boolean = false,
+    val canDeleteAccount: Boolean = false,
 ) {
     var view by mutableStateOf(HibiView())
         private set
@@ -302,6 +307,7 @@ internal class HibiAuth(
     }
 
     private suspend fun requestApi(active: Session, call: HibiApiRequest): JSONObject {
+        if (view.deletion == HibiDeletionState.Pending) throw HibiSessionFailure(call.failureMessage)
         suspend fun request(access: Access): JSONObject = try {
             checkActive(active)
             withContext(worker) { transport.api(access.token, call) }.also { checkActive(active) }
@@ -317,11 +323,14 @@ internal class HibiAuth(
             return request(first)
         } catch (_: HibiUnauthorized) {
             // Only a pre-mutation 401 permits one retry. Never replay a write after an ambiguous failure.
+            if (view.deletion == HibiDeletionState.Pending) throw HibiSessionFailure(DENIED)
             val retry = access(active, rejected = first)
             try {
                 return request(retry)
             } catch (_: HibiUnauthorized) {
-                if (session === active && active.access === retry && active.renewal == null) {
+                if (session === active && active.access === retry && active.renewal == null &&
+                    view.deletion != HibiDeletionState.Pending
+                ) {
                     reset(DENIED, clear = active.refresh != null)
                 }
                 throw HibiSessionFailure(DENIED)
@@ -385,8 +394,45 @@ internal class HibiAuth(
         checkAttempt(attempt)
     }
 
+    fun deleteAccount(onDeleted: (String) -> Unit) {
+        val active = session ?: return
+        if (!canDeleteAccount || !view.signedIn || view.clearing ||
+            view.deletion == HibiDeletionState.Pending || view.deletion == HibiDeletionState.Unknown
+        ) return
+        val knownAccount = spaces?.view?.accountId
+        view = view.copy(deletion = HibiDeletionState.Pending)
+        scope.launch {
+            var requested = false
+            val accountId = try {
+                val current = access(active)
+                val id = knownAccount ?: withContext(worker) {
+                    val account = transport.api(current.token, HibiApiRequest.account()).getString("account_id")
+                    UUID.fromString(account).toString()
+                }
+                checkActive(active)
+                requested = true
+                withContext(worker) { transport.api(current.token, HibiApiRequest.deleteAccount()) }
+                id
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (session === active) {
+                    view = view.copy(deletion = if (requested && e !is HibiUnauthorized) {
+                        HibiDeletionState.Unknown
+                    } else HibiDeletionState.NotSent)
+                }
+                return@launch
+            }
+            if (session === active) {
+                reset(HibiMessage("account_deletion.completed"), clear = true)
+                onDeleted(accountId)
+            }
+        }
+    }
+
     fun signOut() {
-        if (!view.clearing) reset(null, clear = true, revokeSession = revocable)
+        if (!view.clearing && view.deletion != HibiDeletionState.Pending) {
+            reset(null, clear = true, revokeSession = revocable)
+        }
     }
 
     private suspend fun revoke(credential: String?) {

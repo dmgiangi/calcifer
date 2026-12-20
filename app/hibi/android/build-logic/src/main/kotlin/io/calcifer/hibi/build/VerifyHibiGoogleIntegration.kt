@@ -40,6 +40,9 @@ private val safeGoogleFailureStages = setOf(
     "denying the unapproved assertion without creating local session state",
     "denying Shopping reads and writes without space membership",
     "reading the same Shopping cart after accepting a real invitation",
+    "creating shared data for the deletion fixture",
+    "verifying account deletion and all-session revocation",
+    "checking the newly admitted account has no inherited state",
 )
 
 @UntrackedTask(because = "Uses disposable emulator state and loopback-only services")
@@ -122,6 +125,11 @@ public abstract class VerifyHibiGoogleIntegration : DefaultTask() {
                         scenario("signInAndPersist", listOf(200), emptyList())
                         scenario("restoreAndRenewConcurrently", emptyList(), listOf(200, 200))
                         scenario("denyWithoutChangingState", listOf(200, 401, 200), emptyList())
+                        requireIntegration(fixture.deletionStatuses().isEmpty(), "Deletion was sent before the deletion scenario")
+                        scenario("deleteAccountAcrossSessions", listOf(200, 200, 200), listOf(401))
+                        requireIntegration(fixture.deletionStatuses() == listOf(204), "Expected one confirmed account deletion")
+                        fixture.readmitDeletedIdentity()
+                        scenario("registerAfterDeletion", listOf(200), emptyList())
 
                         for (method in listOf(
                             "canceledOrExpiredAssertionCanBeRetriedWithoutPersistingIt",

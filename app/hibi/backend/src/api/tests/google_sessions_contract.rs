@@ -1,4 +1,7 @@
 use super::*;
+
+mod account_deletion_contract;
+
 use crate::{
     google_auth::{GOOGLE_ISSUER, GoogleVerifier},
     google_sessions::{self, LinkWindow},
@@ -52,6 +55,359 @@ fn assertion(key: &EncodingKey, nonce: &str, subject: &str) -> String {
         key,
     )
     .unwrap()
+}
+
+const WEB: &str = "123456789-fixture-deletion.apps.googleusercontent.com";
+const WEB_LOGIN: &str = "/api/v1/account-deletion/web/login";
+const WEB_CALLBACK: &str = "/api/v1/account-deletion/web/callback";
+const WEB_SESSION: &str = "/api/v1/account-deletion/web/session";
+
+fn deletion_assertion(
+    key: &EncodingKey,
+    nonce: &str,
+    subject: &str,
+    presenter: Option<&str>,
+) -> String {
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some("synthetic-google".into());
+    let now = jsonwebtoken::get_current_timestamp();
+    let mut claims = json!({"iss": GOOGLE_ISSUER, "aud": WEB, "sub": subject,
+        "nonce": nonce, "iat": now, "exp": now + 60});
+    if let Some(presenter) = presenter {
+        claims["azp"] = json!(presenter);
+    }
+    encode(&header, &claims, key).unwrap()
+}
+
+type Exchanges = Arc<std::sync::Mutex<std::collections::HashMap<String, (String, String)>>>;
+
+fn web_config(google: &GoogleVerifier) -> (crate::deletion_web::Config, Exchanges) {
+    use aws_lc_rs::digest::{SHA256, digest};
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    let pending = Exchanges::default();
+    let fixture = pending.clone();
+    let config = crate::deletion_web::Config::fixture(
+        google.deletion_web_audience(WEB).unwrap(),
+        move |code, verifier| {
+            let (challenge, assertion) = fixture.lock().unwrap().remove(code)?;
+            (challenge == URL_SAFE_NO_PAD.encode(digest(&SHA256, verifier.as_bytes())))
+                .then_some(assertion)
+        },
+    );
+    (config, pending)
+}
+
+struct BrowserLogin {
+    cookie: String,
+    state: String,
+    nonce: String,
+    challenge: String,
+}
+
+fn response_cookie(response: &Response, name: &str) -> String {
+    response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .find_map(|value| {
+            value
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .filter(|pair| pair.starts_with(name))
+        })
+        .unwrap()
+        .to_owned()
+}
+
+async fn browser_call(
+    router: &Router,
+    method: &str,
+    path: &str,
+    origin: Option<&str>,
+    cookie: Option<&str>,
+) -> Response {
+    let mut request = Request::builder().method(method).uri(path);
+    if let Some(origin) = origin {
+        request = request.header(header::ORIGIN, origin);
+    }
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    router
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn web_login(router: &Router) -> BrowserLogin {
+    let response = browser_call(router, "GET", WEB_LOGIN, None, None).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+    assert!(
+        response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .ends_with("Secure; HttpOnly; SameSite=Lax")
+    );
+    let target = url::Url::parse(response.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+    assert_eq!(target.host_str(), Some("accounts.google.com"));
+    let mut params: std::collections::HashMap<_, _> = target.query_pairs().into_owned().collect();
+    assert_eq!(params["response_type"], "code");
+    assert_eq!(params["scope"], "openid");
+    assert_eq!(params["client_id"], WEB);
+    assert_eq!(
+        params["redirect_uri"],
+        format!("https://api.hibi.calcifer.tech{WEB_CALLBACK}")
+    );
+    assert_eq!(params["code_challenge_method"], "S256");
+    assert!(!params.contains_key("code_verifier"));
+    BrowserLogin {
+        cookie: response_cookie(&response, "__Host-hibi-delete-login="),
+        state: params.remove("state").unwrap(),
+        nonce: params.remove("nonce").unwrap(),
+        challenge: params.remove("code_challenge").unwrap(),
+    }
+}
+
+async fn browser_callback(
+    router: &Router,
+    login: &BrowserLogin,
+    code: &str,
+    cookie: Option<&str>,
+) -> Response {
+    browser_call(
+        router,
+        "GET",
+        &format!("{WEB_CALLBACK}?state={}&code={code}", login.state),
+        None,
+        cookie,
+    )
+    .await
+}
+
+async fn web_grant(
+    router: &Router,
+    exchanges: &Exchanges,
+    signer: &EncodingKey,
+    subject: &str,
+) -> String {
+    let login = web_login(router).await;
+    exchanges.lock().unwrap().insert(
+        login.state.clone(),
+        (
+            login.challenge.clone(),
+            deletion_assertion(signer, &login.nonce, subject, Some(WEB)),
+        ),
+    );
+    let response = browser_callback(router, &login, &login.state, Some(&login.cookie)).await;
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        "https://hibi.calcifer.tech/delete-account"
+    );
+    assert!(
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .any(|value| value
+                .to_str()
+                .unwrap()
+                .ends_with("Secure; HttpOnly; SameSite=Strict"))
+    );
+    response_cookie(&response, "__Host-hibi-delete-session=")
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn deletion_web_requires_bound_browser_pkce_nonce_audience_and_account() {
+    use crate::deletion_web::ORIGIN;
+    let pool = fixture_pool(
+        "deletion_web_contract",
+        "CREATE SCHEMA deletion_web_contract",
+    )
+    .await;
+    let (google, signer) = google_key();
+    assert!(google.deletion_web_audience(SERVER).is_err());
+    assert!(google.deletion_web_audience(ANDROID).is_err());
+    let account = legacy_account(&pool, "fixture-account").await;
+    sqlx::query(
+        "INSERT INTO login_identities (issuer, subject, account_id) VALUES ($1, 'bound', $2)",
+    )
+    .bind(GOOGLE_ISSUER)
+    .bind(account)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for signup in [false, true] {
+        let (config, exchanges) = web_config(&google);
+        let router = crate::deletion_web::router(pool.clone(), google.clone(), config)
+            .merge(google_sessions::router_with_signup(
+                pool.clone(),
+                google.clone(),
+                signup,
+            ))
+            .merge(session_router(pool.clone()));
+        let fail = "https://hibi.calcifer.tech/delete-account?login=failed";
+        for case in [
+            "wrong browser",
+            "wrong state",
+            "expired",
+            "wrong verifier",
+            "wrong audience",
+            "wrong presenter",
+            "wrong nonce",
+            "unbound",
+        ] {
+            let login = web_login(&router).await;
+            let code = login.state.clone();
+            let other = web_login(&router).await;
+            let proof = match case {
+                "wrong audience" => assertion(&signer, &login.nonce, "bound"),
+                "wrong presenter" => {
+                    deletion_assertion(&signer, &login.nonce, "bound", Some(ANDROID))
+                }
+                "wrong nonce" => deletion_assertion(&signer, &other.nonce, "bound", None),
+                "unbound" => deletion_assertion(&signer, &login.nonce, "unbound", None),
+                _ => deletion_assertion(&signer, &login.nonce, "bound", None),
+            };
+            exchanges.lock().unwrap().insert(
+                code.clone(),
+                (
+                    if case == "wrong verifier" {
+                        other.challenge.clone()
+                    } else {
+                        login.challenge.clone()
+                    },
+                    proof,
+                ),
+            );
+            if case == "expired" {
+                let digest =
+                    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, login.state.as_bytes());
+                sqlx::query("UPDATE hibi_deletion_web_logins SET expires_at = now() WHERE state_digest = $1")
+                    .bind(digest.as_ref()).execute(&pool).await.unwrap();
+            }
+            let response = browser_callback(
+                &router,
+                if case == "wrong state" {
+                    &other
+                } else {
+                    &login
+                },
+                &code,
+                Some(if case == "wrong browser" {
+                    &other.cookie
+                } else {
+                    &login.cookie
+                }),
+            )
+            .await;
+            assert_eq!(response.headers()[header::LOCATION], fail, "{case}");
+            assert!(!response.headers().contains_key(header::SET_COOKIE));
+        }
+        let login = web_login(&router).await;
+        exchanges.lock().unwrap().insert(
+            login.state.clone(),
+            (
+                login.challenge.clone(),
+                deletion_assertion(&signer, &login.nonce, "bound", None),
+            ),
+        );
+        let (first, second) = tokio::join!(
+            browser_callback(&router, &login, &login.state, Some(&login.cookie)),
+            browser_callback(&router, &login, &login.state, Some(&login.cookie))
+        );
+        let (success, replay) = if first.headers()[header::LOCATION] == fail {
+            (second, first)
+        } else {
+            (first, second)
+        };
+        assert_eq!(replay.headers()[header::LOCATION], fail);
+        let cookie = response_cookie(&success, "__Host-hibi-delete-session=");
+        for (origin, status) in [
+            (Some(ORIGIN), StatusCode::NO_CONTENT),
+            (None, StatusCode::UNAUTHORIZED),
+            (Some("https://other.example.test"), StatusCode::UNAUTHORIZED),
+        ] {
+            let status_response =
+                browser_call(&router, "GET", WEB_SESSION, origin, Some(&cookie)).await;
+            assert_eq!(status_response.status(), status);
+            assert_eq!(
+                status_response
+                    .headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                    .is_some(),
+                origin == Some(ORIGIN)
+            );
+        }
+        assert_eq!(
+            browser_call(
+                &router,
+                "GET",
+                &format!("{SPACES}/{account}/shopping/carts"),
+                Some(ORIGIN),
+                Some(&cookie)
+            )
+            .await
+            .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            browser_call(&router, "POST", ACCOUNT, Some(ORIGIN), Some(&cookie))
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let rows: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM accounts), (SELECT count(*) FROM login_identities),
+             (SELECT count(*) FROM hibi_google_admissions), (SELECT count(*) FROM hibi_sessions)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows, (1, 2, 0, 0));
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL database in HIBI_TEST_DATABASE_URL"]
+async fn deletion_web_limits_login_requests_and_retires_the_old_exchange() {
+    let pool = fixture_pool("deletion_web_limits", "CREATE SCHEMA deletion_web_limits").await;
+    let (google, _) = google_key();
+    let (config, _) = web_config(&google);
+    let router = crate::deletion_web::router(pool, google, config);
+    for (path, status) in [
+        (
+            "/api/v1/account-deletion/web/challenge",
+            StatusCode::NOT_FOUND,
+        ),
+        (WEB_SESSION, StatusCode::METHOD_NOT_ALLOWED),
+    ] {
+        assert_eq!(
+            browser_call(&router, "POST", path, None, None)
+                .await
+                .status(),
+            status
+        );
+    }
+    for _ in 0..120 {
+        assert_eq!(
+            browser_call(&router, "GET", WEB_LOGIN, None, None)
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+    }
+    assert_eq!(
+        browser_call(&router, "GET", WEB_LOGIN, None, None)
+            .await
+            .status(),
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }
 
 async fn nonce(router: &Router, path: &str, legacy: Option<&str>) -> String {

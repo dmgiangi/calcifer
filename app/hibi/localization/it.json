@@ -1,8 +1,15 @@
 {
   "locale": "it",
   "schemaVersion": 1,
-  "revision": 10,
+  "revision": 11,
   "messages": {
+    "account_deletion.action": "Elimina account",
+    "account_deletion.completed": "Il tuo account Hibi è stato eliminato.",
+    "account_deletion.description": "L’eliminazione è definitiva: perderai l’account Hibi e l’accesso agli spazi condivisi, e tutte le sessioni Hibi termineranno. Il tuo account Google non verrà eliminato.",
+    "account_deletion.not_sent": "La richiesta non è stata accettata. Controlla la connessione o accedi di nuovo prima di riprovare.",
+    "account_deletion.pending": "Eliminazione dell’account Hibi in corso…",
+    "account_deletion.title": "Eliminare il tuo account Hibi?",
+    "account_deletion.unknown": "Hibi non ha potuto confermare l’eliminazione. Non inviare un’altra richiesta: contatta il supporto Hibi.",
     "appearance.device_only": "Vale per Hibi solo su questo dispositivo.",
     "appearance.forest": "Bosco",
     "appearance.jupiter": "Giove",

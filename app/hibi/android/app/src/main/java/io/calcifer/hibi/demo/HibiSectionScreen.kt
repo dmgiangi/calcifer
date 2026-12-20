@@ -78,6 +78,7 @@ internal fun HibiSectionScreen(
     onTheme: () -> Unit,
     onLanguage: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: (() -> Unit)?,
 ) {
     val activeSpaceLabel = view.activeSpace?.let(view::label)
     val hasActiveSpace = activeSpaceLabel != null
@@ -130,12 +131,16 @@ internal fun HibiSectionScreen(
                 icon = DrawScope::spaceGlyph,
             ) { onSpace(space.id) }
         }
-        CornerMenu.Account -> listOf(
+        CornerMenu.Account -> listOfNotNull(
             HibiWheelItem("hibi-open-theme", hibiText("appearance.theme"), icon = DrawScope::themeGlyph, action = onTheme),
             HibiWheelItem("hibi-open-language", hibiText("appearance.language"), icon = DrawScope::languageGlyph,
                 action = onLanguage),
             HibiWheelItem("hibi-sign-out", hibiText("auth.sign_out"), icon = DrawScope::signOutGlyph,
                 destructive = true, action = onSignOut),
+            onDeleteAccount?.let { action ->
+                HibiWheelItem("hibi-delete-account", hibiText("account_deletion.action"),
+                    icon = DrawScope::deleteAccountGlyph, destructive = true, action = action)
+            },
         )
         CornerMenu.Sections -> HibiSection.entries.map { destination ->
             HibiWheelItem("hibi-section-${destination.key}", hibiText(destination.labelKey), destination == section, Role.Tab,

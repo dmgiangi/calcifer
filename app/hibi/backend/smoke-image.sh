@@ -9,9 +9,10 @@ docker_local=(docker --host unix:///var/run/docker.sock)
 [[ $("${docker_local[@]}" image inspect --format '{{.Os}}/{{.Architecture}} {{.Config.User}}' -- "$image") == "$expected" ]]
 postgres_image=postgres:16.8@sha256:301bcb60b8a3ee4ab7e147932723e3abd1cef53516ce5210b39fd9fe5e3602ae
 
-database= container= google_container=
+database= container= google_container= fenced_container=
 cleanup() {
   local failed=0
+  if [[ -n $fenced_container ]]; then "${docker_local[@]}" rm -fv "$fenced_container" >/dev/null || failed=1; fi
   if [[ -n $google_container ]]; then "${docker_local[@]}" rm -fv "$google_container" >/dev/null || failed=1; fi
   if [[ -n $container ]]; then "${docker_local[@]}" rm -fv "$container" >/dev/null || failed=1; fi
   if [[ -n $database ]]; then "${docker_local[@]}" rm -fv "$database" >/dev/null || failed=1; fi
@@ -46,6 +47,7 @@ container=$(HIBI_DATABASE_URL=postgresql://postgres@127.0.0.1/postgres \
   --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=64 --memory=64m --cpus=1 \
   --env TOKIO_WORKER_THREADS=2 --env HIBI_ISSUER=https://issuer.example.test \
   --env HIBI_JWKS_FILE=/jwks.json --env HIBI_BIND_ADDR=0.0.0.0 --env HIBI_DATABASE_URL \
+  --env HIBI_DELETION_JOURNAL_MODE=unmanaged \
   --mount "type=bind,source=$fixture,target=/jwks.json,readonly" -- "$image")
 "${docker_local[@]}" start "$container" >/dev/null
 address=$("${docker_local[@]}" port "$database" 8081/tcp)
@@ -121,14 +123,33 @@ fi
 
 # Run the same release image in Google mode against the same disposable schema.
 # The closed loopback proxy guarantees the check never calls Google.
-google_container=$(HIBI_DATABASE_URL=postgresql://postgres@127.0.0.1/postgres \
-  "${docker_local[@]}" create --pull=never --platform linux/amd64 --read-only \
-  --network "container:$database" \
-  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=64 --memory=64m --cpus=1 \
-  --env TOKIO_WORKER_THREADS=2 --env HIBI_PORT=8082 --env HIBI_AUTH_MODE=google \
-  --env HIBI_GOOGLE_SERVER_CLIENT_ID=123456789-smoke-server.apps.googleusercontent.com \
-  --env HIBI_GOOGLE_ANDROID_CLIENT_ID=123456789-smoke-android.apps.googleusercontent.com \
-  --env HIBI_GOOGLE_KEYS_PROXY=http://127.0.0.1:9 --env HIBI_BIND_ADDR=0.0.0.0 --env HIBI_DATABASE_URL -- "$image")
+create_google() {
+  HIBI_DATABASE_URL=postgresql://postgres@127.0.0.1/postgres \
+    "${docker_local[@]}" create --pull=never --platform linux/amd64 --read-only \
+    --network "container:$database" \
+    --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=64 --memory=64m --cpus=1 \
+    --env TOKIO_WORKER_THREADS=2 --env HIBI_AUTH_MODE=google \
+    --env HIBI_GOOGLE_SERVER_CLIENT_ID=123456789-smoke-server.apps.googleusercontent.com \
+    --env HIBI_GOOGLE_ANDROID_CLIENT_ID=123456789-smoke-android.apps.googleusercontent.com \
+    --env HIBI_GOOGLE_KEYS_PROXY=http://127.0.0.1:9 --env HIBI_BIND_ADDR=0.0.0.0 --env HIBI_DATABASE_URL \
+    "$@" -- "$image"
+}
+
+expect_fenced() {
+  local expected=$1
+  shift
+  fenced_container=$(create_google --env HIBI_PORT=8083 "$@")
+  "${docker_local[@]}" start "$fenced_container" >/dev/null
+  [[ $(timeout 10 "${docker_local[@]}" wait "$fenced_container") == 1 ]]
+  "${docker_local[@]}" logs "$fenced_container" 2>&1 | grep -Fq "$expected"
+  "${docker_local[@]}" rm -fv "$fenced_container" >/dev/null
+  fenced_container=
+}
+# The database has no enrollment checkpoint, as in a pre-enrollment backup.
+expect_fenced 'HIBI_DELETION_JOURNAL_MODE must be required or unmanaged'
+expect_fenced 'missing deletion journal configuration' --env HIBI_DELETION_JOURNAL_MODE=required
+
+google_container=$(create_google --env HIBI_PORT=8082 --env HIBI_DELETION_JOURNAL_MODE=unmanaged)
 "${docker_local[@]}" start "$google_container" >/dev/null
 canonical=$("${docker_local[@]}" port "$database" 8082/tcp)
 [[ "$canonical" =~ ^127\.0\.0\.1:[0-9]+$ ]]
@@ -179,5 +200,16 @@ for path in ('/api/v1/i18n/android?locale=en', '/api/v1/shopping/catalog/manifes
 PY
 migrated=$("${docker_local[@]}" exec "$database" psql -XAt -U postgres -d postgres -c \
   "SELECT string_agg(version::text, ',' ORDER BY version) FROM _sqlx_migrations WHERE success")
-[[ "$migrated" == 1,2,3,4,5,6,7,8,9 ]] || { echo 'Hibi services started without the expected migration ledger.' >&2; exit 1; }
-echo 'Smoke passed: legacy and Google modes share schema 9, Google challenges stay on their target, legacy linking is absent, and public catalogs match.'
+expected_migrations=$(
+  for migration in "$backend_dir"/migrations/*.sql; do
+    name=${migration##*/}
+    if [[ "$name" == *.down.sql ]]; then continue; fi
+    version=${name%%_*}
+    [[ "$version" =~ ^[1-9][0-9]*$ ]] || exit 1
+    printf '%s\n' "$version"
+  done | sort -n | paste -sd, -
+)
+[[ -n "$expected_migrations" && "$migrated" == "$expected_migrations" ]] || {
+  echo 'Hibi services started without the expected migration ledger.' >&2; exit 1;
+}
+echo 'Smoke passed: legacy and Google modes share the expected schema, Google challenges stay on their target, legacy linking is absent, and public catalogs match.'

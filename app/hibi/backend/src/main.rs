@@ -18,6 +18,8 @@ use std::{collections::HashMap, env, ffi::OsStr, fs::File, io::Read, net::Ipv4Ad
 mod api;
 mod catalog;
 mod database;
+mod deletion_journal;
+mod deletion_web;
 mod google_auth;
 mod google_keys;
 mod google_sessions;
@@ -302,6 +304,7 @@ enum AuthMode {
     Legacy(Arc<dyn LoginIdentityProvider>),
     Google {
         verifier: Arc<google_auth::GoogleVerifier>,
+        deletion_web: Option<Box<deletion_web::Config>>,
         keys: google_keys::Config,
         open_signup: bool,
     },
@@ -348,8 +351,26 @@ fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
                 .map_err(|_| "missing HIBI_GOOGLE_ANDROID_CLIENT_ID")?;
             let proxy =
                 env::var("HIBI_GOOGLE_KEYS_PROXY").map_err(|_| "missing HIBI_GOOGLE_KEYS_PROXY")?;
+            let verifier = Arc::new(google_auth::GoogleVerifier::new(&client_id, &android_id)?);
+            let deletion_web = match (
+                env::var("HIBI_GOOGLE_DELETION_WEB_CLIENT_ID"),
+                env::var_os("HIBI_GOOGLE_DELETION_WEB_CLIENT_SECRET_FILE"),
+            ) {
+                (Ok(client_id), Some(path)) => Some(Box::new(deletion_web::Config::new(
+                    verifier.deletion_web_audience(&client_id)?,
+                    std::path::Path::new(&path),
+                    &proxy,
+                )?)),
+                (Err(env::VarError::NotPresent), None) => None,
+                _ => {
+                    return Err(
+                        "web deletion requires a dedicated client ID and secret file".into(),
+                    );
+                }
+            };
             Ok(AuthMode::Google {
-                verifier: Arc::new(google_auth::GoogleVerifier::new(&client_id, &android_id)?),
+                verifier,
+                deletion_web,
                 keys: google_keys::Config::new(&proxy)?,
                 open_signup,
             })
@@ -374,8 +395,34 @@ fn auth_mode() -> Result<AuthMode, Box<dyn std::error::Error>> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if env::args_os().nth(1).is_some() {
-        return Err("usage: hibi-backend".into());
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let database_url = env::var("HIBI_DATABASE_URL").map_err(|_| "missing HIBI_DATABASE_URL")?;
+    let journal_required = match env::var("HIBI_DELETION_JOURNAL_MODE").as_deref() {
+        Ok("required") => true,
+        Ok("unmanaged") => false,
+        _ => return Err("HIBI_DELETION_JOURNAL_MODE must be required or unmanaged".into()),
+    };
+    let journal = deletion_journal::Store::from_env().await?;
+    if journal_required && journal.is_none() {
+        return Err("missing deletion journal configuration".into());
+    }
+    if !journal_required && journal.is_some() {
+        return Err("unmanaged mode does not allow a deletion journal".into());
+    }
+    match args.as_slice() {
+        [] => (),
+        [command, cutoff] if command == "reconcile-deletions" => {
+            let cutoff = cutoff
+                .to_str()
+                .and_then(|value| value.parse::<i64>().ok())
+                .filter(|value| *value >= 0)
+                .ok_or("expected a nonnegative deletion journal cutoff")?;
+            let journal = journal.ok_or("missing deletion journal configuration")?;
+            let pool = database::connect(&database_url).await?;
+            journal.reconcile(&pool, cutoff).await?;
+            return Ok(());
+        }
+        _ => return Err("usage: hibi-backend [reconcile-deletions CUTOFF]".into()),
     }
     let port: u16 = env::var("HIBI_PORT")
         .unwrap_or_else(|_| "8081".into())
@@ -385,7 +432,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let auth = auth_mode()?;
     let bind = bind_addr(env::var_os("HIBI_BIND_ADDR").as_deref())?;
     // No HTTP listener is opened until PostgreSQL is reachable and its schema is ready.
-    let database_url = env::var("HIBI_DATABASE_URL").map_err(|_| "missing HIBI_DATABASE_URL")?;
     let pool = match &auth {
         #[cfg(feature = "android-test-fixture")]
         AuthMode::GoogleFixture(_) => {
@@ -394,6 +440,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             pool
         }
         _ => database::connect(&database_url).await?,
+    };
+    if let Some(journal) = &journal {
+        if !matches!(&auth, AuthMode::Google { .. }) {
+            return Err("the deletion journal requires Google authentication".into());
+        }
+        journal.verify(&pool).await?;
+    } else if deletion_journal::managed(&pool).await?
+        || matches!(
+            &auth,
+            AuthMode::Google {
+                deletion_web: Some(_),
+                ..
+            }
+        )
+    {
+        return Err("missing deletion journal configuration".into());
+    }
+    #[cfg(feature = "android-test-fixture")]
+    let fixture_journal = if matches!(&auth, AuthMode::GoogleFixture(_))
+        && env::var("HIBI_GOOGLE_FIXTURE_DELETION").as_deref() == Ok("1")
+    {
+        let options =
+            fixture_database(bind, &database_url)?.database("hibi_google_fixture_journal");
+        let ledger = database::open(options).await?;
+        sqlx::raw_sql(include_str!("../deletion-journal.sql"))
+            .execute(&ledger)
+            .await?;
+        let id = sqlx::query_scalar("SELECT journal_id FROM hibi_deletion_journal.state")
+            .fetch_one(&ledger)
+            .await?;
+        let journal = Arc::new(deletion_journal::Store::fixture(ledger, id));
+        journal.reconcile(&pool, 0).await?;
+        Some(journal)
+    } else {
+        None
     };
     // Reserve the port before changing the catalog registry, but do not listen until
     // the verified package has reconciled successfully.
@@ -412,21 +493,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         AuthMode::Google {
             verifier,
+            deletion_web,
             keys,
             open_signup,
         } => {
             google_keys::start(verifier.clone(), keys)?;
-            public_app(assetlinks)
-                .merge(api::session_router(pool.clone()))
+            let app = public_app(assetlinks)
+                .merge(api::google_router(pool.clone(), journal.map(Arc::new)))
                 .merge(google_sessions::router_with_signup(
                     pool.clone(),
-                    verifier,
+                    verifier.clone(),
                     open_signup,
-                ))
+                ));
+            match deletion_web {
+                Some(config) => app.merge(deletion_web::router(pool.clone(), verifier, *config)),
+                None => app,
+            }
         }
         #[cfg(feature = "android-test-fixture")]
         AuthMode::GoogleFixture(verifier) => public_app(None)
-            .merge(api::session_router(pool.clone()))
+            .merge(api::google_router(pool.clone(), fixture_journal))
             .merge(google_sessions::router(pool.clone(), verifier)),
     }
     .merge(shopping_catalog::router(pool, objects));

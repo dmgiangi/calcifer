@@ -1,6 +1,6 @@
 use aws_lc_rs::{digest, rand};
 use serde::Serialize;
-use sqlx::{PgPool, Postgres, Transaction, types::Uuid};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction, types::Uuid};
 use std::fmt;
 
 use crate::google_auth::GOOGLE_ISSUER;
@@ -208,8 +208,8 @@ pub(crate) async fn renew(
     }))
 }
 
-pub(crate) async fn authorize(
-    pool: &PgPool,
+pub(crate) async fn authorize<'c>(
+    database: impl PgExecutor<'c>,
     access: &str,
 ) -> Result<Option<SessionAccess>, SessionError> {
     let Some(access_digest) = CredentialKind::Access.parse(access) else {
@@ -227,7 +227,7 @@ pub(crate) async fn authorize(
     )
     .bind(access_digest.as_ref())
     .bind(GOOGLE_ISSUER)
-    .fetch_optional(pool)
+    .fetch_optional(database)
     .await?;
     Ok(access.map(|(account_id, time_read)| SessionAccess {
         account_id,

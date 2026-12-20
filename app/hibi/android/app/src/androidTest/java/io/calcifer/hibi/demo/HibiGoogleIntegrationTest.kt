@@ -197,6 +197,58 @@ class HibiGoogleIntegrationTest {
         check(recipientShopping.view.message == null && recipientShopping.view.carts == listOf(baseline))
     }
 
+    @Test fun deleteAccountAcrossSessions() = fixtureCheck("deleteAccountAcrossSessions") { context ->
+        val owner = FixtureSession(context, Identity.DELETER)
+        val otherDevice = FixtureSession(context, Identity.DELETER, storeSuffix = "-other")
+        val survivor = FixtureSession(context, Identity.SURVIVOR)
+        owner.signIn()
+        otherDevice.signIn()
+        survivor.signIn()
+        stage = "creating shared data for the deletion fixture"
+        val spaces = checkNotNull(owner.auth.spaces)
+        check(spaces.reloadMemberships())
+        val original = checkNotNull(spaces.view.accountId)
+        val space = changeMembership { done, failed -> spaces.create("Deletion fixture", done, failed) }
+        spaces.select(space)
+        check(awaitState({ spaces.view }) { !it.spaceBusy && it.invitations != null }.spaceMessage == null)
+        spaces.issue(space)
+        val code = checkNotNull(awaitState({ spaces.view }) { !it.spaceBusy && it.issued != null }.issued).code
+        check(changeMembership { done, failed -> checkNotNull(survivor.auth.spaces).accept(code, done, failed) } == space)
+        val shopping = HibiShopping(space, survivor.auth::requestApi)
+        check(shopping.createCart("Surviving cart"))
+        val survivorCart = checkNotNull(shopping.view.carts).single()
+        stage = "verifying account deletion and all-session revocation"
+        check(otherDevice.auth.requestApi(HibiApiRequest.account()).getString("account_id") == original)
+        val result = CompletableDeferred<String>()
+        owner.auth.deleteAccount { result.complete(it) }
+        check(result.await() == original)
+        check(owner.settled().let { !it.signedIn && it.message == HibiMessage("account_deletion.completed") })
+        check(owner.savedRefresh() == null)
+        try {
+            otherDevice.auth.requestApi(HibiApiRequest.spaces())
+            error("Deleted session unexpectedly remained usable")
+        } catch (_: HibiSessionFailure) {
+            check(!otherDevice.auth.view.signedIn)
+        }
+        shopping.refresh()
+        check(shopping.view.carts == listOf(survivorCart))
+        withContext(Dispatchers.IO) { context.deletionContinuityFile().writeBytes(accountDigest(original)) }
+    }
+
+    @Test fun registerAfterDeletion() = fixtureCheck("registerAfterDeletion") { context ->
+        val owner = FixtureSession(context, Identity.DELETER)
+        owner.signIn()
+        stage = "checking the newly admitted account has no inherited state"
+        val spaces = checkNotNull(owner.auth.spaces)
+        check(spaces.reloadMemberships())
+        check(spaces.view.memberships?.isEmpty() == true)
+        val digest = accountDigest(checkNotNull(spaces.view.accountId))
+        check(!withContext(Dispatchers.IO) { context.deletionContinuityFile().readBytes() }.contentEquals(digest))
+    }
+
+    private fun Context.deletionContinuityFile() = noBackupFilesDir.resolve("hibi-google-fixture-deletion")
+    private fun accountDigest(id: String) = MessageDigest.getInstance("SHA-256").digest(id.encodeToByteArray())
+
     private fun fixtureCheck(methodName: String, checkOutcome: suspend (Context) -> Unit) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("hibiGoogleFixture") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -307,18 +359,21 @@ class HibiGoogleIntegrationTest {
 
     private enum class Identity(val fixtureName: String) {
         MEMBER("member"), NONMEMBER("nonmember"), CREATOR("creator"), RECIPIENT("recipient"),
+        DELETER("deleter"), SURVIVOR("survivor"),
     }
 
     private class FixtureSession(
         context: Context, private val identity: Identity, private val reportStage: (String) -> Unit = {},
+        storeSuffix: String = "",
     ) {
-        private val storeName = "hibi-google-fixture-${identity.fixtureName}"
+        private val storeName = "hibi-google-fixture-${identity.fixtureName}$storeSuffix"
         val record = context.noBackupFilesDir.resolve(storeName)
         val store = hibiSessionRefreshStore(context, ORIGIN, "hibi-google-fixture", storeName)
         val transport = ObservedTransport(HibiSessionClient(ORIGIN), reportStage)
         var clockOffset = 0L
         private fun now() = SystemClock.elapsedRealtime() + clockOffset
-        val auth = HibiAuth(null, transport, ::now, store, enabled = true, revocable = true)
+        val auth = HibiAuth(null, transport, ::now, store, enabled = true, revocable = true,
+            canDeleteAccount = identity == Identity.DELETER)
 
         suspend fun settled(): HibiView = awaitState({ auth.view }) { !it.busy }
 

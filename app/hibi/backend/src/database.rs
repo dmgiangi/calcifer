@@ -72,7 +72,7 @@ mod tests {
                 .fetch_all(&fresh)
                 .await
                 .unwrap();
-        assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         // The previous Shopping binary uses the same startup gate with only these entries.
         let pre_audit = Migrator::with_migrations(MIGRATOR.iter().take(3).cloned().collect());
         assert!(matches!(
@@ -114,7 +114,37 @@ mod tests {
             .execute(&upgrade)
             .await
             .unwrap();
+        MIGRATOR.run_to(9, &upgrade).await.unwrap();
+        sqlx::query("INSERT INTO login_identities (issuer, subject, account_id) VALUES ('https://accounts.google.com', 'pre-activation', $1)")
+            .bind(id)
+            .execute(&upgrade)
+            .await
+            .unwrap();
+        let access_digest = vec![1_u8; 32];
+        sqlx::query("INSERT INTO hibi_sessions (account_id, subject, time_read, access_digest, access_expires_at, expires_at) VALUES ($1, 'pre-activation', true, $2, now() + interval '1 minute', now() + interval '1 hour')")
+            .bind(id)
+            .bind(&access_digest)
+            .execute(&upgrade)
+            .await
+            .unwrap();
         migrate(&upgrade).await.unwrap();
+        let preserved_session: (sqlx::types::Uuid, Vec<u8>, bool) = sqlx::query_as(
+            "SELECT l.account_id, s.access_digest, a.retired_at IS NULL FROM login_identities l \
+             JOIN hibi_sessions s ON s.account_id = l.account_id AND s.subject = l.subject \
+             JOIN accounts a ON a.id = l.account_id WHERE l.issuer = 'https://accounts.google.com'",
+        )
+        .fetch_one(&upgrade)
+        .await
+        .unwrap();
+        assert_eq!(preserved_session, (id, access_digest, true));
+        let deletion_rows: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM hibi_deletion_web_logins), \
+             (SELECT count(*) FROM hibi_deletion_web_grants)",
+        )
+        .fetch_one(&upgrade)
+        .await
+        .unwrap();
+        assert_eq!(deletion_rows, (0, 0));
         let admission: (Option<sqlx::types::Uuid>, bool) = sqlx::query_as(
             "SELECT existing_account_id, time_read FROM hibi_google_admissions WHERE subject = 'pre-activation'",
         )
@@ -131,7 +161,7 @@ mod tests {
             .fetch_one(&upgrade)
             .await
             .unwrap();
-        assert_eq!(upgraded_version, 9);
+        assert_eq!(upgraded_version, 12);
         let preserved_item: (String, String, String, bool, Option<sqlx::types::Uuid>) = sqlx::query_as(
             "SELECT name, quantity, note, created_at = '2025-02-03T04:05:06Z', created_by FROM shopping_items WHERE id = $1",
         )

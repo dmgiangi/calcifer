@@ -34,3 +34,10 @@ a:focus-visible { outline: .18rem solid var(--accent); outline-offset: .22rem; b
 .prose h1 { font-size: clamp(2.25rem, 5vw + 1rem, 3.75rem); }
 .prose h2 { margin-top: 1.75rem; }
 .footer { color: var(--muted); margin-top: 2.5rem; border-top: 1px solid var(--line); padding-block: 1rem 2rem; }
+.account-panel { margin-block-start: 2rem; }
+.account-panel dialog { width: min(100% - 2rem, 36rem); padding: clamp(1rem, 4vw, 2rem); border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.account-panel dialog::backdrop { background: rgb(38 35 30 / 60%); }
+.account-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.account-panel button { min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid var(--accent); border-radius: .25rem; font: inherit; cursor: pointer; }
+.account-panel button.button { font-weight: 700; }
+.account-panel button:focus-visible { outline: .18rem solid var(--accent); outline-offset: .22rem; }

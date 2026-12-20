@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hibi-backend-google
+  namespace: hibi
+spec:
+  template:
+    spec:
+      containers:
+        - name: hibi-backend
+          env:
+            - name: HIBI_DELETION_JOURNAL_MODE
+              value: required
+            - name: HIBI_DELETION_JOURNAL_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: hibi-deletion-journal
+                  key: journal-id
+            - name: HIBI_DELETION_JOURNAL_URL
+              valueFrom:
+                secretKeyRef:
+                  name: hibi-deletion-journal
+                  key: url
+            - name: HIBI_GOOGLE_DELETION_WEB_CLIENT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: hibi-deletion-web
+                  key: client-id
+            - name: HIBI_GOOGLE_DELETION_WEB_CLIENT_SECRET_FILE
+              value: /etc/hibi-deletion-web/client-secret
+          volumeMounts:
+            - name: deletion-web
+              mountPath: /etc/hibi-deletion-web
+              readOnly: true
+            - name: deletion-journal-ca
+              mountPath: /etc/hibi-deletion-journal-ca
+              readOnly: true
+      volumes:
+        - name: deletion-web
+          secret:
+            secretName: hibi-deletion-web
+            items:
+              - key: client-secret
+                path: client-secret
+        - name: deletion-journal-ca
+          configMap:
+            name: hibi-deletion-journal
+            items:
+              - key: ca.crt
+                path: ca.crt

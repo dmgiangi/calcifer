@@ -27,6 +27,7 @@ internal class HibiApiRequest private constructor(
     companion object {
         private const val SPACES = "/api/v1/spaces"
         fun account() = HibiApiRequest("POST", "/api/v1/account")
+        fun deleteAccount() = HibiApiRequest("DELETE", "/api/v1/account", 204)
         fun spaces() = HibiApiRequest("GET", SPACES)
         fun create(name: String) = HibiApiRequest("POST", SPACES, 201, JSONObject().put("name", name))
         fun space(id: String) = HibiApiRequest("GET", spacePath(id))

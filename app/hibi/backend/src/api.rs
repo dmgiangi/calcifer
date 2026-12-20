@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 use std::sync::Arc;
 
+pub(super) mod deletion;
 mod invitations;
 mod shopping;
 mod spaces;
@@ -19,29 +20,56 @@ mod spaces;
 struct Api {
     legacy: Option<Arc<dyn LoginIdentityProvider>>,
     pool: PgPool,
+    deletion: Option<Arc<dyn deletion::Journal>>,
 }
 
 pub(super) fn router(identity: Arc<dyn LoginIdentityProvider>, pool: PgPool) -> Router {
-    resource_router(Some(identity), pool)
+    resource_router(Some(identity), pool, None)
 }
 
+#[cfg(test)]
 pub(crate) fn session_router(pool: PgPool) -> Router {
-    resource_router(None, pool)
+    resource_router(None, pool, None)
 }
 
-fn resource_router(legacy: Option<Arc<dyn LoginIdentityProvider>>, pool: PgPool) -> Router {
+pub(super) fn google_router(
+    pool: PgPool,
+    journal: Option<Arc<crate::deletion_journal::Store>>,
+) -> Router {
+    resource_router(
+        None,
+        pool,
+        journal.map(|journal| -> Arc<dyn deletion::Journal> { journal }),
+    )
+}
+
+fn resource_router(
+    legacy: Option<Arc<dyn LoginIdentityProvider>>,
+    pool: PgPool,
+    deletion: Option<Arc<dyn deletion::Journal>>,
+) -> Router {
     let mut resources = Router::new();
     if legacy.is_none() {
         resources = resources.route(crate::PATH, axum::routing::get(session_time));
     }
+    let mut account = post(bootstrap);
+    if deletion.is_some() {
+        account = account
+            .delete(deletion::delete)
+            .options(deletion::preflight);
+    }
     resources
-        .route("/api/v1/account", post(bootstrap))
+        .route("/api/v1/account", account)
         .merge(spaces::routes())
         .merge(invitations::routes())
         .merge(shopping::routes())
         .layer(DefaultBodyLimit::max(4096))
         .layer(middleware::map_response(no_store))
-        .with_state(Api { legacy, pool })
+        .with_state(Api {
+            legacy,
+            pool,
+            deletion,
+        })
 }
 
 pub(crate) async fn no_store(mut response: Response) -> Response {
@@ -53,7 +81,7 @@ pub(crate) async fn no_store(mut response: Response) -> Response {
 }
 
 #[derive(Debug)]
-enum ApiError {
+pub(super) enum ApiError {
     Unauthorized,
     Database,
     SpaceNotFound,
@@ -64,6 +92,8 @@ enum ApiError {
     CodeUnavailable,
     ShoppingNotFound,
     InvalidShoppingInput,
+    InvalidDeletionRequest,
+    DeletionUnavailable,
     InsufficientTimeScope,
 }
 
@@ -100,6 +130,13 @@ impl IntoResponse for ApiError {
                     Self::InvalidShoppingInput => {
                         (StatusCode::BAD_REQUEST, "invalid_shopping_input")
                     }
+                    Self::InvalidDeletionRequest => {
+                        (StatusCode::BAD_REQUEST, "invalid_account_deletion_request")
+                    }
+                    Self::DeletionUnavailable => (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "account_deletion_unavailable",
+                    ),
                     Self::InsufficientTimeScope => (StatusCode::FORBIDDEN, "insufficient_scope"),
                     Self::Unauthorized => unreachable!(),
                 };

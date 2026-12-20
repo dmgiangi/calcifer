@@ -273,7 +273,8 @@ def rehearsal(work, stack, candidate):
         port = free_port()
         local = {"HIBI_ISSUER": ISSUER, "HIBI_JWKS_FILE": "/fixture-jwks.json", "HIBI_PORT": str(port),
                  "HIBI_DATABASE_URL": f"postgresql://hibi_app@127.0.0.1:{pg_port}/{db}?sslmode=disable",
-                 "HIBI_BIND_ADDR": "127.0.0.1", "TOKIO_WORKER_THREADS": "2"}
+                 "HIBI_BIND_ADDR": "127.0.0.1", "TOKIO_WORKER_THREADS": "2",
+                 "HIBI_DELETION_JOURNAL_MODE": "unmanaged"}
         env_options = [arg for name in local for arg in ("--env", name)]
         container = docker("create", "--pull=never", "--network=host", "--read-only", "--cap-drop=ALL",
                            "--security-opt=no-new-privileges:true", "--pids-limit=64", *env_options,

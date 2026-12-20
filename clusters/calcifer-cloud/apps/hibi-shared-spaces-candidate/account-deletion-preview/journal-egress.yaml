@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hibi-backend-deletion-journal-egress
+  namespace: hibi
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hibi-backend-google
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: hibi-recovery
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hibi-deletion-journal
+      ports:
+        - protocol: TCP
+          port: 5432

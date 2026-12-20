@@ -8,6 +8,8 @@ on:
       - 'app/hibi/backend/**'
       - 'app/hibi/localization/**'
       - 'app/hibi/shopping-catalog/**'
+      - 'app/hibi/website/**'
+      - 'tests/hibi_account_deletion_browser.cjs'
       - 'tests/hibi_shopping_catalog_integration.py'
       - '.github/workflows/check-hibi-contracts.yaml'
       - '.github/workflows/publish-hibi-backend.yaml'
@@ -41,10 +43,21 @@ jobs:
           python3 -B app/hibi/contracts/validate.py
           python3 -B -m unittest discover -s app/hibi/shopping-catalog -p 'test_validate.py'
           python3 -B app/hibi/backend/pack-shopping-catalog.py --output "$RUNNER_TEMP/shopping-catalog-image"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.23.3'
+      - name: Build the portal and install Chromium for browser acceptance
+        working-directory: app/hibi/website
+        run: |
+          npm ci
+          npm run build
+          npm exec -- playwright install chromium
       - name: Check migrations, Shopping and Google sessions against disposable PostgreSQL
         working-directory: app/hibi/backend
         env:
           HIBI_TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
+          HIBI_BROWSER_ASSETS: ${{ github.workspace }}/app/hibi/website/dist
+          HIBI_PLAYWRIGHT: ${{ github.workspace }}/app/hibi/website/node_modules/playwright
         run: |
           cargo test --locked postgres_startup_migrations -- --ignored
           cargo test --locked postgres_shopping -- --ignored

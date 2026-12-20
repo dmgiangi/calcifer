@@ -6,21 +6,24 @@ on:
       site:
         description: Public site images to publish
         type: choice
-        default: all
+        default: hibi-website
         options: [all, hibi-website]
 
 concurrency:
-  group: publish-public-sites-${{ github.ref }}
+  group: publish-public-sites-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.repository == 'dmgiangi/calcifer' && github.ref == 'refs/heads/master'
+    if: github.repository == 'dmgiangi/calcifer' && github.ref == 'refs/heads/master' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write
       packages: write
+    concurrency:
+      group: public-site-image-${{ matrix.site }}-${{ github.sha }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +47,8 @@ jobs:
           python3 -B tests/smoke_public_site.py "$SITE" "$image_id"
           docker image save --output "$RUNNER_TEMP/tested-site.tar" "$image"
           printf '%s\n' "$image_id" > "$RUNNER_TEMP/tested-site-id"
-      - name: Publish and verify the tested digest (no deployment)
+      - name: Publish and verify the tested digest
+        id: image
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -88,3 +92,39 @@ jobs:
             jq -e --arg config "$config_digest" '.config.digest == $config' >/dev/null
           printf 'Verified image: `%s@%s` (source `%s`)\n' "$repository" "$digest" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           printf 'Verified image: %s@%s\n' "$repository" "$digest"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Verify anonymous access to the Hibi image
+        if: matrix.site == 'hibi-website'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/hibi-anonymous.XXXXXX")
+          docker pull --platform linux/amd64 "ghcr.io/$GITHUB_REPOSITORY_OWNER/$SITE@$DIGEST"
+      - name: Create the hibi-wer GitHub release
+        if: matrix.site == 'hibi-website'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="hibi-wer-$GITHUB_SHA"
+          notes=$(printf 'Source commit: %s\nImage: %s@%s' "$GITHUB_SHA" "ghcr.io/$GITHUB_REPOSITORY_OWNER/$SITE" "$DIGEST")
+          ref="refs/tags/$tag"
+          expected_ref=$(printf '%s\t%s' "$GITHUB_SHA" "$ref")
+          actual_ref=$(git ls-remote origin "$ref")
+          if [[ -n "$actual_ref" && "$actual_ref" != "$expected_ref" ]]; then
+            echo 'Release tag points to a different source commit.' >&2
+            exit 1
+          fi
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body,isDraft > "$RUNNER_TEMP/hibi-release.json"; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "hibi-wer ${GITHUB_SHA:0:12}" --notes "$notes" --latest=false
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body,isDraft > "$RUNNER_TEMP/hibi-release.json"
+          fi
+          jq -e --arg notes "$notes" '.isDraft == false and .body == $notes' "$RUNNER_TEMP/hibi-release.json" >/dev/null
+          [[ $(git ls-remote origin "$ref") == "$expected_ref" ]]
+          printf 'GitHub release: %s\n' "$tag" >> "$GITHUB_STEP_SUMMARY"

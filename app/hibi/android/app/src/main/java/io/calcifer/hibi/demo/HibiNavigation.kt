@@ -7,6 +7,7 @@ internal data class HibiDestination(val section: HibiSection, val spaceId: Strin
 internal interface HibiNavigationStore {
     fun read(accountId: String): HibiDestination?
     fun write(accountId: String, destination: HibiDestination)
+    fun clear(accountId: String)
 }
 
 internal class LocalHibiNavigationStore(context: Context) : HibiNavigationStore {
@@ -24,5 +25,9 @@ internal class LocalHibiNavigationStore(context: Context) : HibiNavigationStore 
             .putString("$accountId.section", destination.section.key)
             .putString("$accountId.space", destination.spaceId)
             .apply()
+    }
+
+    override fun clear(accountId: String) {
+        preferences.edit().remove("$accountId.section").remove("$accountId.space").apply()
     }
 }

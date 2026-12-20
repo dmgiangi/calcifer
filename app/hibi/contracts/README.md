@@ -6,6 +6,21 @@
 
 A supplied code is rejected in open mode and never falls back to ordinary sign-in. A malformed value, nonmatching, expired or reused code, invalid assertion or challenge, or existing Google admission or binding all give `401` with `{"error":"unauthorized"}` and `WWW-Authenticate: Bearer`. Malformed JSON envelopes are still request errors. Responses use `Cache-Control: no-store`. Success has the same response (`access_token`, `refresh_token`, `expires_in`) as ordinary sign-in. Activation consumes one operator-installed approval and creates a new Google admission, account, binding and session without inheriting any legacy data or time-read permission. Later sign-ins omit the code. Do not log the assertion or code. See [backend operations](../backend/OPERATIONS.md#issue-an-owner-activation-code-only-in-private-mode) for private issuance.
 
+## Account deletion contract (not yet deployed)
+
+Android and the public web portal use `DELETE /api/v1/account` on `https://api.hibi.calcifer.tech` only after explicit confirmation. Android sends `Authorization: Bearer <credential>`; the browser sends a deletion-scoped cookie with `credentials: 'include'`. Send no request body or query string; even JSON `null` is a body. The credential selects the account; there is no target ID parameter. A Google assertion or authorization code is not a deletion credential. The separate `POST /api/v1/account` bootstrap contract is unchanged.
+
+| Operation | Request | Successful response |
+| --- | --- | --- |
+| `GET /api/v1/account-deletion/web/login` | Top-level navigation | `303` to Google with `scope=openid`, state, nonce and PKCE S256 challenge; sets a 180-second HttpOnly browser binding |
+| `GET /api/v1/account-deletion/web/callback` | Google redirect with code and state; browser-binding cookie | `303` to `https://hibi.calcifer.tech/delete-account`; sets a 300-second Secure, HttpOnly, SameSite=Strict, host-only deletion cookie; denied flows redirect with `?login=failed` |
+| `GET /api/v1/account-deletion/web/session` | Deletion cookie from the portal origin | `204` if still valid; no credentials in the response body |
+| `DELETE /api/v1/account` | Hibi Android bearer or deletion cookie from the portal origin; no body or query | `204` with no response body, only after durable completion; clears the web cookie |
+
+The backend exchanges authorization codes at `https://oauth2.googleapis.com/token`, verifies the dedicated audience, issuer and nonce, and looks up the existing binding without registering users. Configure the dedicated `HIBI_GOOGLE_DELETION_WEB_CLIENT_ID` with the exact redirect URI `https://api.hibi.calcifer.tech/api/v1/account-deletion/web/callback` and mount its secret via `HIBI_GOOGLE_DELETION_WEB_CLIENT_SECRET_FILE`. Both are required to enable the web routes. The explicit `HIBI_GOOGLE_KEYS_PROXY` must permit the fixed token authority in addition to Google's public signing-key authority. Exclude the callback query from ingress access logs and do not log the code, token response, or cookies.
+
+Missing or unusable credentials on the session and deletion endpoints return `401`; unexpected deletion body or query parameters return `400`. Rate limits return `429`; unavailable deletion or verification returns `503`. Responses use `Cache-Control: no-store`. Credentialed CORS is limited to `https://hibi.calcifer.tech`; cookie authorization also checks that exact `Origin`. A Google token, a web cookie on another resource, and a deletion grant sent as a bearer are insufficient. An uncertain result is not success and must not trigger an automatic deletion retry.
+
 ## Shopping
 
 `openapi.yaml` describes the five existing Shopping operations and the v1 catalog extension. It uses OpenAPI 3.1 in JSON syntax (valid YAML), so the test harnesses can read it without a YAML dependency. `shopping-examples.json` remains the twelve legacy exchanges used by the Rust and Android Shopping tests. An absent body means no wire bytes; JSON `null` is a body. Item writes may omit `quantity` and `note`, send `null`, or supply text. Responses always include both keys, using `null` for missing text.

@@ -40,6 +40,14 @@ internal fun DrawScope.languageGlyph(color: Color) {
     glyphPath(color, 4f, 12f, 20f, 12f)
 }
 
+internal fun DrawScope.deleteAccountGlyph(color: Color) {
+    glyphPath(color, 4f, 7f, 20f, 7f)
+    glyphPath(color, 9f, 7f, 9f, 4f, 15f, 4f, 15f, 7f)
+    glyphPath(color, 6f, 7f, 7.5f, 20f, 16.5f, 20f, 18f, 7f)
+    glyphPath(color, 10f, 10f, 10.5f, 17f)
+    glyphPath(color, 14f, 10f, 13.5f, 17f)
+}
+
 internal fun DrawScope.glyphPath(color: Color, vararg xy: Float, closed: Boolean = false) {
     val path = Path().apply {
         moveTo(xy[0], xy[1])

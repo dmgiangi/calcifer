@@ -1,4 +1,4 @@
-use super::{Api, ApiError};
+use super::{Api, ApiError, deletion};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -107,6 +107,9 @@ async fn leave(
     let account = api.account(&headers).await?;
     let space = space_id(&space)?;
     let mut tx = api.pool.begin().await?;
+    if api.deletion.is_some() {
+        crate::deletion_journal::lock(&mut tx).await?;
+    }
     lock_account(&mut tx, account).await?;
     lock_space(&mut tx, space).await?;
     let ended = sqlx::query(
@@ -120,23 +123,43 @@ async fn leave(
     if ended.rows_affected() == 0 {
         return Err(ApiError::SpaceNotFound);
     }
-    sqlx::query(
-        "UPDATE space_invitations SET revoked_at = GREATEST(clock_timestamp(), issued_at) \
-         WHERE space_id = $1 AND revoked_at IS NULL AND accepted_at IS NULL \
-         AND NOT EXISTS (SELECT 1 FROM space_memberships WHERE space_id = $1 AND left_at IS NULL)",
-    )
-    .bind(space)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    if let Some(journal) = api.deletion.as_deref() {
+        if deletion::purge_if_orphan(&mut tx, space).await? {
+            deletion::commit(
+                tx,
+                journal,
+                deletion::Plan {
+                    account: None,
+                    admissions: Vec::new(),
+                    spaces: vec![space],
+                },
+            )
+            .await?;
+        } else {
+            tx.commit().await?;
+        }
+    } else {
+        sqlx::query(
+            "UPDATE space_invitations SET revoked_at = GREATEST(clock_timestamp(), issued_at) \
+             WHERE space_id = $1 AND revoked_at IS NULL AND accepted_at IS NULL \
+             AND NOT EXISTS (SELECT 1 FROM space_memberships WHERE space_id = $1 AND left_at IS NULL)",
+        )
+        .bind(space)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn lock_account(conn: &mut PgConnection, account: Uuid) -> Result<(), ApiError> {
-    sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE id = $1 FOR NO KEY UPDATE")
-        .bind(account)
-        .fetch_one(conn)
-        .await?;
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM accounts WHERE id = $1 AND retired_at IS NULL FOR NO KEY UPDATE",
+    )
+    .bind(account)
+    .fetch_optional(conn)
+    .await?
+    .ok_or(ApiError::Unauthorized)?;
     Ok(())
 }
 

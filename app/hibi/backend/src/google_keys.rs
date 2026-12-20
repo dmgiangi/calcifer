@@ -45,7 +45,7 @@ impl Config {
         Ok(Self { proxy })
     }
 
-    fn agent(self) -> Agent {
+    pub(crate) fn agent(self) -> Agent {
         ureq::config::Config::builder()
             // Explicit proxy has no NO_PROXY bypass or local resolution of Google.
             .proxy(Some(self.proxy))

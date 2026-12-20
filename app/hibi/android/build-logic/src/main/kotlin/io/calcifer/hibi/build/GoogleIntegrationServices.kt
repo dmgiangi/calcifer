@@ -26,7 +26,8 @@ internal fun prepareGoogleIntegrationHost(host: HostCommands, root: Path): Googl
 }
 
 private enum class GoogleFixtureIdentity(val wireName: String, val admitted: Boolean) {
-    MEMBER("member", true), NONMEMBER("nonmember", false), CREATOR("creator", true), RECIPIENT("recipient", true);
+    MEMBER("member", true), NONMEMBER("nonmember", false), CREATOR("creator", true), RECIPIENT("recipient", true),
+    DELETER("deleter", true), SURVIVOR("survivor", true);
 
     val subject get() = "hibi-google-fixture-$wireName"
 }
@@ -87,6 +88,12 @@ internal class GoogleFixtureSession(
 ) {
     fun refreshStatuses(): List<Int> = postStatuses(ApiRoute.SESSION_REFRESH)
     fun signInStatuses(): List<Int> = postStatuses(ApiRoute.GOOGLE_SESSION)
+    fun deletionStatuses(): List<Int> = observations.since(0).filterIsInstance<ApiCall>()
+        .filter { it.method == FixtureMethod.DELETE && it.route == ApiRoute.ACCOUNT }.map { it.status }
+
+    fun readmitDeletedIdentity() = docker.postgresSql(postgresContainer, GOOGLE_FIXTURE_DATABASE, "Re-admit disposable Google identity", """
+        INSERT INTO hibi_google_admissions (subject) VALUES ('${GoogleFixtureIdentity.DELETER.subject}');
+    """.trimIndent())
 
     private fun postStatuses(route: ApiRoute) = observations.since(0).filterIsInstance<ApiCall>()
         .filter { it.method == FixtureMethod.POST && it.route == route }.map { it.status }
@@ -107,6 +114,8 @@ internal fun startGoogleFixture(host: HostCommands, binaries: GoogleFixtureBinar
     val tls = generateFixtureTls(host, directory, browserIssuer = false)
     val docker = LocalDocker(host)
     val postgres = startFixturePostgres(docker, directory, owned, GOOGLE_FIXTURE_DATABASE)
+    docker.postgresSql(postgres.container, GOOGLE_FIXTURE_DATABASE, "Create disposable deletion journal database",
+        "CREATE DATABASE hibi_google_fixture_journal;")
     val shoppingPackage = packFixtureShoppingCatalog(host, binaries.shoppingPacker, directory)
     val signer = safeStep("Create ephemeral Google fixture signing key") { GoogleFixtureSigner() }
     val jwks = directory.resolve("google-jwks.json")
@@ -120,6 +129,7 @@ internal fun startGoogleFixture(host: HostCommands, binaries: GoogleFixtureBinar
     owned.own("stop fixture TLS proxy", proxy::close)
     val api = host.start(Command("Start local Google fixture Rust API", listOf(binaries.api.toString()), directory = directory,
         environment = mapOf("HIBI_AUTH_MODE" to "google-fixture", "HIBI_GOOGLE_FIXTURE_JWKS_FILE" to jwks.toString(),
+            "HIBI_GOOGLE_FIXTURE_DELETION" to "1", "HIBI_DELETION_JOURNAL_MODE" to "unmanaged",
             "HIBI_PORT" to "$apiPort", "HIBI_BIND_ADDR" to "127.0.0.1", "HIBI_DATABASE_URL" to postgres.url(),
             "HIBI_CATALOG_IMAGE_DIR" to shoppingPackage.toString())))
     owned.own("stop local Google fixture Rust API") { LocalCommands.stop(api) }

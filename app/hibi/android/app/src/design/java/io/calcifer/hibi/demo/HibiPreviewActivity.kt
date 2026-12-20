@@ -20,6 +20,7 @@ class HibiPreviewActivity : ComponentActivity() {
         var destination = HibiDestination(HibiSection.SHOPPING, PREVIEW_HOME)
         override fun read(accountId: String) = destination
         override fun write(accountId: String, destination: HibiDestination) { this.destination = destination }
+        override fun clear(accountId: String) = Unit
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -103,7 +103,9 @@ private fun HibiScreenContent(
                 hibiSignInHint?.let { HibiStatus(hibiText(it), colors) }
             }
         }
-        view.message?.let { HibiStatus(hibiAuthMessage(it), colors, isError = true) }
+        view.message?.let {
+            HibiStatus(hibiAuthMessage(it), colors, isError = it.key != "account_deletion.completed")
+        }
         hibiPrivacyNotice()?.let { (label, url) ->
             HibiButton(label, colors, variant = HibiButtonVariant.Quiet) {
                 privacyUnavailable = try {
@@ -128,6 +130,7 @@ private fun HibiWorkspace(
     var dialog by remember(session, spaces) { mutableStateOf<HibiSpaceDialog?>(null) }
     var showThemePicker by remember(session, spaces) { mutableStateOf(false) }
     var showLanguagePicker by remember(session, spaces) { mutableStateOf(false) }
+    var showDeletion by remember(session, spaces) { mutableStateOf(false) }
     var section by remember(spaces) { mutableStateOf(HibiSection.SHOPPING) }
     var initialized by remember(spaces) { mutableStateOf(false) }
     LaunchedEffect(spaces) {
@@ -190,12 +193,14 @@ private fun HibiWorkspace(
             reloadMemberships = {
                 spaces.reloadMemberships() && (spaceId == null || spaces.view.activeSpace?.id == spaceId)
             },
-            refreshBlocked = dialog != null || showThemePicker || showLanguagePicker,
+            refreshBlocked = dialog != null || showThemePicker || showLanguagePicker || showDeletion,
             onTheme = { showThemePicker = true },
             onLanguage = { showLanguagePicker = true },
             onSignOut = session::signOut,
+            onDeleteAccount = if (session.canDeleteAccount) ({ showDeletion = true }) else null,
         )
     }
+    if (showDeletion) HibiAccountDeletionDialog(session, navigation) { showDeletion = false }
     if (showThemePicker) HibiThemeDialog(appearance, preference::select, preference::selectMode) { showThemePicker = false }
     if (showLanguagePicker) HibiLanguageDialog { showLanguagePicker = false }
     dialog?.let { opened ->
@@ -211,6 +216,30 @@ private fun HibiWorkspace(
                     closeDialog()
                 }
             })
+        }
+    }
+}
+
+@Composable
+private fun HibiAccountDeletionDialog(session: HibiAuth, navigation: HibiNavigationStore, onDismiss: () -> Unit) {
+    val colors = hibiColors()
+    val state = session.view.deletion
+    val pending = state == HibiDeletionState.Pending
+    val unknown = state == HibiDeletionState.Unknown
+    HibiDialog(
+        title = hibiText("account_deletion.title"), colors = colors, onDismiss = onDismiss,
+        dismissLabel = hibiText(if (unknown) "common.close" else "common.cancel"), dismissEnabled = !pending,
+        primaryAction = if (unknown) null else HibiDialogAction(
+            hibiText("account_deletion.action"), "hibi-confirm-delete-account", enabled = !pending,
+            variant = HibiButtonVariant.DangerPrimary,
+        ) { session.deleteAccount(navigation::clear) },
+    ) {
+        if (!unknown) HibiStatus(hibiText("account_deletion.description"), colors, announce = false)
+        when (state) {
+            HibiDeletionState.Pending -> HibiStatus(hibiText("account_deletion.pending"), colors)
+            HibiDeletionState.NotSent -> HibiStatus(hibiText("account_deletion.not_sent"), colors, isError = true)
+            HibiDeletionState.Unknown -> HibiStatus(hibiText("account_deletion.unknown"), colors, isError = true)
+            null -> Unit
         }
     }
 }

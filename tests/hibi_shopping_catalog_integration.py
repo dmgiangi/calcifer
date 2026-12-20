@@ -167,7 +167,8 @@ def backend(binary, tmp, db_url, jwks, package=None, *, valid=True):
         port = sock.getsockname()[1]
     env = {"PATH": os.defpath, "TMPDIR": str(tmp), "TOKIO_WORKER_THREADS": "2",
            "HIBI_DATABASE_URL": db_url, "HIBI_ISSUER": ISSUER, "HIBI_JWKS_FILE": str(jwks),
-           "HIBI_BIND_ADDR": "127.0.0.1", "HIBI_PORT": str(port)}
+           "HIBI_BIND_ADDR": "127.0.0.1", "HIBI_PORT": str(port),
+           "HIBI_DELETION_JOURNAL_MODE": "unmanaged"}
     if package is not None:
         env["HIBI_CATALOG_IMAGE_DIR"] = str(package)
     if not valid:

@@ -206,6 +206,52 @@ class HibiSessionTest {
         assertFalse(auth.view.signedIn)
     }
 
+    @Test fun confirmedDeletionSendsOnceClearsStorageAndRejectsLateReplies() = onMain {
+        val auth = HibiAuth(config, transport, now::get, fakeStore, canDeleteAccount = true)
+        restore(auth)
+        val deletion = Gate()
+        val lateRead = Gate()
+        val submissions = AtomicInteger()
+        val confirmed = CompletableDeferred<Unit>()
+        transport.apiCall = { _, call ->
+            if (call.method == "DELETE") {
+                check(call.path == "/api/v1/account" && call.body == null && call.success == 204)
+                submissions.incrementAndGet()
+                deletion.stop()
+                JSONObject()
+            } else {
+                if (call.path == "/api/v1/spaces") lateRead.stop()
+                emptySpacesApi(call)
+            }
+        }
+        coroutineScope {
+            val read = async { expectFailure("auth.error.expired") { auth.listSpaces() } }
+            try {
+                lateRead.entered.await()
+                auth.deleteAccount { confirmed.complete(Unit) }
+                deletion.entered.await()
+                auth.deleteAccount { error("Duplicate confirmation") }
+                assertEquals(HibiDeletionState.Pending, auth.view.deletion)
+                assertFalse(confirmed.isCompleted)
+                assertEquals(1, submissions.get())
+                deletion.release()
+                confirmed.await()
+                fakeStore.cleared.await()
+                assertEquals(HibiMessage("account_deletion.completed"), auth.view.message)
+                assertFalse(auth.view.signedIn)
+                assertTrue(auth.spaces == null)
+                val restarted = HibiAuth(config, transport, now::get, fakeStore, worker = Dispatchers.Unconfined)
+                restarted.foreground()
+                assertFalse(restarted.view.signedIn)
+                assertEquals(1, transport.renewals.get())
+            } finally {
+                deletion.release()
+                lateRead.release()
+            }
+            read.await()
+        }
+    }
+
     @Test fun googleSessionPayloadOmitsAbsentCodeAndRejectsMalformedCodes() {
         val assertion = "fixture-assertion"
         assertEquals("{\"id_token\":\"fixture-assertion\"}", hibiGoogleSessionBody(assertion, null))

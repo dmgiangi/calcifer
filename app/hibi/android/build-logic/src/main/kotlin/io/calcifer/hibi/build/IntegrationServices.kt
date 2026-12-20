@@ -413,7 +413,7 @@ internal fun startFixture(host: HostCommands, binaries: RustBinaries, owned: Own
     val api = host.start(Command("Start local Rust API", listOf(binaries.api.toString()), directory = directory,
         environment = mapOf("HIBI_ISSUER" to FIXTURE_ORIGIN, "HIBI_JWKS_FILE" to jwksFile.toString(), "HIBI_PORT" to "$apiPort",
             "HIBI_CATALOG_IMAGE_DIR" to shoppingPackage.toString(), "HIBI_BIND_ADDR" to "127.0.0.1",
-            "HIBI_DATABASE_URL" to postgres.url())))
+            "HIBI_DATABASE_URL" to postgres.url(), "HIBI_DELETION_JOURNAL_MODE" to "unmanaged")))
     owned.own("stop local Rust API") { LocalCommands.stop(api) }
     // The real API binds only after connecting to the database and applying its schema. Probe
     // through TLS and routing too; an unauthenticated request must be rejected by its auth layer.

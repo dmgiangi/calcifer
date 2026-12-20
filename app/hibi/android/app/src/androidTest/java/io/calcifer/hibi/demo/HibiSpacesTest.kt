@@ -1,9 +1,15 @@
 package io.calcifer.hibi.demo
 
+import android.app.LocaleManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.net.Uri
+import android.os.LocaleList
+import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,7 +68,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -93,11 +102,14 @@ class HibiSpacesTest {
         fontScale: Float? = null, themePreference: HibiThemePreference? = null,
         layoutDirection: LayoutDirection? = null, asyncTransport: Boolean = false,
         systemDark: (() -> Boolean)? = null, shoppingLocale: MutableState<String>? = null, shoppingSeed: ByteArray? = null,
-        beforeSignIn: () -> Unit = {},
+        allowDeletion: Boolean = false, beforeSignIn: () -> Unit = {},
     ): StateRestorationTester {
         val shoppingCatalog = if (shoppingSeed != null) HibiShoppingCatalogUpdates(null, shoppingSeed::inputStream, null)
             else shoppingLocale?.let { hibiShoppingCatalog(compose.activity, useNetwork = false) }
-        if (asyncTransport) auth = HibiAuth(config, api, { 10_000L }, worker = Dispatchers.IO)
+        if (asyncTransport || allowDeletion) {
+            auth = HibiAuth(config, api, { 10_000L }, worker = if (asyncTransport) Dispatchers.IO else Dispatchers.Unconfined,
+                canDeleteAccount = allowDeletion)
+        }
         // MainActivity has already installed its content; replace it just as HibiAuthTest does.
         val contentRule = object : ComposeContentTestRule by compose {
             override fun setContent(composable: @Composable () -> Unit) {
@@ -126,13 +138,13 @@ class HibiSpacesTest {
             }
         }
         beforeSignIn()
-        signIn()
+        signIn(if (shoppingLocale?.value == "it") "Accedi" else "Sign in")
         return tester
     }
 
-    private fun signIn() {
+    private fun signIn(label: String = "Sign in") {
         compose.runOnIdle { browser = null }
-        compose.onNodeWithText("Sign in").performClick()
+        compose.onNodeWithText(label).performClick()
         compose.waitUntil(timeoutMillis = 5_000) { compose.runOnIdle { browser != null } }
         compose.runOnIdle {
             val state = requireNotNull(browser).getQueryParameter("state")
@@ -1679,6 +1691,81 @@ class HibiSpacesTest {
         }
     }
 
+    @Test fun captureEnglishPlayListing() = capturePlayListing("en")
+
+    @Test fun captureItalianPlayListing() = capturePlayListing("it")
+
+    @Test fun capturePlayListingIcon() {
+        val icon = compose.activity.getDrawable(R.mipmap.hibi_launcher) as AdaptiveIconDrawable
+        val size = 512
+        val inset = (size * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+        val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        icon.background.apply { setBounds(0, 0, size, size); draw(canvas) }
+        icon.foreground.apply { setBounds(-inset, -inset, size + inset, size + inset); draw(canvas) }
+        val directory = File(compose.activity.filesDir, "verification").apply { mkdirs() }
+        File(directory, "play-icon.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
+    private fun capturePlayListing(locale: String) {
+        val italian = locale == "it"
+        val home = if (italian) "Casa" else "Home"
+        val otherSpace = if (italian) "Amici" else "Friends"
+        val market = if (italian) "Mercato" else "Market"
+        api.memberships[A] = home
+        api.memberships[B] = otherSpace
+        api.shoppingFixture = true
+        api.cartNames = mapOf(CART_A to (if (italian) "Supermercato" else "Supermarket"), CART_B to market)
+        val note = if (italian) "Per la torta" else "For the pie"
+        api.extraItems = listOf(
+            Triple("wholegrain-bread", if (italian) "Pane integrale" else "Wholegrain bread", "500 g"),
+            Triple("berries", if (italian) "Frutti di bosco" else "Berries", "250 g"),
+            Triple("apples", if (italian) "Mela" else "Apple", if (italian) "4 pezzi" else "4 pieces"),
+            Triple("carrots", if (italian) "Carote" else "Carrots", "1 kg"),
+        ).map { (id, name, quantity) ->
+            JSONObject().put("id", id).put("name", name).put("catalogProductId", id).put("quantity", quantity)
+                .put("note", if (id == "apples") note else JSONObject.NULL)
+        }
+        navigation.write(ACCOUNT_1, HibiDestination(HibiSection.SHOPPING, A))
+        val theme = HibiThemePreference(compose.activity, "test-hibi-play-listing").apply {
+            select(ForestTheme)
+            selectMode(HibiDisplayMode.LIGHT)
+        }
+        showScreen(fontScale = 1f, themePreference = theme, shoppingLocale = mutableStateOf(locale))
+        assertPicker(home)
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        assertEquals(ForestTheme.light.canvas, pixels[6, pixels.height / 2])
+        compose.onNodeWithTag("hibi-current-section").assertTextEquals(if (italian) "Spesa" else "Shopping")
+        val cart = waitForNode(hasTestTag("hibi-shopping-cart-$CART_B") and hasText(market)).assertIsDisplayed()
+        val screen = compose.activity.windowManager.maximumWindowMetrics.bounds
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        fun capture(name: String) {
+            compose.waitForIdle()
+            device.waitForIdle(2_000)
+            captureVerificationImage("play-$locale-$name", screen)
+        }
+
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-$B").assert(hasContentDescription(otherSpace)).assertIsDisplayed()
+        capture("01-spaces")
+        picker().performClick()
+        compose.onNodeWithTag("hibi-space-$B").assertDoesNotExist()
+        cart.performClick()
+        compose.onNodeWithTag("hibi-shopping-item-icon-apples", useUnmergedTree = true).assertIsDisplayed().captureToImage()
+        compose.onNodeWithText(note, useUnmergedTree = true).assertIsDisplayed()
+        capture("02-list")
+
+        compose.onNodeWithTag("hibi-shopping-actions-toggle").performClick()
+        compose.onNodeWithTag("hibi-shopping-add-item").performClick()
+        enter("hibi-shopping-item-name", if (italian) "Albi" else "Apri")
+        val apricot = compose.onNodeWithTag("hibi-shopping-suggestion-apricot").assertIsDisplayed()
+        capture("03-search")
+        apricot.performClick()
+        compose.onNodeWithTag("hibi-shopping-preset-0").assertTextEquals(if (italian) "6 pezzi" else "6 pieces")
+            .assertIsDisplayed().performClick().assertIsSelected()
+        capture("04-quantity")
+    }
+
     @Test fun themeChangesImmediatelyAndPersistsAcrossScreenRecreation() {
         api.memberships[A] = "Garden"
         navigation.write(ACCOUNT_1, HibiDestination(HibiSection.NOTES, A))
@@ -1774,6 +1861,90 @@ class HibiSpacesTest {
         account.performTouchInput { click(center) }
         compose.onNodeWithTag("hibi-sign-out").assertDoesNotExist()
         compose.onNodeWithContentDescription("Account").assertIsDisplayed()
+    }
+
+    @Test fun accountDeletionCancelAndConfirmationUseTheSameNativeAction() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val language = instrumentation.targetContext.getSystemService(LocaleManager::class.java)
+        val original = language.applicationLocales
+        try {
+            instrumentation.runOnMainSync { language.applicationLocales = LocaleList.forLanguageTags("en") }
+            instrumentation.waitForIdleSync()
+            val theme = HibiThemePreference(compose.activity, "deletion-appearance-${System.nanoTime()}")
+            theme.select(ForestTheme)
+            theme.selectMode(HibiDisplayMode.LIGHT)
+            verifyNativeAccountDeletion(theme)
+            assertEquals(HibiAppearance(ForestTheme, HibiDisplayMode.LIGHT), theme.read())
+            assertEquals("en", language.applicationLocales.toLanguageTags())
+        } finally {
+            instrumentation.runOnMainSync { language.applicationLocales = original }
+        }
+    }
+
+    private fun verifyNativeAccountDeletion(theme: HibiThemePreference) {
+        val saved = HibiDestination(HibiSection.SHOPPING, null)
+        navigation.write(ACCOUNT_1, saved)
+        navigation.write(ACCOUNT_2, saved)
+        showScreen(allowDeletion = true, themePreference = theme)
+        val account = compose.onNodeWithTag("hibi-account")
+        account.performClick()
+        val positions = listOf("hibi-open-theme", "hibi-open-language", "hibi-sign-out", "hibi-delete-account").map { tag ->
+            compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center.x
+        }
+        assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+        val delete = compose.onNodeWithTag("hibi-delete-account")
+        val confirm = compose.onNodeWithTag("hibi-confirm-delete-account")
+        val initialBrowser = browser
+        delete.performClick()
+        confirm.assertIsDisplayed()
+        compose.onNodeWithTag("hibi-dialog-dismiss").performClick()
+        confirm.assertDoesNotExist()
+        assertEquals(0, api.accountDeletions.get())
+        account.performClick()
+        delete.performClick()
+        confirm.performClick()
+        compose.onNodeWithText("Your Hibi account was deleted.").assertIsDisplayed()
+        compose.onNodeWithText("Sign in").assertIsDisplayed()
+        assertEquals(1, api.accountDeletions.get())
+        assertEquals(initialBrowser, browser)
+        assertEquals(null, navigation.read(ACCOUNT_1))
+        assertEquals(saved, navigation.read(ACCOUNT_2))
+    }
+
+    @Test fun accountDeletionBackAndUnknownOutcomeAtLargeFontInDarkMode() {
+        api.failAccountDeletion = true
+        showScreen(fontScale = 1.6f, systemDark = { true }, allowDeletion = true)
+        val account = compose.onNodeWithTag("hibi-account")
+        account.performClick()
+        val positions = listOf("hibi-open-theme", "hibi-open-language", "hibi-sign-out", "hibi-delete-account").map { tag ->
+            compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center.y
+        }
+        assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
+        val delete = compose.onNodeWithTag("hibi-delete-account")
+        val confirm = compose.onNodeWithTag("hibi-confirm-delete-account")
+        val initialBrowser = browser
+        delete.performTouchInput { click(center) }
+        confirm.assertIsDisplayed()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        assertTrue(device.wait(Until.hasObject(By.text("Delete your Hibi account?")), 5_000))
+        assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodes(hasTestTag("hibi-confirm-delete-account")).fetchSemanticsNodes().isEmpty()
+        }
+        assertEquals(0, api.accountDeletions.get())
+        account.performClick()
+        delete.performTouchInput { click(center) }
+        confirm.performClick()
+        val unknown = compose.onNodeWithText("Hibi could not confirm deletion. Do not send another request; contact Hibi support.")
+        unknown.assertIsDisplayed()
+        confirm.assertDoesNotExist()
+        compose.onNodeWithTag("hibi-dialog-dismiss").performClick()
+        account.performClick()
+        delete.performTouchInput { click(center) }
+        unknown.assertIsDisplayed()
+        confirm.assertDoesNotExist()
+        assertEquals(1, api.accountDeletions.get())
+        assertEquals(initialBrowser, browser)
     }
 
     private fun openSixItemWheel(): List<String> {
@@ -1889,6 +2060,8 @@ class HibiSpacesTest {
         val membershipReads = AtomicInteger()
         val shoppingReads = AtomicInteger()
         val invitationReads = AtomicInteger()
+        val accountDeletions = AtomicInteger()
+        var failAccountDeletion = false
         var accepts = 0
         var leaves = 0
         var issues = 0
@@ -1900,6 +2073,7 @@ class HibiSpacesTest {
         @Volatile var firstItemName = "Mozzarella"
         var firstItemQuantity: String? = null
         var extraItems = emptyList<JSONObject>()
+        var cartNames = mapOf(CART_A to "Esselunga", CART_B to "Amazon")
         var addedTo: String? = null
         val addedName: String? get() = addedItem?.getString("name")
         var cartDeletes = 0
@@ -1920,6 +2094,12 @@ class HibiSpacesTest {
 
         override fun api(access: String, call: HibiApiRequest): JSONObject = when (call.method to call.path) {
             "POST" to "/api/v1/account" -> JSONObject().put("account_id", if (logins == 1) ACCOUNT_1 else ACCOUNT_2)
+            "DELETE" to "/api/v1/account" -> {
+                check(call.body == null && call.success == 204)
+                accountDeletions.incrementAndGet()
+                if (failAccountDeletion) throw java.io.IOException()
+                JSONObject()
+            }
             "GET" to "/api/v1/spaces" -> JSONObject().put("spaces", JSONArray().also { list ->
                 membershipReads.incrementAndGet()
                 if (logins == 1) memberships.forEach { (id, name) -> list.put(space(id, name)) }
@@ -1941,7 +2121,7 @@ class HibiSpacesTest {
                     if (shoppingFixture) cartOrder.forEach { id ->
                         if (id == CART_A && (!showFirstCart || cartDeletes > 0)) return@forEach
                         val first = if (id == CART_A && itemDeletes == 0) item(ITEM_A, firstItemName, firstItemQuantity) else null
-                        list.put(cart(id, if (id == CART_A) "Esselunga" else "Amazon", first).apply {
+                        list.put(cart(id, cartNames.getValue(id), first).apply {
                             val items = getJSONArray("items")
                             if (addedTo == id) items.put(addedItem)
                             if (id == CART_B) extraItems.forEach { items.put(it) }
@@ -2025,5 +2205,9 @@ internal class TestHibiNavigationStore : HibiNavigationStore {
 
     override fun write(accountId: String, destination: HibiDestination) {
         destinations[accountId] = destination
+    }
+
+    override fun clear(accountId: String) {
+        destinations.remove(accountId)
     }
 }

@@ -26,7 +26,8 @@ private val client: HibiAssertionTransport = HibiSessionClient(BuildConfig.HIBI_
 internal fun createHibiSession(context: Application): HibiAuth {
     val audience = BuildConfig.HIBI_GOOGLE_CLIENT_ID
     val store = if (audience.isEmpty()) null else hibiSessionRefreshStore(context, BuildConfig.HIBI_API, audience)
-    return HibiAuth(null, client, SystemClock::elapsedRealtime, store, enabled = store != null, revocable = true)
+    return HibiAuth(null, client, SystemClock::elapsedRealtime, store,
+        enabled = store != null, revocable = true, canDeleteAccount = true)
 }
 
 @Suppress("UNUSED_PARAMETER") // Same screen entry point as the browser fixture.

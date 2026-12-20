@@ -24,6 +24,17 @@ pub(crate) struct GoogleVerifier {
     snapshot: RwLock<Option<KeySnapshot>>,
 }
 
+pub(crate) struct DeletionWebAudience {
+    client_id: String,
+    validation: Validation,
+}
+
+impl DeletionWebAudience {
+    pub(crate) fn client_id(&self) -> &str {
+        &self.client_id
+    }
+}
+
 struct KeySnapshot {
     keys: HashMap<String, DecodingKey>,
     expires_at: u64,
@@ -124,19 +135,39 @@ impl GoogleVerifier {
         {
             return Err("expected distinct Google server and Android client IDs");
         }
+        Ok(Self {
+            android_client_id: android_client_id.to_owned(),
+            server_client_id: server_client_id.to_owned(),
+            validation: Self::validation(server_client_id),
+            snapshot: RwLock::new(None),
+        })
+    }
+
+    pub(crate) fn deletion_web_audience(
+        &self,
+        client_id: &str,
+    ) -> Result<DeletionWebAudience, &'static str> {
+        if !is_visible_ascii(client_id)
+            || client_id == self.server_client_id
+            || client_id == self.android_client_id
+        {
+            return Err("expected a dedicated Google account deletion web client ID");
+        }
+        Ok(DeletionWebAudience {
+            client_id: client_id.to_owned(),
+            validation: Self::validation(client_id),
+        })
+    }
+
+    fn validation(client_id: &str) -> Validation {
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[GOOGLE_ISSUER, LEGACY_GOOGLE_ISSUER]);
-        validation.set_audience(&[server_client_id]);
+        validation.set_audience(&[client_id]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         // Check all times below with the same (injectable) clock, enforcing a
         // strict expiry and allowing skew only for future issuance/not-before.
         validation.validate_exp = false;
-        Ok(Self {
-            android_client_id: android_client_id.to_owned(),
-            server_client_id: server_client_id.to_owned(),
-            validation,
-            snapshot: RwLock::new(None),
-        })
+        validation
     }
 
     /// Install keys only from the caller's authenticated, trusted Google key
@@ -205,7 +236,38 @@ impl GoogleVerifier {
         self.verify_at(assertion, unix_seconds()?)
     }
 
+    pub(crate) fn verify_deletion_web(
+        &self,
+        assertion: &str,
+        audience: &DeletionWebAudience,
+    ) -> Option<GoogleAssertion> {
+        self.verify_for(
+            assertion,
+            unix_seconds()?,
+            &audience.validation,
+            &audience.client_id,
+            None,
+        )
+    }
+
     fn verify_at(&self, assertion: &str, now: u64) -> Option<GoogleAssertion> {
+        self.verify_for(
+            assertion,
+            now,
+            &self.validation,
+            &self.server_client_id,
+            Some(&self.android_client_id),
+        )
+    }
+
+    fn verify_for(
+        &self,
+        assertion: &str,
+        now: u64,
+        validation: &Validation,
+        audience: &str,
+        additional_presenter: Option<&str>,
+    ) -> Option<GoogleAssertion> {
         let header = decode_header(assertion).ok()?;
         // The header can name a key but cannot supply one or point to a source.
         if header.alg != Algorithm::RS256
@@ -227,19 +289,15 @@ impl GoogleVerifier {
             .as_ref()
             .filter(|snapshot| now < snapshot.expires_at)?;
         let key = snapshot.keys.get(header.kid.as_deref()?)?;
-        let claims = decode::<Claims>(assertion, key, &self.validation)
-            .ok()?
-            .claims;
+        let claims = decode::<Claims>(assertion, key, validation).ok()?.claims;
 
-        // A cross-client Google ID token can name the Android presenter in azp.
-        // If supplied, only our two registered clients are allowed. It never
-        // substitutes for the exact server audience.
+        // Only the mobile flow allows a different presenter alongside its exact audience.
         let future = now.saturating_add(FUTURE_LEEWAY);
-        if claims.aud.only() != self.server_client_id
+        if claims.aud.only() != audience
             || claims
                 .azp
-                .as_ref()
-                .is_some_and(|azp| *azp != self.server_client_id && *azp != self.android_client_id)
+                .as_deref()
+                .is_some_and(|azp| azp != audience && Some(azp) != additional_presenter)
             || claims.exp <= now
             || claims.iat == 0
             || claims.iat >= claims.exp
