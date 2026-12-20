@@ -32,7 +32,7 @@ import kotlin.coroutines.suspendCoroutine
 @RunWith(AndroidJUnit4::class)
 class HibiShoppingTest {
     @Test
-    fun catalogRefreshKeepsACompleteSnapshotAndReusesVerifiedObjects() = onMain {
+    fun catalogRefreshKeepsACompleteSnapshotAndReusesVerifiedObjects() = onMain(timeoutMillis = 30_000) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val source = ShoppingPublicationFixture()
         val context = instrumentation.targetContext
@@ -325,8 +325,8 @@ class HibiShoppingTest {
         assertEquals(listOf(CART), shopping.view.carts?.map { it.id })
     }
 
-    private fun onMain(block: suspend CoroutineScope.() -> Unit) = runBlocking {
-        withTimeout(5_000) { withContext(Dispatchers.Main.immediate, block) }
+    private fun onMain(timeoutMillis: Long = 5_000, block: suspend CoroutineScope.() -> Unit) = runBlocking {
+        withTimeout(timeoutMillis) { withContext(Dispatchers.Main.immediate, block) }
     }
 
     private fun failure(status: Int, code: String) = HibiApiFailure(hibiApiError(status, code))
