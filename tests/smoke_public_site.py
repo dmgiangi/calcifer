@@ -60,8 +60,12 @@ def check_static_hibi(path, host, body, portal):
     assert not any("tabindex" in a for a in links)
     destinations = {urljoin(url, a["href"]) for a in links}
     expected = {f"https://{host}{suffix}" for suffix in ("/", "/support", "/privacy")}
+    login = "https://api.hibi.calcifer.tech/api/v1/account-deletion/web/login"
+    assert (login in destinations) == portal
     if portal:
-        expected.add(f"https://{host}/delete-account")
+        expected.add(login)
+        if path == "/privacy":
+            expected.add(f"https://{host}/delete-account")
     assert expected <= destinations
     other = destinations - expected - {"https://calcifer.tech/"}
     assert all(re.fullmatch(r"mailto:[^@\s]+@[^@\s]+\.[^@\s]+", entry) for entry in other)

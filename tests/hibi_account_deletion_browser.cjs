@@ -8,7 +8,8 @@ const { chromium, devices } = require(process.env.HIBI_PLAYWRIGHT || 'playwright
 
 const api = 'https://api.hibi.calcifer.tech';
 const site = 'https://hibi.calcifer.tech';
-const portal = `${site}/delete-account`;
+const account = `${site}/delete-account`;
+const loginUrl = `${api}/api/v1/account-deletion/web/login`;
 const local = new URL(process.argv[2]);
 assert.equal(local.protocol, 'http:');
 assert.equal(local.hostname, '127.0.0.1');
@@ -19,8 +20,9 @@ async function serve(request, response, state) {
   const origin = `https://${request.headers.host}`;
   const url = new URL(request.url, origin);
   if (origin === site) {
-    const file = url.pathname === '/delete-account' ? 'delete-account.html' : url.pathname.slice(1);
-    if (/^(?:delete-account\.html|assets\/delete-account-[\w-]+\.(?:js|css))$/.test(file)) {
+    const file = url.pathname === '/' ? 'hibi.html'
+      : url.pathname === '/delete-account' ? 'delete-account.html' : url.pathname.slice(1);
+    if (/^(?:hibi\.html|delete-account\.html|assets\/delete-account-[\w-]+\.(?:js|css))$/.test(file)) {
       const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.js') ? 'text/javascript' : 'text/css';
       return response.writeHead(200, { 'content-type': type }).end(await readFile(path.join(process.env.HIBI_BROWSER_ASSETS, file)));
     }
@@ -65,16 +67,19 @@ async function check(browser, profile, scenario, state) {
     ...(profile === 'mobile' ? devices['Pixel 7'] : { viewport: { width: 1440, height: 900 } }),
     ignoreHTTPSErrors: true,
   });
-  let stage = 'load portal';
+  const direct = scenario === 'expired';
+  let stage = direct ? 'load direct account page' : 'load home';
   Object.assign(state, { scenario, subject: `${profile}-${scenario}-browser`, deletionRequests: 0, committed: false });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
-    await page.goto(portal, { waitUntil: 'domcontentloaded' });
-    const login = page.getByRole('link', { name: 'Accedi con Google' });
-    await login.waitFor();
+    await page.goto(direct ? account : site, { waitUntil: 'domcontentloaded' });
+    const entry = page.getByRole('link', { name: direct ? 'Accedi con Google' : 'Accedi', exact: true });
+    assert.equal(await entry.getAttribute('href'), loginUrl);
+    assert.equal(state.deletionRequests, 0);
     stage = 'complete synthetic Google login';
-    await login.click();
+    await entry.focus();
+    await entry.press('Enter');
     if (scenario === 'unbound') {
       await page.getByText('Non è stato possibile verificare un account Hibi.', { exact: false }).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Cancella account', exact: true }).count(), 0);
@@ -82,8 +87,14 @@ async function check(browser, profile, scenario, state) {
       assert.equal(state.deletionRequests, 0);
       return;
     }
-    const deletion = page.getByRole('button', { name: 'Cancella account', exact: true });
+    const main = page.getByRole('main');
+    const deletion = main.getByRole('button', { name: 'Cancella account', exact: true });
     await deletion.waitFor();
+    assert.equal(page.url(), account);
+    assert.deepEqual(await main.getByRole('button').allTextContents(), ['Cancella account']);
+    assert.equal(await main.getByRole('link').count(), 0);
+    assert.equal(await page.getByRole('link', { name: /^Accedi/ }).count(), 0);
+    assert.equal(state.deletionRequests, 0);
     const grant = (await context.cookies(api)).find(cookie => cookie.name === grantCookie);
     assert.ok(grant?.httpOnly && grant.secure && grant.sameSite === 'Strict');
     assert.equal(await page.evaluate(() => document.cookie + localStorage.length + sessionStorage.length), '00');
@@ -105,7 +116,7 @@ async function check(browser, profile, scenario, state) {
     });
     if (scenario === 'expired') {
       await page.getByText('La sessione è scaduta. Accedi di nuovo per continuare.').waitFor();
-      await login.waitFor();
+      await main.getByRole('link', { name: 'Accedi con Google', exact: true }).waitFor();
     } else if (scenario === 'unknown') {
       await page.getByRole('link', { name: 'Contatta il supporto' }).waitFor();
       await page.getByText('Non è stato possibile confermare la cancellazione.', { exact: false }).waitFor();
@@ -116,7 +127,7 @@ async function check(browser, profile, scenario, state) {
     }
     assert.equal(await deletion.count(), 0);
     assert.equal(state.deletionRequests, 1, 'confirmation must send one DELETE');
-    assert.equal(page.url(), portal);
+    assert.equal(page.url(), account);
   } catch (error) {
     const detail = error.code === 'ERR_ASSERTION' ? `: ${error.message}` : '';
     throw new Error(`${profile}/${scenario}: ${stage}: ${error.name}${detail}`);

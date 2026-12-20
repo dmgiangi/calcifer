@@ -77,9 +77,13 @@ The Account deletion action SHALL open a localized native confirmation directly,
 - **WHEN** the user explicitly confirms and the backend confirms deletion
 - **THEN** Hibi SHALL show the localized deletion result, clear account data and return to sign-in without restoring the prior session on restart
 
-### Requirement: The website offers one signed-in account action
+### Requirement: The Hibi web app offers one signed-in account action
 
-The public `/delete-account` route SHALL let a visitor verify the same Google identity used in Hibi without Android or a new registration. The signed-in account view SHALL present **Cancella account** as its only account action. Selecting it SHALL open a separate confirmation state with a way to cancel; it SHALL NOT immediately submit deletion. Confirmation SHALL explain the consequences and link to the public deletion and retention information. The site SHALL announce progress and success or actionable failure, and discard the web credential after success. The portal SHALL NOT receive Google assertions or expose the OAuth code or deletion credential to JavaScript, portal URLs, analytics or logs. The only browser storage for the Hibi deletion credential SHALL be the short-lived HttpOnly cookie.
+The enabled home page SHALL offer **Accedi**, which starts Google sign-in directly. After successful sign-in, the user SHALL arrive at the web app's account view without an intermediate deletion landing page. The public `/delete-account` route SHALL also let a visitor verify the same Google identity used in Hibi without Android or a new registration. The signed-in account view SHALL present **Cancella account** as its only account action. Selecting it SHALL open a separate confirmation state with a way to cancel; it SHALL NOT immediately submit deletion. Confirmation SHALL explain the consequences and link to the public deletion and retention information. The site SHALL announce progress and success or actionable failure, and discard the web credential after success. The portal SHALL NOT receive Google assertions or expose the OAuth code or deletion credential to JavaScript, portal URLs, analytics or logs. The only browser storage for the Hibi deletion credential SHALL be the short-lived HttpOnly cookie.
+
+#### Scenario: A visitor signs in from the home page
+- **WHEN** the visitor selects **Accedi** on the enabled home page and Google verifies their existing Hibi identity
+- **THEN** Hibi SHALL display **Cancella account** as the only account action and SHALL NOT send a deletion request
 
 #### Scenario: A visitor has uninstalled Hibi
 - **WHEN** the visitor opens the direct link, verifies their existing account with Google and explicitly confirms deletion

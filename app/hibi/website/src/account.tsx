@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { api, signInUrl, web } from './account-routes.ts';
 import '../site.css';
-
-const api = 'https://api.hibi.calcifer.tech';
-const web = `${api}/api/v1/account-deletion/web`;
 const loginFailed = new URLSearchParams(location.search).get('login') === 'failed';
 
 type Phase = 'checking' | 'signed-out' | 'signed-in' | 'deleting' | 'deleted' | 'expired' | 'unavailable' | 'unknown';
@@ -56,8 +54,9 @@ function Account() {
       {messages[phase] && <p>{messages[phase]}</p>}
       {phase === 'signed-out' && loginFailed && <p>Non è stato possibile verificare un account Hibi. Accedi con l’account Google che usi in Hibi.</p>}
     </div>
+    {phase === 'signed-out' && !loginFailed && <p>Accedi con lo stesso account Google che usi in Hibi per cancellare il tuo account Hibi. Non serve installare l’app.</p>}
     {(phase === 'signed-out' || phase === 'expired' || phase === 'unavailable') &&
-      <a className="button" href={`${web}/login`}>Accedi con Google</a>}
+      <a className="button" href={signInUrl}>Accedi con Google</a>}
     {phase === 'unknown' && <a href="/support">Contatta il supporto</a>}
     {phase === 'signed-in' && <button className="button" onClick={confirm}>Cancella account</button>}
     <dialog ref={dialog} aria-labelledby="confirmation-title" aria-describedby="confirmation-description">

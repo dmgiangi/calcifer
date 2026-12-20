@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { signInUrl } from './account-routes.ts';
 
 const links = [
   ['/support', 'Support'],
@@ -13,7 +14,7 @@ function Layout({ path, portal, children }: Portal & { path: string; children: R
       <a className="brand" href="/" aria-current={path === '/' ? 'page' : undefined}>Hibi</a>
       <nav aria-label="Hibi">
         {links.map(([href, label]) => <a key={href} href={href} aria-current={path === href ? 'page' : undefined}>{label}</a>)}
-        {portal && <a href="/delete-account">Accedi</a>}
+        {portal && <a className="button" href={signInUrl} lang="it">Accedi</a>}
       </nav>
     </header>
     <main className={path === '/' ? 'wrap' : 'wrap prose'}>{children}</main>
@@ -53,7 +54,7 @@ function Support({ portal }: Portal) {
 function Privacy({ portal }: Portal) {
   return <Layout path="/privacy" portal={portal}>
     <h1>Hibi privacy notice</h1>
-    <p>This notice describes the Hibi Android app and its service, operated by Calcifer Studio. The public pages do not require an account and do not use analytics scripts.{portal && <> Signing in through the <a href="/delete-account">account deletion portal</a> uses short-lived cookies to verify your Google identity and authorize a deletion request.</>}</p>
+    <p>This notice describes the Hibi Android app and its service, operated by Calcifer Studio. The public pages do not require an account and do not use analytics scripts.{portal && <> Signing in to the <a href="/delete-account">Hibi web app</a> uses short-lived cookies to verify your Google identity. The only action available after signing in is deleting your Hibi account.</>}</p>
     <h2>Sign-in and account</h2>
     <p>Hibi uses Android Credential Manager for Sign in with Google. The app sends a Google ID token (a sign-in assertion) to the Hibi server, which verifies it. Hibi uses the verified issuer and subject (the provider and its account identifier) to associate the sign-in with an internal Hibi account, not your email address. When registration is open, the first verified Google sign-in creates a new Hibi account. This does not transfer spaces or shopping lists from a previous Calcifer account or give you access to anyone else&apos;s data.</p>
     <p>Google verifies your identity. Hibi does not receive your Google password, request access to Google services or obtain Google refresh tokens through this sign-in. Hibi issues its own access and refresh credentials. The app keeps the access credential in memory and stores the Hibi refresh credential on your device, encrypted using Android Keystore, so it can renew your Hibi session.</p>
