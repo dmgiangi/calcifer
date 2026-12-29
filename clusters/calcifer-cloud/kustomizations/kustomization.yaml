@@ -12,3 +12,4 @@ resources:
   - hibi-postgres.yaml
   - hibi-postgres-backup.yaml
   - hibi.yaml
+  - planify-source.yaml
