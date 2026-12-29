@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: planify-git-auth
+    namespace: flux-system
+type: Opaque
+data:
+    identity: ENC[AES256_GCM,data:3r2IQkQMklN3sAgI9FY8houYFRtspZ/y9uTlwsptsVPEowQaQnQ25vECKxqCq1ALUnMoN0Y6ERu/BEsX9DwxMRmOHBlHzJaoXXdfnrTdaJ8Jv6muCvLvSQYDNvtS+XwlEnPy71O604MiXiNNXpMrHGe9HZEUz0pLnSFbLa9nzfaF3YkEzy7svx+gtQZgbOWC0CCHfVz1iGzFdpOxqrZnZw==,iv:LynwNhXYYfkLngUm8kX0oFF/mX+ZNyr5wSj9KnqpXtU=,tag:lj0mBpFn028Ob8ENx7x7sg==,type:str]
+    identity.pub: ENC[AES256_GCM,data:5Xt4tbidEjAP8NP4tx4F2Di5zzi6zrdx02tT85+ie8UcMKH0hR0hOWD7cMj85Dhf2PntUR5Z4NxDGJwkZimoZTfwrEOxeCoeSsLnjv66v1Fo+gpb6+y+47cRt/tqH6CwCKQQrKBBrJ5UfO9H,iv:qGBmpyf3gpUL18j+VeLtVr2kI+c8bazRh/WT88XG+OU=,tag:6NBdMvmiMk7d2sEzrTwFSQ==,type:str]
+    known_hosts: ENC[AES256_GCM,data:nY3U/1S6Og368bP5pePVubyLMexu4jZmdXk34kF2/AwzAm3Wy2PGX8y41e6VrBU+71ffY7JaYmnsTLf3FAl8hfNdK9/XvaPLqfEpeb0EycQk5dH/UwxCUvdjx23nPS3lhQd2h3/ktPcrih9QDlTmC96YSn00oEzwmK5C/NAzGSK7CRtdZZLndNevaiUns7LYETCTYP1albCsyvkx/yaoxWnWWoLFY9WHxYPHGlobWkG7bgf40WjPAzJNkh2DWLCH9CRDfFUZTLRPjlYFs9VZpSlk9WbA8ftyiGXJwP24deDcuAsF,iv:GJsOsBLavQhvkAliqdfoYwclvvDMx80oCx6Wgpjq35s=,tag:X00tDqiANjOGVsj7Kz3adw==,type:str]
+sops:
+    age:
+        - recipient: age1zrcssj5duesp5x4pnp5rxk96dy378fg68ntpvlyxdhwzcchrvsgqcc9uqn
+          enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBHS3pzNkVSTUJ0MmxZaWFt
+            VHB5aVBEUVhkTkI1NERXMHM0aEdrVmg2ZDBnClcxUDloMVJTSm9teVBCZVh1dEp3
+            UktsYWplL2dLU09MWnpUMHNrdFJqZDAKLS0tIEM3anJSaVhhTWt4UDQ4VUN3cHp3
+            Z040YlVKazZ2NHlNbXFuK3VFUlBnNzgK5tZrH3NK+PcBykLypvTiATZRecbmVApg
+            Jan7K+qMxV++gMeGFYZi/RW6szKBoRtNo1u/Qt97TuJ8sXKtVfZObA==
+            -----END AGE ENCRYPTED FILE-----
+    lastmodified: "2026-12-29T20:48:24Z"
+    mac: ENC[AES256_GCM,data:qTGLPOV6oWq8C2g/kUZ1Ore9yXxuHUPfr2eFDNyhAmJ+uOiLv6fdbZmI6tkomuU9gcYtGfIAsSB8rT15AlejU0MHkuWhF9NIJWPIU00axp2eX8u0v0RVCodDKwdPqdEq+uQTVPazSfD1mBt1AYjGSb9Mv/934E5t5wKl+gAV04g=,iv:CRS1wfDgWVmJpy/+zh+rA+eo1Z2JqjYm1SVLthTd/7k=,tag:qYkkHAOqiuXkjWUMyJkp3g==,type:str]
+    encrypted_regex: ^(data|stringData)$
+    version: 3.12.2
