@@ -15,3 +15,4 @@ resources:
   - planify-namespace.yaml
   - planify-source-auth.yaml
   - planify-source.yaml
+  - planify.yaml
