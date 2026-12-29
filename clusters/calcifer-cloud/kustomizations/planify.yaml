@@ -12,6 +12,10 @@ spec:
   sourceRef:
     kind: GitRepository
     name: planify
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age
   targetNamespace: planify
   dependsOn:
     - name: traefik
